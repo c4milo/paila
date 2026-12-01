@@ -2,6 +2,7 @@
 //! the program's entry: it reads the command line and the URL file, finds the server's address,
 //! and hands the run to `run.zig`.
 const std = @import("std");
+const stdx = @import("stdx");
 const arguments = @import("arguments");
 const urls = @import("urls");
 const worker = @import("worker");
@@ -20,6 +21,14 @@ const files = struct {
 
 const memory = files.memory;
 const Writer = std.Io.Writer;
+
+comptime {
+    // On Linux each `memset` call of a Zig 0.16 program runs compiler_rt's, which writes one byte
+    // at a time: the 0xAA fill of a large `undefined` value in a safe build, and each `@memset`
+    // that the compiler does not write in place. The program owns the symbol, so it exports
+    // stdx's, which writes a vector at a time (pepegrillo's docs/performance, "Copies and fills").
+    if (stdx.platform.memset_applies) @export(&stdx.platform.memset, .{ .name = "memset" });
+}
 
 pub fn main(init: std.process.Init) !void {
     var out_buffer: [constants.output_buffer_bytes]u8 = undefined;

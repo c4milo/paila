@@ -43,18 +43,15 @@ pub fn dispatch(worker: anytype, send: plan.Send) void {
 /// Gives the connection's client one request in a free slot. False when the client refuses it.
 pub fn hand(worker: anytype, connection: anytype, send: *const plan.Send, preamble: bool) bool {
     const slot = free_slot(connection);
-    slot.* = .{
-        .state = .taken,
-        .preamble = preamble,
-        .queued = send.queued,
-        .planned_ns = send.planned_ns,
-        .sent_ns = 0,
-        .id = undefined,
-        .request = .{ .method = "GET", .path = worker.options.paths[send.url] },
-        // An empty headers buffer drops the response's headers, which the tool does not read.
-        .response = .{ .body = &slot.body },
-        .body = undefined,
-    };
+    // Field by field: a literal of the whole slot fills its body in a safe build, 16 KiB a request.
+    slot.state = .taken;
+    slot.preamble = preamble;
+    slot.queued = send.queued;
+    slot.planned_ns = send.planned_ns;
+    slot.sent_ns = 0;
+    slot.request = .{ .method = "GET", .path = worker.options.paths[send.url] };
+    // An empty headers buffer drops the response's headers, which the tool does not read.
+    slot.response = .{ .body = &slot.body };
     if (send.queued) worker.tally.queue_wait.record(worker.now_ns - send.planned_ns);
     slot.id = connection.client.request(&slot.request, &slot.response) catch {
         slot.state = .free;

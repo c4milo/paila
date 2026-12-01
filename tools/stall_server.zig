@@ -13,6 +13,11 @@ const stdx = @import("stdx");
 
 const server = colibri.server;
 
+comptime {
+    // The program owns the `memset` symbol, and exports stdx's, as paila does (`src/paila/paila.zig`).
+    if (stdx.platform.memset_applies) @export(&stdx.platform.memset, .{ .name = "memset" });
+}
+
 /// The connections the server holds at once.
 const connections = 64;
 const body = "ok\n";

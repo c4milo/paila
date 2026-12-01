@@ -480,6 +480,18 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   and `Pacer`. **Check:** a model server in the test answers after a fixed time, but for a stall
   of 50 ms. Each request planned in the stall has a latency of at least the time from its planned
   instant to the stall's end. INV-1 holds at the end of each seeded run.
+  - Met on 2026-12-01: `zig build test-plan` runs 15 tests. At 10,000 req/s with a window of
+    4, each of the 1,000 requests planned in two stalls of 50 ms is answered at or after its
+    stall's end. Counted from each send, at most 8 requests are over 10 ms. INV-1 holds over 64
+    seeded runs, which meet a full queue and requests left at the end.
+  - Seventeen mutations, each CAUGHT. Of the schedule: a step added for each request; no
+    start; a worker that takes each index; a worker that starts at index 0; and a worker's
+    count rounded down. Of the queue: the newest entry first; and one entry past its length.
+    Of the window: one request past a connection's streams; and a search that starts at
+    connection 0. Of the pacer: a request due before its instant; a refusal with room in the
+    queue; a URL that does not turn; a freed stream that ignores the queue; a queued request
+    that reads as not queued; a failure counted as answered; and a drain's end that forgets
+    the queue. Of the model: a stall that ends at once.
 - **Step 4, `verdict` and `report`.** **Check:** the JSON parses, and a test reads it with the
   names and the arithmetic of `bench/report_latency.py`'s `read_runs`. Each row of
   [§9](#9-the-limit-the-tool-or-the-server)'s table has a test.

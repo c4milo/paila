@@ -84,12 +84,14 @@ const file_length = rules.file_length.Rule(.{
     .message_suffix = "; split the file",
 });
 
-/// magic-numbers: a number over 1 has a name. A `constants.zig` is where the names are.
+/// magic-numbers: a number over 1 has a name. A `constants.zig` is where the names are, and a
+/// `_test` file states the numbers that it checks.
 const magic_numbers = rules.magic_numbers.Rule(.{
     .scope = .{
         .extensions = zig_files,
         .include_directories = &.{"src"},
         .exclude_basenames = &.{"constants.zig"},
+        .exclude_stem_segment = "_test",
     },
 });
 

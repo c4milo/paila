@@ -56,5 +56,6 @@ pub const Graph = struct {
 pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Graph {
     var graph: Graph = .{};
     graph.add_module(b, target, optimize, "histogram", &.{});
+    graph.add_module(b, target, optimize, "plan", &.{});
     return graph;
 }

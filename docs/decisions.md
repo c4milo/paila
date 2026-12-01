@@ -1,7 +1,7 @@
 # paila decisions
 
 Each entry is a choice with what it costs and what it beat. An entry marked **owner** waits for a
-ruling and is not settled; [design §16](design.md#16-questions-for-the-owner) lists them. A
+ruling and is not settled; [design §16](design.md#16-rulings-and-open-questions) lists them. A
 settled entry is argued again, and not edited in code.
 
 A fact about another tool says where it comes from: colibri's step 13, that tool's source, or
@@ -11,21 +11,21 @@ recall. A recalled fact was not checked in this work.
 | ---: | --- | --- |
 | [1](#decision-1) | A new tool in Zig on colibri and Rotor | settled by the request |
 | [2](#decision-2) | 64 requests on a connection come from colibri's client | **owner** |
-| [3](#decision-3) | One hosted `colibri.Client` for each connection | proposed |
-| [4](#decision-4) | The plan is a function of the start, the rate and the index | proposed |
-| [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | proposed |
-| [6](#decision-6) | A worker blocks when it is idle | **owner** |
-| [7](#decision-7) | One worker a core at most | **owner** |
-| [8](#decision-8) | Each connection answers one request before the start | **owner** |
-| [9](#decision-9) | `--insecure` trusts the keys that `--pin` names | **owner** |
-| [10](#decision-10) | The tool waits for the requests in flight when the plan ends | **owner** |
-| [11](#decision-11) | A bounded queue for each worker, oldest first | proposed |
-| [12](#decision-12) | A log-linear histogram of fixed size | proposed |
-| [13](#decision-13) | Two signals say which side was the limit | proposed |
-| [14](#decision-14) | The memory is mapped once, at the start | proposed |
-| [15](#decision-15) | The JSON keeps oha's members and adds one object | proposed |
-| [16](#decision-16) | A response body is bounded in version one | proposed |
-| [17](#decision-17) | A worker keeps its progress counters always | proposed |
+| [3](#decision-3) | One hosted `colibri.Client` for each connection | adopted, ruled 2026-12-01 |
+| [4](#decision-4) | The plan is a function of the start, the rate and the index | adopted, ruled 2026-12-01 |
+| [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01 |
+| [6](#decision-6) | A worker blocks when it is idle | ruled 2026-12-01 |
+| [7](#decision-7) | One worker a core at most | ruled 2026-12-01 |
+| [8](#decision-8) | Each connection answers one request before the start | ruled 2026-12-01 |
+| [9](#decision-9) | The system's trust store by default, and pins under `--insecure` | ruled 2026-12-01 |
+| [10](#decision-10) | The tool waits for the requests in flight when the plan ends | ruled 2026-12-01 |
+| [11](#decision-11) | A bounded queue for each worker, oldest first | adopted, ruled 2026-12-01 |
+| [12](#decision-12) | A log-linear histogram of fixed size | adopted, ruled 2026-12-01 |
+| [13](#decision-13) | Two signals say which side was the limit | adopted, ruled 2026-12-01 |
+| [14](#decision-14) | The memory is mapped once, at the start | adopted, ruled 2026-12-01 |
+| [15](#decision-15) | The JSON keeps oha's members and adds one object | adopted, ruled 2026-12-01 |
+| [16](#decision-16) | A response body is bounded in version one | adopted, ruled 2026-12-01 |
+| [17](#decision-17) | A worker keeps its progress counters always | adopted, ruled 2026-12-01 |
 
 ## Decision 1
 
@@ -161,7 +161,9 @@ inside a polling tick reads early by less than that call.
 
 ## Decision 6
 
-**owner. A worker blocks when it is idle.** A worker with nothing due waits in the kernel, to
+**A worker blocks when it is idle.** The owner ruled on 2026-12-01 that the
+proposal stands.
+A worker with nothing due waits in the kernel, to
 its next planned instant at most. It sets its timer slack to 1 ns, and polls only for a wait
 under `wait_ns_min`.
 
@@ -184,7 +186,9 @@ p99.9 passes 100 µs at rates where a worker waits, this entry is argued again w
 
 ## Decision 7
 
-**owner. One worker a core at most.** The tool runs `min(--worker-threads, cores, connections)`
+**One worker a core at most.** The owner ruled on 2026-12-01 that the
+proposal stands.
+The tool runs `min(--worker-threads, cores, connections)`
 workers, where `cores` counts the cores the process may run on. The output gives the count asked
 and the count run.
 
@@ -199,7 +203,9 @@ Cost: the flag does not mean what it means for oha, and the output must say so e
 
 ## Decision 8
 
-**owner. Each connection answers one request before the start.** In the preamble each connection
+**Each connection answers one request before the start.** The owner ruled on 2026-12-01 that the
+proposal stands.
+In the preamble each connection
 sends one GET of the first URL. The start comes after the last response.
 
 Why: colibri opens a connection when a request needs one, and has no call that only connects. A
@@ -217,30 +223,44 @@ their time.
 
 ## Decision 9
 
-**owner. `--insecure` trusts the keys that `--pin` names.** colibri's `tls.Trust` is `web_pki`,
-with anchors, a name and a date, or `pins`, the SHA-256 of a SubjectPublicKeyInfo. No trust
-accepts any key.
+**The system's trust store by default, and pins under `--insecure`.** The owner ruled both parts
+on 2026-12-01. colibri's `tls.Trust` is `web_pki`, with anchors, a name and a date, or `pins`,
+the SHA-256 of a SubjectPublicKeyInfo. No trust accepts any key.
 
-The proposal: `--insecure` selects `Trust.pins`, which judges no chain, date or name.
-`--pin <sha256>` gives each pin, in hex. `--insecure` with no pin stops with a message that says
-so. The colibri branch computes the pin of its test identity once, and passes it.
+The ruling:
 
-The alternatives:
+1. With no flag, the tool verifies each server against the operating system's trust store. It
+   reads the bundle that `SSL_CERT_FILE` names, or else the first of the usual paths that
+   exists, through `tls.pem.anchors`. The server name is the URL's host.
+2. `--cacert <file>` names a bundle in place of the system's.
+3. `--pin <sha256>` adds a pin, in hex. Beside anchors, the chain must also carry a pinned key.
+4. `--insecure` selects `Trust.pins`, which judges no chain, date or name. `--insecure` with no
+   pin stops with a message that says so. The colibri branch computes the pin of its test
+   identity once, and passes it.
+
+One part follows from the ruling and is not ruled: a certificate names a host, so a URL may
+name one, and the tool resolves it once, at the start, with the system's resolver. The
+alternative is a `--connect-to` flag and no lookup.
+
+The alternatives refused:
 
 - **A trust in colibri that accepts any key.** chapulin trusts a server by a pinned key, a CA key
   or a chain to anchors, and has no mode that checks nothing. Such a trust needs an issue on
   colibri and on chapulin. With it, the script would swap one binary and change no argument.
-- **`--cacert <file>` and web PKI.** The bench's URLs name 127.0.0.1, and the identity names
-  `localhost`. The tool would need a server name apart from the URL, and a date.
+- **No default trust, so each `https` run names a pin or a bundle.** A person who loads a public
+  server would have to find its key first.
 - **A second TLS stack that reads the server's key first.** The tool would hold code that
   verifies nothing, and h3's servers listen on UDP alone.
 
-Cost of the proposal: `--insecure` is not oha's, the script gains one argument, and a person who
-wants no verification at all cannot have it.
+Cost: `--insecure` is not oha's, the script gains one argument, and a person who wants no
+verification at all cannot have it. The tool reads a file of the system and one name from its
+resolver, both before the plan starts.
 
 ## Decision 10
 
-**owner. The tool waits for the requests in flight when the plan ends.** After the last planned
+**The tool waits for the requests in flight when the plan ends.** The owner ruled on
+2026-12-01 that the proposal stands.
+After the last planned
 instant the tool plans nothing, and waits `drain_ns_max`, 5 s, at most. Each request with no
 response then ends `no response`, and lowers `successRate`.
 

@@ -5,9 +5,9 @@ It exists for colibri's latency benchmark. The name is Colombian: "¡paila!" is 
 when something is over and nothing more can be done, as for a server past its limit. The owner
 chose the name on 2026-12-01.
 
-This document is step 1 of the order of work. No code exists yet. Each section says what the tool
-does, and [docs/decisions.md](decisions.md) says what each choice beat. A sentence that states a
-speed is a prior to measure, and says so.
+Each section says what the tool does, and [docs/decisions.md](decisions.md) says what each choice
+beat. [§13](#13-build-plan) records each step's check as the step meets it. A sentence that
+states a speed is a prior to measure, and says so.
 
 ## 1. Thesis and scope
 
@@ -42,7 +42,8 @@ Out of scope for version one:
 
 - The downloads of `bench/run_bulk.sh`, a live terminal UI, and methods other than GET.
 - A closed loop, where the next request waits for the last response.
-- Name lookup. A URL names an IP address.
+- More than one origin in a run, and a name looked up more than once. The tool resolves the
+  host of its URLs once, at the start, with the system's resolver.
 - A response body of more than `response_body_bytes_max` bytes ([§12](#12-named-limits)).
 
 ## 2. Terms
@@ -85,8 +86,9 @@ run. The report halts when it does not hold.
 
 The tool imports colibri's one module, `colibri`, from a release by URL and hash: v0.25.0, commit
 `627c527d`. It imports nothing of colibri's source tree. It depends on stdx at the commit that
-colibri pins, with the options that colibri passes, so the build holds one stdx. It depends on
-Rotor by release, for its own loop.
+colibri pins, with the options that colibri passes, so the build holds one stdx. For its own loop
+it depends on Rotor at the commit that colibri v0.25.0 pins, `02004e5`, the Rotor that colibri's
+own hosts run on.
 
 - **One `colibri.Client(capacity, .hosted)` for each connection.** A hosted client does no I/O. It
   writes operations, and the tool's Rotor adapter does each one and gives back its completion
@@ -105,15 +107,16 @@ Rotor by release, for its own loop.
 - **Time.** Each instant is `loop.now_ns()`, which a tick reads once ([§7](#7-a-workers-cycle)).
   The pure modules take each instant as a parameter, as colibri's do.
 
-colibri v0.25.0 lacks three things the request asks for. Each is a question in
-[§16](#16-questions-for-the-owner).
+colibri v0.25.0 lacks three things the request asks for.
+[§16](#16-rulings-and-open-questions) holds the ruling on each.
 
 1. **A client connection holds 16 requests at once.** `client.constants.limits.requests_max` is
    16, and it sizes `Slots.slots` and the QUIC connection's `streams`. The bench keeps 64 streams
    on each h2 and h3 connection. This blocks steps 6 to 8 of the build plan. No colibri issue
    holds it yet: the text of one is drafted, and the owner opens it or rules another way.
 2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So `--insecure` cannot mean
-   "verify nothing".
+   "verify nothing". The default trust needs nothing new: `tls.pem.anchors` reads a CA bundle,
+   and a TLS value holds 256 anchors.
 3. **`colibri.Client` takes whole bodies.** A response longer than its buffer ends `too_large`.
    Version one bounds the body, which the bench's 3 bytes fit.
 
@@ -278,7 +281,9 @@ paila [flags] [<url>]
 | `-p <streams>` | The streams of each h2 or h3 connection. 1 when absent. |
 | `--http2` | h2: prior knowledge for `http`, and ALPN `h2` for `https`. |
 | `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
-| `--insecure` | Judge no chain, date or name ([§16](#16-questions-for-the-owner), question 3). |
+| `--cacert <file>` | A PEM bundle of CA certificates, in place of the system's trust store. |
+| `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo, in hex. It may repeat. |
+| `--insecure` | Judge no chain, date or name, and trust the keys that `--pin` names. |
 | `--worker-threads <n>` | The workers asked for. The tool runs one worker a core at most. |
 | `--output-format <text \| json>` | `text` when absent. |
 | `--progress` | One line a second to stderr. |
@@ -287,6 +292,16 @@ paila [flags] [<url>]
 | `--help`, `--version` | Print and exit. |
 
 - With neither `--http2` nor `--http-version`, the tool speaks h11.
+- **Trust (decision 9).** For an `https` URL the tool verifies each server:
+  - By default against the operating system's trust store. The tool reads the file that
+    `SSL_CERT_FILE` names, or else the first of `trust_store_paths` that exists. The server
+    name is the URL's host, and the dates are judged at the system's clock.
+  - With `--cacert`, against that bundle in place of the system's.
+  - With `--pin` too, the chain must also carry a pinned key.
+  - With `--insecure`, by the pinned keys alone. `--insecure` with no `--pin` stops with a
+    message that says so.
+- **The host.** A URL's host is an IP address or a name. The tool resolves a name once, at the
+  start, with the system's resolver, and each connection goes to the first address.
 - The tool refuses an unknown flag, a flag given twice with two values, and a value outside its
   limit. It never ignores an argument.
 - **Workers.** The tool counts the cores that the process may run on. It runs
@@ -403,7 +418,7 @@ paila 0.1.0: h2, 8 connections of 64 streams, 2 workers (4 asked), io_uring
 ## 12. Named limits
 
 Each limit is a constant in its module's `constants.zig`, with a doc comment that says why. The
-values below are proposals, and a ruling may change each.
+owner accepted the values below on 2026-12-01.
 
 | Limit | Value | What it bounds |
 | --- | ---: | --- |
@@ -414,6 +429,8 @@ values below are proposals, and a ruling may change each.
 | `seconds_max` | 3,600 | `-z`. |
 | `urls_max` | 4,096 | The lines of the URL file. |
 | `url_bytes_max` | 2,048 | One URL. |
+| `pins_max` | 8 | The `--pin` arguments. |
+| `trust_store_bytes_max` | 1 MiB | The CA bundle the tool reads. |
 | `queue_requests_max` | 262,144 | One worker's queue: 4 MiB. |
 | `response_body_bytes_max` | 16,384 | One response's body. |
 | `start_margin_ns` | 10 ms | From the last preamble's end to the start. |
@@ -436,6 +453,15 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   configuration of pepegrillo's lint rules, its complexity score and its commit linter.
   **Check:** `zig build test` runs the lint, the format check and the commit linter, and a canary
   tree proves that each rule runs.
+  - Met on 2026-12-01, on x86-64 Linux 6.18 with Zig 0.16.0: `zig build test` passes. It runs
+    the complexity score, the nine rules over the tree and over the canary tree, the tools'
+    tests, the hook check and the format check.
+  - Five mutations, each CAUGHT: a rule dropped from the registered list; the complexity
+    threshold raised to 16; the pre-push hook changed; the markdown fence check turned off; and
+    the heap rule left to read the file that maps memory.
+  - Each package's hash was computed from a checkout at the pinned commit, since this machine's
+    Zig could not fetch from GitHub. The hashes of stdx, Rotor and pepegrillo equal the ones
+    that colibri v0.25.0 pins.
 - **Step 1, `arguments` and `urls`.** **Check:** unit tests of each flag, each limit's last valid
   and first invalid value, and each refusal.
 - **Step 2, `histogram`.** **Check:** a seeded property holds each recorded value within 0.1% of
@@ -518,27 +544,26 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
 - **A release pins the tool.** A fix that colibri makes for question 2 reaches the tool only in a
   release, by a new URL and hash.
 
-## 16. Questions for the owner
+## 16. Rulings and open questions
 
-Each question stops code. Decisions marked **owner** in [docs/decisions.md](decisions.md) hold the
-proposal and what it beat.
+The owner ruled on 2026-12-01. [docs/decisions.md](decisions.md) holds each ruling with what it
+beat.
 
-1. **The name and the repository.** Ruled on 2026-12-01: a new repository, which the owner
-   creates, named `paila`, which the owner chose. One part stays open: colibri's
+1. **The name and the repository.** The repository is `c4milo/paila`, which the owner created,
+   and the owner chose the name. Each commit goes to `main`. One part stays open: colibri's
    `bench.yml` fetches the tool in step 10, so a private repository needs a token there.
-2. **16 requests on a connection (decision 2).** The bench keeps 64 streams on each h2 and h3
-   connection, and colibri's client holds 16. The proposal: colibri's client takes the count as a
-   capacity, in a release that the tool then pins. The colibri issue for it is drafted and not
-   open.
-3. **`--insecure` (decision 9).** colibri has no trust that accepts any key. The proposal:
-   `--insecure` judges no chain, date or name, and trusts the keys that `--pin <sha256>` names.
-   The colibri branch's script passes the pin of its test identity.
-4. **Worker threads (decision 7).** The proposal: at most one worker a core, so
-   `--worker-threads 4` on 2 cores runs 2 workers and the output says so.
-5. **The preamble (decision 8).** The proposal: each connection answers one GET before the start,
-   so no handshake is in a latency.
-6. **The end of a run (decision 10).** The proposal: the tool waits up to 5 s for the requests in
-   flight, and counts each one left as `no response`. oha aborts them at the deadline.
-7. **Blocking, not spinning (decision 6).** The proposal: a worker blocks when idle, so its CPU
-   time counts its work. A spin gives a lower lateness and makes the CPU time read 1.0 always.
-8. **The limits of [§12](#12-named-limits).** Each value is a proposal.
+2. **16 requests on a connection (decision 2). Open.** The bench keeps 64 streams on each h2 and
+   h3 connection, and colibri's client holds 16. The proposal: colibri's client takes the count
+   as a capacity, in a release that the tool then pins. The colibri issue for it is drafted and
+   not open. Steps 6 to 8 wait for this ruling.
+3. **`--insecure` (decision 9).** Ruled: `--insecure` judges no chain, date or name, and trusts
+   the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
+   operating system's trust store. The tool then resolves a host name once, at the start,
+   which the owner has not ruled on.
+4. **Worker threads (decision 7).** Ruled: one worker a core at most, and the output says both
+   counts.
+5. **The preamble (decision 8).** Ruled: each connection answers one GET before the start.
+6. **The end of a run (decision 10).** Ruled: the tool waits up to 5 s for the requests in
+   flight, and counts each one left as `no response`.
+7. **Blocking, not spinning (decision 6).** Ruled: a worker blocks when it is idle.
+8. **The limits of [§12](#12-named-limits).** Ruled: the values stand.

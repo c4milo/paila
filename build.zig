@@ -2,8 +2,9 @@
 //!
 //! - `zig build` builds what exists. `-Drelease` builds ReleaseSafe. ReleaseFast and ReleaseSmall
 //!   are not offered, because assertions stay on.
-//! - `zig build test` runs the lint, the format check, the hook check, each module's tests and
-//!   the tools' own tests. `zig build test-<module>` runs one module's tests alone.
+//! - `zig build test` runs the lint, the format check, the hook check, each module's tests, the
+//!   tools' own tests and the check of each protocol. `zig build test-<module>` runs one module's
+//!   tests alone.
 //! - `zig build lint-commits` checks the commit messages of `origin/main..HEAD`, and
 //!   `zig build hooks` points this clone's core.hooksPath at .githooks.
 //!
@@ -76,7 +77,7 @@ pub fn build(b: *std.Build) void {
     }
 
     test_step.dependOn(add_hook_check_step(b, pepegrillo_dependency));
-    test_step.dependOn(add_h11_check_step(b, target, optimize, paila));
+    add_check_steps(b, test_step, target, optimize, paila);
     add_commit_lint_step(b, pepegrillo);
     add_hooks_step(b);
 
@@ -102,15 +103,20 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, root_source_file: [
     return module;
 }
 
-/// `zig build h11-check`: tools/h11_check.sh runs the program against `stall_server`, a
-/// test-only server on colibri's own loop, and holds each run's JSON to checks 2 and INV-1 of
-/// docs/design.md §14. The server takes colibri with `.rotor = true`, which the program does not.
-fn add_h11_check_step(
+/// The protocols `tools/run_check.sh` runs the program over, each in a step `<protocol>-check`.
+const check_protocols = [_][]const u8{ "h11", "h2" };
+
+/// `zig build h11-check` and `zig build h2-check`: tools/run_check.sh runs the program over one
+/// protocol against `stall_server`, a test-only server on colibri's own loop, and holds each
+/// run's JSON to check 2 and INV-1 of docs/design.md §14. The server takes colibri with
+/// `.rotor = true`, which the program does not. `zig build stall-server` installs it.
+fn add_check_steps(
     b: *std.Build,
+    test_step: *std.Build.Step,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     paila: *std.Build.Step.Compile,
-) *std.Build.Step {
+) void {
     const release = optimize == .ReleaseSafe;
     const module = b.createModule(.{
         .root_source_file = b.path("tools/stall_server.zig"),
@@ -120,13 +126,21 @@ fn add_h11_check_step(
     module.addImport("colibri", b.dependency("colibri", .{ .target = target, .release = release, .rotor = true }).module("colibri"));
     module.addImport("stdx", b.dependency("stdx", .{ .target = target, .release = release, .crypto = true }).module("stdx"));
     const stall_server = b.addExecutable(.{ .name = "stall_server", .root_module = module });
-    const run = b.addSystemCommand(&.{ "bash", "tools/h11_check.sh" });
-    run.addArtifactArg(paila);
-    run.addArtifactArg(stall_server);
-    run.setCwd(b.path("."));
-    const step = b.step("h11-check", "Run the program against a server that stalls (check 2)");
-    step.dependOn(&run.step);
-    return step;
+    b.step("stall-server", "Install the test-only server").dependOn(&b.addInstallArtifact(stall_server, .{}).step);
+    var previous: ?*std.Build.Step = null;
+    for (check_protocols) |protocol| {
+        const run = b.addSystemCommand(&.{ "bash", "tools/run_check.sh" });
+        run.addArtifactArg(paila);
+        run.addArtifactArg(stall_server);
+        run.addArg(protocol);
+        run.setCwd(b.path("."));
+        // One after another: check 2 holds a run to times, which a second run on the cores moves.
+        if (previous) |step| run.step.dependOn(step);
+        previous = &run.step;
+        const step = b.step(b.fmt("{s}-check", .{protocol}), b.fmt("Run the program over {s} against a server that stalls (check 2)", .{protocol}));
+        step.dependOn(&run.step);
+        test_step.dependOn(step);
+    }
 }
 
 /// `zig build hook-check`: .githooks/pre-push must equal the hook of the pinned pepegrillo.

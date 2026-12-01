@@ -1,12 +1,13 @@
-"""Holds the JSON of one paila run to checks of docs/design.md §14 (tools/h11_check.sh).
+"""Holds the JSON of one paila run to checks of docs/design.md §14 (tools/run_check.sh).
 
-    python3 tools/h11_check.py plain <json> <requests> <connections>
-    python3 tools/h11_check.py status <json> <requests> <status>
-    python3 tools/h11_check.py stall <json> <requests> <connections>
-    python3 tools/h11_check.py dies <json> <requests> <connections>
-    python3 tools/h11_check.py workers <json> <requests> <connections>
-    python3 tools/h11_check.py halves <json> <requests> <status>
-    python3 tools/h11_check.py overload <json> <requests> <connections>
+    python3 tools/run_check.py plain <json> <requests> <connections> <protocol>
+    python3 tools/run_check.py status <json> <requests> <status>
+    python3 tools/run_check.py stall <json> <requests> <connections>
+    python3 tools/run_check.py dies <json> <requests> <connections>
+    python3 tools/run_check.py workers <json> <requests> <connections>
+    python3 tools/run_check.py halves <json> <requests> <status>
+    python3 tools/run_check.py overload <json> <requests> <connections>
+    python3 tools/run_check.py streams <json> <requests> <connections>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
@@ -18,7 +19,7 @@ import os
 import pathlib
 import sys
 
-# The stall of tools/h11_check.sh, in seconds, and the bounds check 2 holds a run to. 5% of the
+# The stall of tools/run_check.sh, in seconds, and the bounds check 2 holds a run to. 5% of the
 # plan falls in a stall, so the p99 from the plan is in the last 10 ms of one, and the p99 from
 # each send is not in one at all.
 STALL = 0.050
@@ -32,7 +33,7 @@ CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "qu
 
 
 def fail(message):
-    print(f"h11_check.py: {message}")
+    print(f"run_check.py: {message}")
     sys.exit(1)
 
 
@@ -68,9 +69,11 @@ def all_answered(data, count, status):
         fail(f"the latency percentiles are not in order: {percentiles}")
 
 
-def plain(data, count, connections):
+def plain(data, count, connections, protocol):
     all_answered(data, count, 200)
     own = data["paila"]
+    if own["protocol"] != protocol:
+        fail(f"the run spoke {own['protocol']}, and the check asked for {protocol}")
     if own["preamble"]["requests"] != connections or own["connections"] != connections:
         fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
     if not 1 <= own["workers"] <= connections or len(own["workerCpu"]) != own["workers"]:
@@ -102,6 +105,19 @@ def stall(data, count, connections):
         fail("the run names no limit, though requests waited")
     if own["connections"] != connections:
         fail(f"the run used {own['connections']} connections")
+
+
+def streams(data, count, connections):
+    """Each stall leaves the streams of a connection in flight: over 0.1% of the requests."""
+    all_answered(data, count, 200)
+    own = data["paila"]
+    from_send = own["fromSendPercentiles"]
+    if own["connections"] != connections or own["streams"] <= 1:
+        fail(f"the run used {own['connections']} connections of {own['streams']} streams")
+    if from_send["p99.9"] < P99_FROM_PLAN_MIN:
+        fail(f"a stall did not leave the connection's streams in flight: {from_send}")
+    if from_send["p99"] > P99_FROM_SEND_MAX:
+        fail(f"the p99 from each send holds the stall: {from_send}")
 
 
 def workers(data, count, connections):
@@ -170,7 +186,7 @@ def main():
     mode, path, count, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     data = json.loads(pathlib.Path(path).read_text())
     if mode == "plain":
-        plain(data, count, last)
+        plain(data, count, last, sys.argv[5])
     elif mode == "status":
         all_answered(data, count, last)
     elif mode == "stall":
@@ -183,6 +199,8 @@ def main():
         halves(data, count, last)
     elif mode == "overload":
         overload(data, count, last)
+    elif mode == "streams":
+        streams(data, count, last)
     else:
         fail(f"unknown mode {mode}")
 

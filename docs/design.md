@@ -111,9 +111,9 @@ colibri v0.25.0 lacks three things the request asks for.
 [§16](#16-rulings-and-open-questions) holds the ruling on each.
 
 1. **A client connection holds 16 requests at once.** `client.constants.limits.requests_max` is
-   16, and it sizes `Slots.slots` and the QUIC connection's `streams`. The bench keeps 64 streams
-   on each h2 and h3 connection. This blocks steps 6 to 8 of the build plan. No colibri issue
-   holds it yet: the text of one is drafted, and the owner opens it or rules another way.
+   16, a named limit that sizes `Slots.slots` and the QUIC connection's `streams`. A program sets
+   a pool's connections and its requests, and does not set this count. So `-p` is 16 at most.
+   The bench's 512 requests at once are `-c 32 -p 16` here, and not `-c 8 -p 64` (decision 2).
 2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So `--insecure` cannot mean
    "verify nothing". The default trust needs nothing new: `tls.pem.anchors` reads a CA bundle,
    and a TLS value holds 256 anchors.
@@ -549,8 +549,8 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   holds each stall's queue time, and a count of the latencies from each send does not (check 2).
   - Met on 2026-12-01, in a container: 4 x86-64 cores of an Intel Xeon at 2.1 GHz, Linux
     6.18.44, Rotor on io_uring. `zig build test` runs `zig build h11-check`, in Debug and with
-    `-Drelease`. `tools/h11_check.sh` runs the program against `tools/stall_server.zig`, a
-    test-only server on colibri's own loop, and `tools/h11_check.py` reads each run's JSON:
+    `-Drelease`. `tools/run_check.sh` runs the program against `tools/stall_server.zig`, a
+    test-only server on colibri's own loop, and `tools/run_check.py` reads each run's JSON:
     - A server that never stalls: each request gets 200, from one URL and from a file, with
       the flags that `bench/run_latency.sh` passes and `--progress`.
     - 64 connections and 64 workers asked: one worker a core at most runs.
@@ -597,6 +597,45 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   - `wait_ns_min` stays at 2 µs: no run here tells a better value from the noise.
 - **Step 6, h2 in cleartext.** **Check:** the checks of step 5 over h2, with `-p` streams on each
   connection.
+  - Met on 2026-12-01, in the container of step 5. A connection is one hosted client that holds
+    16 requests, and speaks h2 with prior knowledge (RFC 9113 §3.3). `zig build h2-check` runs
+    `tools/run_check.sh` over h2: each run of step 5, with 4 streams on a connection. It adds
+    three runs:
+    - A route that answers 200 over the check's version alone, and 505 over another: the run
+      shows which version the tool spoke.
+    - 16 streams on each of 4 connections.
+    - One connection of 16 streams against the server that stalls: each stall leaves 16
+      requests in flight, so the p99.9 from the send holds the stall, and the p99 does not.
+  - Mutations, each against `zig build h2-check`: a worker asked for h2 speaks h11, and one
+    asked for h11 speaks h2; the program runs h11 workers for `--http2`; one stream whatever
+    `-p` asks; a client that holds 8 requests; and a route of the test server that answers each
+    version. Each is CAUGHT. The last three were NOT CAUGHT at first, and the check gained the
+    run of 16 streams against a stall and the route of the other version.
+  - **What the step measured**, with `-Drelease`, the server on core 1 and the tool on cores 2
+    and 3, on 32 connections of 16 streams. These are a container's numbers, and not the
+    judge's:
+
+    | Rate, req/s | Reached | Lateness p50 | Lateness p99 | Latency p50 | Latency p99 | CPU a request |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 100,000 | 99,993 | 21 µs | 254 µs | 69 µs | 517 µs | 17.4 µs |
+    | 240,000 | 239,913 | 50 µs | 437 µs | 361 µs | 1.19 ms | 8.3 µs |
+    | 320,000 | 319,942 | 83 µs | 4.27 ms | 476 µs | 4.94 ms | 6.1 µs |
+    | 400,000 | 399,957 | 131 µs | 706 µs | 474 µs | 1.54 ms | 5.0 µs |
+    | 500,000 | 499,911 | 173 µs | 4.16 ms | 633 µs | 5.03 ms | 4.0 µs |
+    | 600,000 | 597,736 | 262 µs | 48.8 ms | 765 µs | 49.5 ms | 3.3 µs |
+
+  - oha 1.16.0 against the same server, as `bench/run_latency.sh` runs it on 8 connections of
+    64 streams: it reaches 160,000 req/s with a p50 of 1.24 ms, 198,128 of 200,000 with a p99
+    of 30.6 ms, and 215,210 of 240,000. With no rate it sends 403,894 req/s.
+  - The cost of a request falls as the rate rises. At 20,000 req/s a request takes four ticks
+    and four turns of its client, as over h11. At 320,000 req/s it takes 0.2 to 0.3 ticks and
+    1.4 to 1.8 turns: the requests of one cycle share a send, a receive and a turn.
+  - Each worker's CPU share is 0.98 or more from 240,000 req/s, and the tool still reaches
+    600,000. A worker with a send to hand over does not block (decision 5), so its share says
+    that it never slept, and not that it was the limit (decision 13).
+  - The server's core is at 0.83 at 100,000 req/s under the tool, and at 0.23 under oha. The
+    tool sends each request at its planned instant, so each one comes in a read of its own. oha
+    sends them in groups.
 - **Step 7, h2 over TLS.** `--insecure` as question 3 rules. **Check:** the checks of step 5, and
   a server with another key ends each request `failed`.
 - **Step 8, h3.** **Check:** the checks of step 5 over h3.
@@ -605,8 +644,8 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
 - **Step 10, the judge.** A colibri branch whose `bench/run_latency.sh` runs the tool in place of
   oha, through `bench.yml`'s `latency` input. **Check:** checks 3, 4 and 5 below.
 
-Steps 0 to 5 need nothing that colibri v0.25.0 lacks. Steps 6 to 8 at the bench's shape wait for
-question 2.
+No step needs what colibri v0.25.0 lacks. The bench's shape of 64 streams on a connection waits
+for question 2.
 
 What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
 
@@ -645,8 +684,9 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
 
 - **The targets are priors.** At 320,000 req/s on 2 workers, a worker has 6.25 µs for each
   request, in user space and in the kernel. colibri's server takes 1.5 µs a request over h2 and
-  2.0 µs over TLS on the judge (colibri's README chart). A client that takes twice that fits. No
-  run has measured colibri's client at such a rate, so step 6 measures it first.
+  2.0 µs over TLS on the judge (colibri's README chart). A client that takes twice that fits.
+  Step 6 measured it in a container: the tool takes 6.1 µs a request at 320,000 req/s, on both
+  workers together, and reaches 500,000 req/s.
 - **h3 and h11 have less room.** colibri's server takes 3.9 µs a request over h3 and 6.5 µs over
   h11. At 160,000 req/s a worker has 12.5 µs.
 - **A hosted client receives into one buffer with one operation at a time.** A worker with 64
@@ -670,10 +710,12 @@ beat.
 1. **The name and the repository.** The repository is `c4milo/paila`, which the owner created,
    and the owner chose the name. Each commit goes to `main`. One part stays open: colibri's
    `bench.yml` fetches the tool in step 10, so a private repository needs a token there.
-2. **16 requests on a connection (decision 2). Open.** The bench keeps 64 streams on each h2 and
-   h3 connection, and colibri's client holds 16. The proposal: colibri's client takes the count
-   as a capacity, in a release that the tool then pins. The colibri issue for it is drafted and
-   not open. Steps 6 to 8 wait for this ruling.
+2. **16 requests on a connection (decision 2).** The first design stopped h2 and h3 until
+   colibri's client held 64. The owner objected on 2026-12-01 that nothing is stopped, and that
+   is right: the tool speaks h2 with up to 16 streams on a connection, and holds 512 requests
+   at once on 32 connections. One part stays open: 64 streams on one connection need colibri's
+   `requests_max` to be a count that a program sets. The colibri issue for it is drafted and not
+   open.
 3. **`--insecure` (decision 9).** Ruled: `--insecure` judges no chain, date or name, and trusts
    the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
    operating system's trust store. The tool then resolves a host name once, at the start,
@@ -685,3 +727,11 @@ beat.
    flight, and counts each one left as `no response`.
 7. **Blocking, not spinning (decision 6).** Ruled: a worker blocks when it is idle.
 8. **The limits of [§12](#12-named-limits).** Ruled: the values stand.
+9. **Which connection takes a request. Open.** The connections take requests in turn
+   ([§6](#6-the-window-and-the-queue)). One trial of step 6 filled the streams of one connection
+   before the next. From 240,000 to 400,000 req/s over h2, the latency p50 fell from between
+   285 µs and 474 µs to between 48 µs and 57 µs, and the server's core from 0.95 to between
+   0.82 and 0.92. The tool's own cost did not move. That order changes the load: few
+   connections carry the requests at one time. The tool keeps the turns until the owner rules.
+10. **The `busy` signal (decision 13). Open.** Step 6 shows that a worker's CPU share is near 1
+    well below the tool's top rate. The proposal: the verdict reads the send lateness alone.

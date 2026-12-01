@@ -84,15 +84,19 @@ fn load(io: std.Io, options: *const arguments.Options, out: *Writer, err: *Write
         try err.print("paila: URL {d}: {s}\n", .{ line.line, urls.message(failure) });
         return constants.exit_usage;
     };
-    // What this build speaks: steps 6 to 8 of docs/design.md add h2, TLS and h3.
-    if (options.protocol != .h11) return usage_error(err, "this build speaks h11 alone: h2 and h3 are steps 6 and 8 of docs/design.md", "");
+    // What this build speaks: steps 7 and 8 of docs/design.md add TLS and h3.
+    if (options.protocol == .h3) return usage_error(err, "this build speaks h11 and h2: h3 is step 8 of docs/design.md", "");
     if (parsed.origin.scheme == .https) return usage_error(err, "this build speaks cleartext alone: TLS is step 7 of docs/design.md", "");
     const address = files.resolve.address(io, &parsed.origin) catch |failure| {
         try err.print("paila: {s}: {t}\n", .{ parsed.origin.host, failure });
         return constants.exit_usage;
     };
     const context: files.run.Context = .{ .io = io, .out = out, .err = err };
-    return files.run.run(worker.H11Worker, &context, options, &parsed, address);
+    return switch (options.protocol) {
+        .h11 => files.run.run(worker.H11Worker, .h11, &context, options, &parsed, address),
+        .h2 => files.run.run(worker.H2Worker, .h2, &context, options, &parsed, address),
+        .h3 => unreachable,
+    };
 }
 
 fn usage_error(err: *Writer, message: []const u8, argument: []const u8) !u8 {

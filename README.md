@@ -13,6 +13,7 @@ zig-out/bin/paila -q 20000 -z 5s -c 16 http://127.0.0.1:8080/
 zig-out/bin/paila -q 20000 -z 5s -c 16 --output-format json --urls-from-file urls.txt
 ```
 
-It is being built. It speaks h11 in cleartext today; h2, TLS and h3 are steps 6 to 8 of the build
-plan. [docs/design.md](docs/design.md) holds the design and the plan, and
-[docs/decisions.md](docs/decisions.md) holds each decision with what it beat.
+It is being built. It speaks h11 and h2 in cleartext today, with `--http2 -p <streams>` for h2.
+TLS and h3 are steps 7 and 8 of the build plan. [docs/design.md](docs/design.md) holds the
+design and the plan, and [docs/decisions.md](docs/decisions.md) holds each decision with what it
+beat.

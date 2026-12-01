@@ -26,6 +26,7 @@ pub const Context = struct {
 /// exit status.
 pub fn run(
     comptime Worker: type,
+    protocol: worker_module.Protocol,
     context: *const Context,
     options: *const arguments.Options,
     parsed: *const urls.Parsed,
@@ -43,6 +44,7 @@ pub fn run(
             .workers = workers_count,
             .rate = options.rate,
             .count = options.rate * options.seconds,
+            .protocol = protocol,
             .streams = options.streams,
             .paths = parsed.paths,
             .authority = parsed.origin.authority,

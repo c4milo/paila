@@ -54,6 +54,20 @@ pub fn backend_name() []const u8 {
 pub const H11Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
 pub const H11Worker = Worker(H11Client, 1);
 
+/// The client of one h2 connection: one TCP connection that holds `h2_streams_max` requests at
+/// once. colibri's pool opens one h2 connection (colibri decision 125), so each connection of a
+/// worker is a client of its own.
+pub const H2Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = constants.h2_streams_max }, .hosted);
+pub const H2Worker = Worker(H2Client, constants.h2_streams_max);
+
+/// The protocol each connection of a worker speaks.
+pub const Protocol = enum { h11, h2 };
+
+comptime {
+    // colibri holds no more requests on one connection.
+    assert(constants.h2_streams_max <= client.constants.limits.requests_max);
+}
+
 /// What the main thread gives each worker.
 pub const Options = struct {
     /// Which of the workers this one is.
@@ -62,6 +76,7 @@ pub const Options = struct {
     /// The requests a second and the requests of the whole plan, over all workers.
     rate: u64,
     count: u64,
+    protocol: Protocol,
     /// The requests one connection holds at once.
     streams: u16,
     /// The path of each URL, which the requests ask for in turn, and the origin's authority.

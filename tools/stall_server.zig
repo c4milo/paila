@@ -1,5 +1,6 @@
 //! A test-only server for check 2 of docs/design.md §14: it answers `GET /ok` with 200 and
-//! `ok\n`, and stops for a time once a period. It serves h11 in cleartext on colibri's own loop,
+//! `ok\n`, and stops for a time once a period. `GET /h11` and `GET /h2` answer the same to a
+//! request over that version alone, and 505 to another. It serves h11 and h2 in cleartext on colibri's own loop,
 //! binds a port that the system chooses, and prints `listening on port <port>`.
 //!
 //!   stall_server [<stall ms> [<period ms>]]
@@ -18,8 +19,9 @@ comptime {
     if (stdx.platform.memset_applies) @export(&stdx.platform.memset, .{ .name = "memset" });
 }
 
-/// The connections the server holds at once.
-const connections = 64;
+/// The connections the server holds at once, and the requests: 16 on each of 32 h2 connections.
+const connections = 128;
+const requests = 512;
 const body = "ok\n";
 const ns_per_ms = 1_000_000;
 /// A period of a second, when the command line names none.
@@ -46,9 +48,11 @@ const routes = .{
     .error_handler = on_error,
     .routes = .{
         .{ .get, "/ok", ok },
+        .{ .get, "/h11", h11_alone },
+        .{ .get, "/h2", h2_alone },
     },
 };
-const Router = server.Router(App, routes, .{ .requests = connections, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
+const Router = server.Router(App, routes, .{ .requests = requests, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
 const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = 0 }, .private);
 
 var router: Router align(@alignOf(Router)) = undefined;
@@ -88,6 +92,28 @@ fn ok(state: *App, _: *server.RequestContext, _: *const server.Request, response
     state.stall();
     try response.header("content-type", "text/plain");
     try response.body().writeAll(body);
+    try response.end();
+}
+
+/// The major version of h11 and of h2 (RFC 9112 §2.3, RFC 9113 §8.3.1).
+const h11_major = 1;
+const h2_major = 2;
+
+/// Answers as `/ok` does to a request over h11, and 505 to one over another version, so a check
+/// sees which version its client spoke.
+fn h11_alone(state: *App, context: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    if (request.version.major != h11_major) return other_version(response);
+    return ok(state, context, request, response);
+}
+
+/// The same for h2.
+fn h2_alone(state: *App, context: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    if (request.version.major != h2_major) return other_version(response);
+    return ok(state, context, request, response);
+}
+
+fn other_version(response: *server.Response) !void {
+    response.status = .http_version_not_supported;
     try response.end();
 }
 

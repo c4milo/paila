@@ -31,7 +31,11 @@ pub fn open(worker: anytype) !void {
             .pool = .{
                 .cpu_features = options.cpu_features,
                 .authority = options.authority,
-                .protocols = .{ .h2 = false, .h3 = false },
+                .protocols = switch (options.protocol) {
+                    .h11 => .{ .h2 = false, .h3 = false },
+                    // In cleartext, a client that speaks h2 alone starts with its preface (RFC 9113 §3.3).
+                    .h2 => .{ .h11 = false, .h3 = false },
+                },
             },
             .now = .{ .unix_seconds = options.unix_seconds, .monotonic_ns = worker.now_ns },
         }, connection);

@@ -10,7 +10,7 @@ recall. A recalled fact was not checked in this work.
 | Decision | Title | State |
 | ---: | --- | --- |
 | [1](#decision-1) | A new tool in Zig on colibri and Rotor | settled by the request |
-| [2](#decision-2) | 64 requests on a connection come from colibri's client | **owner** |
+| [2](#decision-2) | A connection holds 16 streams, colibri's limit | adopted, 2026-12-01; 64 streams **owner** |
 | [3](#decision-3) | One hosted `colibri.Client` for each connection | adopted, ruled 2026-12-01 |
 | [4](#decision-4) | The plan is a function of the start, the rate and the index | adopted, ruled 2026-12-01 |
 | [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01 |
@@ -66,13 +66,19 @@ client's limits (decision 2).
 
 ## Decision 2
 
-**owner. 64 requests on a connection come from colibri's client.** colibri v0.25.0 holds 16
-requests on one client connection: `client.constants.limits.requests_max` sizes `Slots.slots` and
-the QUIC connection's `streams`. The bench keeps 64 streams on each of 8 h2 or h3 connections.
+**A connection holds 16 streams, colibri's limit.** colibri v0.25.0 holds 16 requests on one
+client connection: `client.constants.limits.requests_max` sizes `Slots.slots` and the QUIC
+connection's `streams`. A program sets a pool's connections, 64 at most, and its requests, 1,024
+at most. It does not set this count, and a pool opens one h2 connection (colibri decision 125).
+The bench keeps 64 streams on each of 8 h2 or h3 connections.
 
-The proposal: colibri's client takes the requests of a connection as a count, in a release that
-the tool then pins. The tool stays on `colibri.Client`, and stops h2 and h3 until then. h11, which
-keeps one request on a connection, does not wait.
+The tool speaks h2 and h3 with `-p` of 16 at most, each connection a client of its own. It holds
+the bench's 512 requests at once on 32 connections. The first design stopped h2 and h3 until
+colibri's client held 64. The owner objected on 2026-12-01, and the objection is right: the limit
+stops one shape, and no protocol.
+
+**owner.** 64 streams on one connection: colibri's client takes the requests of a connection as a
+count, in a release that the tool then pins.
 
 The alternatives:
 
@@ -82,12 +88,14 @@ The alternatives:
   records, the flow-control windows, QUIC's datagrams and timers. It gains the exact instant a
   request's frame is written. It is the largest build, and a second client to keep correct
   beside colibri's own.
-- **32 connections of 16 streams.** It needs no change. colibri step 13f.8 measured it: the h3
-  p99 at 80,000 req/s rose from 13.69 ms to 29.81 ms. Check 3 would also need oha in that shape.
+- **32 connections of 16 streams, and no more.** It is what the tool does today. colibri step
+  13f.8 measured that shape under oha: the h3 p99 at 80,000 req/s rose from 13.69 ms to 29.81
+  ms. So the bench's own shape still needs the count above, and check 3 needs oha in each shape.
 - **A copy of colibri's client inside the tool, with the limit raised.** The request forbids it:
   the tool reaches into no internal of colibri.
 
-Cost of the proposal: a design change in colibri, and a larger client connection, since each
+Cost: until colibri's count moves, a run of 8 connections holds 128 requests at once and not
+512. The count itself is a design change in colibri, and a larger client connection, since each
 request holds a slot.
 
 ## Decision 3
@@ -345,6 +353,11 @@ runs must support.
 Seen on 2026-12-01 in a container (design §13 step 5): the machine's own noise puts the p99.9
 lateness over 100 µs at each rate, so each run there names the tool, also one whose server was
 the limit. A machine that noisy cannot tell the two apart by this rule.
+
+Seen the same day over h2 (design §13 step 6): from 240,000 req/s each worker's CPU share is
+0.98 or more, and the tool reaches 600,000 req/s. A worker with a send to hand over does not
+block (decision 5). So `busy` names the tool well below its top rate, and design §16 question 10
+asks whether the verdict keeps it.
 
 ## Decision 14
 

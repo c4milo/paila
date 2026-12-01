@@ -1,0 +1,31 @@
+//! What `paila --help` prints (docs/design.md §10).
+
+pub const text =
+    \\paila: a fixed-rate HTTP load generator on colibri and Rotor
+    \\
+    \\  paila -q <rate> -z <seconds>s -c <connections> [flags] <url>
+    \\  paila -q <rate> -z <seconds>s -c <connections> [flags] --urls-from-file <file>
+    \\
+    \\Request i is planned at start + i / rate, and each latency counts from that instant.
+    \\
+    \\  -q <rate>               the requests a second, for all workers together
+    \\  -z <n>s                 the seconds of the plan
+    \\  -c <connections>        the connections
+    \\  -p <streams>            the requests of each h2 or h3 connection at once
+    \\  --urls-from-file <file> one URL a line, each of one scheme, host and port
+    \\  --http2                 h2
+    \\  --http-version <v>      1.1, 2 or 3
+    \\  --cacert <file>         a PEM bundle in place of the system's trust store
+    \\  --pin <sha256>          the SHA-256 of a server key's SubjectPublicKeyInfo, in hex
+    \\  --insecure              judge no chain, date or name: trust the pinned keys alone
+    \\  --worker-threads <n>    the workers asked for; one a core at most
+    \\  --output-format <f>     text or json
+    \\  --progress              one line a second to stderr
+    \\  --latency-correction    accepted: paila always times from the plan
+    \\  --no-tui                accepted: paila has no live terminal UI
+    \\  -h, --help              this text
+    \\  -V, --version           the version
+    \\
+    \\This build speaks h11 in cleartext. h2, h3 and TLS are steps 6 to 8 of docs/design.md.
+    \\
+;

@@ -53,6 +53,8 @@ pub const Result = struct {
     total_ns: u64,
     plan_ns: u64,
     latency: *const histogram.Histogram,
+    /// The response's end minus the send instant: what a tool that times from the send reports.
+    from_send: *const histogram.Histogram,
     send_lateness: *const histogram.Histogram,
     send_lateness_not_queued: *const histogram.Histogram,
     queue_wait: *const histogram.Histogram,

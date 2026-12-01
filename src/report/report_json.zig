@@ -115,9 +115,10 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print(" ],\n    \"limit\": \"{s}\"\n  }}\n", .{result.limit.text()});
 }
 
-/// The tool's three histograms of its own, each with its percentiles and its greatest value.
+/// The tool's four histograms of its own, each with its percentiles and its greatest value.
 fn lateness(result: *const Result, writer: *Writer) Writer.Error!void {
     const named = [_]struct { []const u8, *const Histogram }{
+        .{ "fromSendPercentiles", result.from_send },
         .{ "sendLatenessPercentiles", result.send_lateness },
         .{ "sendLatenessNotQueuedPercentiles", result.send_lateness_not_queued },
         .{ "queueWaitPercentiles", result.queue_wait },

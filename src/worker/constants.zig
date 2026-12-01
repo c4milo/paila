@@ -1,0 +1,60 @@
+//! The named limits of a worker (docs/design.md §7 and §12).
+
+/// Nanoseconds in a millisecond and in a second.
+pub const ns_per_ms: u64 = 1_000_000;
+pub const ns_per_s: u64 = 1_000_000_000;
+
+/// The connections one worker holds. A tag of an operation names a connection in 16 bits.
+pub const connections_max: u32 = 1_024;
+
+/// The bytes of one response's body. A longer body ends `too_large` (decision 16).
+pub const response_body_bytes_max: u32 = 16_384;
+
+/// From the last preamble's end to the start of the plan, so each worker reads the start before
+/// it comes.
+pub const start_margin_ns: u64 = 10 * ns_per_ms;
+
+/// How long a worker that waits for the start sleeps between two reads of it.
+pub const start_poll_ns: u64 = ns_per_ms;
+
+/// The longest preamble: colibri's bound on a connect. A connection with no response by then
+/// counts as `preamble failed`, and the plan starts.
+pub const preamble_ns_max: u64 = 10 * ns_per_s;
+
+/// The wait for responses after the plan's last instant (decision 10).
+pub const drain_ns_max: u64 = 5 * ns_per_s;
+
+/// The wait for the connections to close after the drain. A worker that still holds one then
+/// ends, since the process ends with it.
+pub const stop_ns_max: u64 = ns_per_s;
+
+/// A wait under this polls: a timed wait in the kernel takes longer than the wait itself.
+pub const wait_ns_min: u64 = 2_000;
+
+/// The longest wait of one tick, so a worker reads its phase's deadline at least this often.
+pub const tick_wait_ns_max: u64 = 100 * ns_per_ms;
+
+/// The events one tick returns.
+pub const events_per_tick_max: u32 = 256;
+
+/// The passes of turns in one cycle. A turn whose handler ran asks for another at once
+/// (colibri's decision 183), and a pass past this number waits for the next cycle.
+pub const turn_passes_max: u32 = 4;
+
+/// The statuses a worker counts apart: 0 to 599. A status past them counts as 599.
+pub const status_codes: u32 = 600;
+
+/// The decades of send lateness that the progress line reads: under 1 µs, 10 µs, 100 µs, 1 ms,
+/// 10 ms, 100 ms and 1 s, and past 1 s.
+pub const lateness_decades: u32 = 8;
+
+/// The upper bound of the first decade, 1 µs, and the factor from one decade to the next.
+pub const lateness_decade_first_ns: u64 = 1_000;
+pub const lateness_decade_factor: u64 = 10;
+
+/// The kinds of operation one socket may have in flight at once: a connect, a receive, a send, a
+/// shutdown and a close.
+pub const socket_operations_max: u32 = 5;
+
+/// The cycles of one run: a bound on the worker's loop that no run meets.
+pub const cycles_max: u64 = 1 << 48;

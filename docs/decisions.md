@@ -159,6 +159,9 @@ The alternatives refused:
 Cost: a cycle that submits and then waits makes two system calls. A response's end that arrives
 inside a polling tick reads early by less than that call.
 
+Measured on 2026-12-01 in a container (design §13 step 5): at 2,000 req/s over h11 a request
+takes four ticks and two events.
+
 ## Decision 6
 
 **A worker blocks when it is idle.** The owner ruled on 2026-12-01 that the
@@ -183,6 +186,13 @@ The alternatives:
 
 Cost: each request that follows a wait is late by the kernel's wake. Step 5 measures it. If the
 p99.9 passes 100 µs at rates where a worker waits, this entry is argued again with that number.
+
+Measured on 2026-12-01 in a container, and not on the judge (design §13 step 5): at 2,000
+req/s the median send lateness is 67 µs and the p99.9 is 1.86 ms. The container's own p99.9,
+from each send, is over 0.4 ms at each rate, so its p99.9 tells nothing of the wake. A trial that
+polled for the last 200 µs before an instant took the median lateness at 20,000 req/s from 18
+µs to 6 µs, and each worker's CPU share from 0.55 to 0.98. The judge's run of step 10 decides
+whether this entry is argued again.
 
 ## Decision 7
 
@@ -312,7 +322,7 @@ The alternatives refused:
 - **A sketch with a relative error, such as DDSketch.** It serves a range that is not known in
   advance. This range is known.
 
-Cost: 136 KiB for each histogram, four for each worker.
+Cost: 136 KiB for each histogram, five for each worker.
 
 ## Decision 13
 
@@ -331,6 +341,10 @@ The alternatives refused:
 
 Cost: two limits, `tool_lateness_ns_max` and `worker_busy_share_max`, whose values the judge's
 runs must support.
+
+Seen on 2026-12-01 in a container (design §13 step 5): the machine's own noise puts the p99.9
+lateness over 100 µs at each rate, so each run there names the tool, also one whose server was
+the limit. A machine that noisy cannot tell the two apart by this rule.
 
 ## Decision 14
 

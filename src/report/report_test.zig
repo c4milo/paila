@@ -8,8 +8,9 @@ const report = @import("report.zig");
 
 const Histogram = histogram.Histogram;
 
-/// The four histograms of the fixed result, outside any stack frame: each is 136 KiB.
+/// The five histograms of the fixed result, outside any stack frame: each is 136 KiB.
 var latency: Histogram align(@alignOf(Histogram)) = undefined;
+var from_send: Histogram align(@alignOf(Histogram)) = undefined;
 var send_lateness: Histogram align(@alignOf(Histogram)) = undefined;
 var send_lateness_not_queued: Histogram align(@alignOf(Histogram)) = undefined;
 var queue_wait: Histogram align(@alignOf(Histogram)) = undefined;
@@ -19,10 +20,12 @@ const worker_cpu_ns = [_]u64{ 1_930_000_000, 1_900_000_000 };
 /// A run of 200 requests a second for 5 s: 997 answered, one failed, one refused and one
 /// unanswered, with 8 requests that waited in a queue.
 fn fixed_result() report.Result {
-    for ([_]*Histogram{ &latency, &send_lateness, &send_lateness_not_queued, &queue_wait }) |values| values.init();
+    for ([_]*Histogram{ &latency, &from_send, &send_lateness, &send_lateness_not_queued, &queue_wait }) |values| values.init();
     for (0..987) |_| latency.record(101_000);
     for (0..9) |_| latency.record(2_104_000);
     latency.record(50_000_000);
+    for (0..996) |_| from_send.record(96_000);
+    from_send.record(48_500_000);
     for (0..900) |_| send_lateness.record(4_209);
     for (0..97) |_| send_lateness.record(19_099);
     send_lateness.record(1_500_000);
@@ -44,6 +47,7 @@ fn fixed_result() report.Result {
         .total_ns = 5_200_000_000,
         .plan_ns = 5_000_000_000,
         .latency = &latency,
+        .from_send = &from_send,
         .send_lateness = &send_lateness,
         .send_lateness_not_queued = &send_lateness_not_queued,
         .queue_wait = &queue_wait,
@@ -118,7 +122,7 @@ test "design §11.1: a run whose requests were all answered has a success rate o
 test "design §11.1: a run with no request planned or none answered writes a rate of 0" {
     var buffer: [8192]u8 = undefined;
     var result = fixed_result();
-    for ([_]*Histogram{ &latency, &send_lateness, &send_lateness_not_queued, &queue_wait }) |values| values.init();
+    for ([_]*Histogram{ &latency, &from_send, &send_lateness, &send_lateness_not_queued, &queue_wait }) |values| values.init();
     result.counts = .{ .planned = 0, .sent = 0, .answered = 0, .failed = 0, .refused = 0, .unanswered = 0, .queued = 0 };
     result.statuses = &.{};
     var json = written(&buffer, report.write_json, &result);

@@ -12,14 +12,19 @@ pub const Entry = struct {
     module: *std.Build.Module,
 };
 
-/// The most modules the graph holds: the eight of docs/design.md §4.
+/// The most modules the graph holds: the eight of docs/design.md §4, and the three packages that
+/// `worker` and `paila` import.
 const entries_max = 8;
+const packages_max = 3;
 
 pub const Graph = struct {
     entries: [entries_max]Entry = undefined,
     count: usize = 0,
+    /// The modules of the packages in build.zig.zon, which a module of `src/` may import by name.
+    packages: [packages_max]Entry = undefined,
+    packages_count: usize = 0,
 
-    /// Each module made so far, in dependency order.
+    /// Each module of `src/` made so far, in dependency order.
     pub fn slice(graph: *const Graph) []const Entry {
         return graph.entries[0..graph.count];
     }
@@ -29,7 +34,15 @@ pub const Graph = struct {
         for (graph.slice()) |entry| {
             if (std.mem.eql(u8, entry.name, name)) return entry.module;
         }
+        for (graph.packages[0..graph.packages_count]) |entry| {
+            if (std.mem.eql(u8, entry.name, name)) return entry.module;
+        }
         std.debug.panic("build/modules.zig: no module named {s}", .{name});
+    }
+
+    fn add_package(graph: *Graph, name: []const u8, made: *std.Build.Module) void {
+        graph.packages[graph.packages_count] = .{ .name = name, .module = made };
+        graph.packages_count += 1;
     }
 
     fn add_module(
@@ -53,13 +66,23 @@ pub const Graph = struct {
 
 /// Makes each module of `src/`. A module that imports nothing reads no clock, makes no system
 /// call and allocates nothing (docs/design.md §4).
+///
+/// The three packages come by the options that colibri gives them, so the build holds one stdx
+/// and one Rotor. paila passes colibri no `.rotor = true`: its clients are `.hosted`, on the
+/// worker's own loop.
 pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Graph {
+    const release = optimize == .ReleaseSafe;
     var graph: Graph = .{};
+    graph.add_package("colibri", b.dependency("colibri", .{ .target = target, .release = release }).module("colibri"));
+    graph.add_package("stdx", b.dependency("stdx", .{ .target = target, .release = release, .crypto = true }).module("stdx"));
+    graph.add_package("rotor", b.dependency("rotor", .{ .target = target, .release = release }).module("rotor"));
     graph.add_module(b, target, optimize, "histogram", &.{});
     graph.add_module(b, target, optimize, "plan", &.{});
     graph.add_module(b, target, optimize, "arguments", &.{});
     graph.add_module(b, target, optimize, "urls", &.{});
     graph.add_module(b, target, optimize, "verdict", &.{});
     graph.add_module(b, target, optimize, "report", &.{ "histogram", "verdict" });
+    graph.add_module(b, target, optimize, "worker", &.{ "histogram", "plan", "colibri", "rotor", "stdx" });
+    graph.add_module(b, target, optimize, "paila", &.{ "arguments", "urls", "plan", "verdict", "report", "worker", "stdx" });
     return graph;
 }

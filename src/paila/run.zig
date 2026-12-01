@@ -1,0 +1,125 @@
+//! One run on the main thread (docs/design.md §5, §9 and §11): it maps each worker's memory,
+//! starts the threads, stores the start once each preamble has ended, prints the progress, adds
+//! the tallies and writes the report.
+const std = @import("std");
+const assert = std.debug.assert;
+const arguments = @import("arguments");
+const urls = @import("urls");
+const plan = @import("plan");
+const verdict = @import("verdict");
+const report = @import("report");
+const stdx = @import("stdx");
+const worker_module = @import("worker");
+const constants = @import("constants.zig");
+const memory = @import("memory.zig");
+const system_clock = @import("system_clock.zig");
+const progress = @import("run_progress.zig");
+const summary = @import("run_summary.zig");
+
+pub const Context = struct {
+    io: std.Io,
+    out: *std.Io.Writer,
+    err: *std.Io.Writer,
+};
+
+/// Runs the plan of `options` against `address` with workers of type `Worker`, and returns the
+/// exit status.
+pub fn run(
+    comptime Worker: type,
+    context: *const Context,
+    options: *const arguments.Options,
+    parsed: *const urls.Parsed,
+    address: worker_module.Address,
+) !u8 {
+    const cores: u32 = @intCast(@min(std.Thread.getCpuCount() catch 1, arguments.constants.workers_max));
+    // One worker a core at most, and no worker with no connection (decision 7).
+    const workers_count = @min(@min(options.worker_threads orelse cores, cores), options.connections);
+    var start: std.atomic.Value(u64) = .init(0);
+    const workers = try memory.slice(*Worker, workers_count);
+    const threads = try memory.slice(std.Thread, workers_count);
+    for (workers, 0..) |*made, index| {
+        made.* = try make_worker(Worker, &.{
+            .worker = @intCast(index),
+            .workers = workers_count,
+            .rate = options.rate,
+            .count = options.rate * options.seconds,
+            .streams = options.streams,
+            .paths = parsed.paths,
+            .authority = parsed.origin.authority,
+            .address = address,
+            .port = parsed.origin.port,
+            .cpu_features = .detect(),
+            .unix_seconds = system_clock.unix_seconds(context.io),
+            .start_ns = &start,
+        }, options.connections);
+    }
+    for (workers, threads) |made, *thread| thread.* = try std.Thread.spawn(.{}, Worker.run, .{made});
+
+    const started = store_start(Worker, context, workers, &start, options.connections);
+    if (started and options.progress) progress.watch(Worker, context, workers);
+    for (threads) |thread| thread.join();
+    for (workers, 0..) |made, index| {
+        const failure = made.failure orelse continue;
+        try context.err.print("paila: worker {d}: its loop failed: {t}\n", .{ index, failure });
+        return constants.exit_not_started;
+    }
+    if (!started) {
+        try context.err.print("paila: no connection passed its preamble, so the plan did not start\n", .{});
+        return constants.exit_not_started;
+    }
+    try summary.write(Worker, context, options, workers, start.load(.acquire));
+    return constants.exit_ran;
+}
+
+/// Maps one worker and its memory: its share of the connections, its loop, its window and its
+/// queue.
+fn make_worker(comptime Worker: type, options: *const worker_module.Options, connections: u32) !*Worker {
+    // Connection k belongs to worker k mod workers.
+    const share = (connections - options.worker - 1) / options.workers + 1;
+    const made = try memory.one(Worker);
+    made.init(options, .{
+        .connections = try memory.slice(Worker.Connection, share),
+        .events = try memory.slice(worker_module.Event, worker_module.constants.events_per_tick_max),
+        .loop = try memory.aligned(.fromByteUnits(worker_module.loop_alignment), Worker.loop_bytes(share)),
+        .in_flight = try memory.slice(u16, share),
+        .entries = try memory.slice(plan.QueueEntry, plan.constants.queue_requests_max),
+    });
+    return made;
+}
+
+/// Waits for each worker's preamble, then stores the start: the latest of the workers' readings
+/// and a margin, so each worker reads the start before it comes. Stores no start, and returns
+/// false, when no connection passed its preamble.
+fn store_start(
+    comptime Worker: type,
+    context: *const Context,
+    workers: []const *Worker,
+    start: *std.atomic.Value(u64),
+    connections: u32,
+) bool {
+    var ready_ns: u64 = 0;
+    for (0..constants.ready_polls_max) |_| {
+        ready_ns = latest_ready(Worker, workers) orelse {
+            system_clock.sleep_ms(context.io, constants.poll_ms);
+            continue;
+        };
+        break;
+    }
+    // A worker stores its instant after its counts, so the main thread may read them now.
+    var failed: u32 = 0;
+    for (workers) |made| failed += made.tally.preamble_failed;
+    const started = ready_ns != 0 and failed < connections;
+    start.store(if (started) ready_ns + worker_module.constants.start_margin_ns else worker_module.no_start, .release);
+    return started;
+}
+
+/// The latest instant a worker's preamble ended at, or null while one still runs.
+fn latest_ready(comptime Worker: type, workers: []const *Worker) ?u64 {
+    var latest: u64 = 0;
+    for (workers) |made| {
+        const ready_ns = made.ready_ns.load(.acquire);
+        if (ready_ns == 0) return null;
+        latest = @max(latest, ready_ns);
+    }
+    return latest;
+}

@@ -1,0 +1,191 @@
+"""Holds the JSON of one paila run to checks of docs/design.md §14 (tools/h11_check.sh).
+
+    python3 tools/h11_check.py plain <json> <requests> <connections>
+    python3 tools/h11_check.py status <json> <requests> <status>
+    python3 tools/h11_check.py stall <json> <requests> <connections>
+    python3 tools/h11_check.py dies <json> <requests> <connections>
+    python3 tools/h11_check.py workers <json> <requests> <connections>
+    python3 tools/h11_check.py halves <json> <requests> <status>
+    python3 tools/h11_check.py overload <json> <requests> <connections>
+
+`plain` is a run against a server that never stalls: each request gets 200. `status` is a run
+whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
+second, so the latency from the plan holds each stall, and the latency from each send does not.
+"""
+
+import json
+import os
+import pathlib
+import sys
+
+# The stall of tools/h11_check.sh, in seconds, and the bounds check 2 holds a run to. 5% of the
+# plan falls in a stall, so the p99 from the plan is in the last 10 ms of one, and the p99 from
+# each send is not in one at all.
+STALL = 0.050
+P99_FROM_PLAN_MIN = 0.030
+P999_FROM_PLAN_MIN = 0.040
+P99_FROM_SEND_MAX = 0.010
+# The least total time of the overload run: its plan of 1 s, and most of its drain of 5 s.
+DRAIN_TOTAL_MIN = 4.0
+# The causes a request may end for with no response (docs/design.md §11.1).
+CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "queue full", "no response"}
+
+
+def fail(message):
+    print(f"h11_check.py: {message}")
+    sys.exit(1)
+
+
+def invariant(own):
+    """INV-1 of docs/design.md §2: each planned request ended in exactly one way."""
+    requests = own["requests"]
+    ended = requests["answered"] + requests["failed"] + requests["refused"] + requests["unanswered"]
+    if requests["planned"] != ended:
+        fail(f"INV-1 does not hold: {requests}")
+    if requests["sent"] < requests["answered"]:
+        fail(f"more requests answered than sent: {requests}")
+
+
+def all_answered(data, count, status):
+    """Each of `count` requests was sent and answered with `status`, and none ended another way."""
+    own = data["paila"]
+    invariant(own)
+    requests = own["requests"]
+    expected = {"planned": count, "sent": count, "answered": count, "failed": 0, "refused": 0, "unanswered": 0}
+    for name, value in expected.items():
+        if requests[name] != value:
+            fail(f"requests.{name} is {requests[name]}, and the run expects {value}")
+    if data["statusCodeDistribution"] != {str(status): count}:
+        fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
+    if data["errorDistribution"] != {}:
+        fail(f"errorDistribution is {data['errorDistribution']}")
+    if data["summary"]["successRate"] != 1.0:
+        fail(f"successRate is {data['summary']['successRate']}")
+    if own["limit"] not in ("tool", "server", "none"):
+        fail(f"limit is {own['limit']}")
+    percentiles = data["latencyPercentiles"]
+    if not 0.0 < percentiles["p50"] <= percentiles["p99"] <= percentiles["p99.9"] <= data["summary"]["slowest"]:
+        fail(f"the latency percentiles are not in order: {percentiles}")
+
+
+def plain(data, count, connections):
+    all_answered(data, count, 200)
+    own = data["paila"]
+    if own["preamble"]["requests"] != connections or own["connections"] != connections:
+        fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
+    if not 1 <= own["workers"] <= connections or len(own["workerCpu"]) != own["workers"]:
+        fail(f"{own['workers']} workers ran {connections} connections")
+    # The run reached its rate: each request ended inside the plan's time and a little more.
+    if not 0.9 * own["rate"] <= data["summary"]["requestsPerSec"] <= 1.01 * own["rate"]:
+        fail(f"requestsPerSec is {data['summary']['requestsPerSec']} at a rate of {own['rate']}")
+
+
+def stall(data, count, connections):
+    all_answered(data, count, 200)
+    own = data["paila"]
+    from_plan = data["latencyPercentiles"]
+    from_send = own["fromSendPercentiles"]
+    if from_plan["p99"] < P99_FROM_PLAN_MIN or from_plan["p99.9"] < P999_FROM_PLAN_MIN:
+        fail(f"the latency from the plan does not hold the stall of {STALL} s: {from_plan}")
+    if from_send["p99"] > P99_FROM_SEND_MAX:
+        fail(f"the latency from each send holds the stall: {from_send}")
+    # The send lateness holds the time in the queue, and the lateness of the requests that did
+    # not wait holds none of it.
+    if own["sendLatenessPercentiles"]["p99"] < P99_FROM_PLAN_MIN:
+        fail(f"the send lateness does not hold the queue's wait: {own['sendLatenessPercentiles']}")
+    if own["sendLatenessNotQueuedPercentiles"]["p99"] > P99_FROM_SEND_MAX:
+        fail(f"the lateness of the requests not queued holds a wait: {own['sendLatenessNotQueuedPercentiles']}")
+    if own["requests"]["queued"] == 0 or own["queueWaitPercentiles"]["max"] < P99_FROM_PLAN_MIN:
+        fail(f"no request waited in the queue for a stall: {own['requests']}, {own['queueWaitPercentiles']}")
+    # A request waited, so the run names a limit.
+    if own["limit"] == "none":
+        fail("the run names no limit, though requests waited")
+    if own["connections"] != connections:
+        fail(f"the run used {own['connections']} connections")
+
+
+def workers(data, count, connections):
+    """A run that asks for more workers than the machine has cores runs one a core at most."""
+    all_answered(data, count, 200)
+    own = data["paila"]
+    cores = len(os.sched_getaffinity(0))
+    if own["workersAsked"] != connections or not 1 <= own["workers"] <= min(cores, connections):
+        fail(f"{own['workers']} workers ran on {cores} cores, with {own['workersAsked']} asked")
+    if own["preamble"]["requests"] != connections:
+        fail(f"the preamble sent {own['preamble']['requests']} requests on {connections} connections")
+
+
+def halves(data, count, other):
+    """The run asked for two URLs in turn: half of the responses are 200, and half `other`."""
+    own = data["paila"]
+    invariant(own)
+    if own["requests"]["answered"] != count:
+        fail(f"{own['requests']['answered']} of {count} requests were answered")
+    if data["statusCodeDistribution"] != {"200": count // 2, str(other): count // 2}:
+        fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
+
+
+def overload(data, count, connections):
+    """The rate is far past the connection: the queue refuses, and the drain leaves requests."""
+    own = data["paila"]
+    invariant(own)
+    requests = own["requests"]
+    if requests["planned"] != count or own["connections"] != connections:
+        fail(f"the run planned {requests['planned']} requests on {own['connections']} connections")
+    if requests["answered"] == 0 or requests["refused"] == 0 or requests["unanswered"] == 0:
+        fail(f"the run does not show a full queue and a drain with requests left: {requests}")
+    errors = data["errorDistribution"]
+    if errors.get("queue full") != requests["refused"] or errors.get("no response") != requests["unanswered"]:
+        fail(f"the causes {errors} do not name the requests {requests}")
+    if requests["queued"] < requests["unanswered"] or requests["failed"] != 0:
+        fail(f"the requests left were not all queued ones: {requests}")
+    if data["summary"]["successRate"] >= 0.5 or own["limit"] == "none":
+        fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
+    # The responses went on to the drain's end, which the total time holds.
+    if data["summary"]["total"] < DRAIN_TOTAL_MIN:
+        fail(f"the total time, {data['summary']['total']} s, does not hold the drain")
+
+
+def dies(data, count, connections):
+    """The server ended in the middle of the run: some requests were answered, and each other one
+    ended with a named cause."""
+    own = data["paila"]
+    invariant(own)
+    requests = own["requests"]
+    if requests["planned"] != count or own["connections"] != connections:
+        fail(f"the run planned {requests['planned']} requests on {own['connections']} connections")
+    lost = requests["failed"] + requests["refused"] + requests["unanswered"]
+    if requests["answered"] == 0 or lost == 0:
+        fail(f"the run does not show the server's end: {requests}")
+    if data["statusCodeDistribution"] != {"200": requests["answered"]}:
+        fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
+    named = sum(data["errorDistribution"].values())
+    if named != lost or not set(data["errorDistribution"]) <= CAUSES:
+        fail(f"the causes {data['errorDistribution']} do not name the {lost} requests with no response")
+    if data["summary"]["successRate"] >= 1.0 or own["limit"] == "none":
+        fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
+
+
+def main():
+    mode, path, count, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    data = json.loads(pathlib.Path(path).read_text())
+    if mode == "plain":
+        plain(data, count, last)
+    elif mode == "status":
+        all_answered(data, count, last)
+    elif mode == "stall":
+        stall(data, count, last)
+    elif mode == "dies":
+        dies(data, count, last)
+    elif mode == "workers":
+        workers(data, count, last)
+    elif mode == "halves":
+        halves(data, count, last)
+    elif mode == "overload":
+        overload(data, count, last)
+    else:
+        fail(f"unknown mode {mode}")
+
+
+if __name__ == "__main__":
+    main()

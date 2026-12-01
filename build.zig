@@ -38,6 +38,9 @@ pub fn build(b: *std.Build) void {
 
     const graph = modules.add(b, target, optimize);
 
+    const paila = b.addExecutable(.{ .name = "paila", .root_module = graph.module("paila") });
+    b.installArtifact(paila);
+
     const pepegrillo_dependency = b.lazyDependency("pepegrillo", .{}) orelse return;
     const pepegrillo = pepegrillo_dependency.module("pepegrillo");
 
@@ -73,6 +76,7 @@ pub fn build(b: *std.Build) void {
     }
 
     test_step.dependOn(add_hook_check_step(b, pepegrillo_dependency));
+    test_step.dependOn(add_h11_check_step(b, target, optimize, paila));
     add_commit_lint_step(b, pepegrillo);
     add_hooks_step(b);
 
@@ -96,6 +100,33 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, root_source_file: [
     });
     module.addImport("pepegrillo", pepegrillo);
     return module;
+}
+
+/// `zig build h11-check`: tools/h11_check.sh runs the program against `stall_server`, a
+/// test-only server on colibri's own loop, and holds each run's JSON to checks 2 and INV-1 of
+/// docs/design.md §14. The server takes colibri with `.rotor = true`, which the program does not.
+fn add_h11_check_step(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    paila: *std.Build.Step.Compile,
+) *std.Build.Step {
+    const release = optimize == .ReleaseSafe;
+    const module = b.createModule(.{
+        .root_source_file = b.path("tools/stall_server.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    module.addImport("colibri", b.dependency("colibri", .{ .target = target, .release = release, .rotor = true }).module("colibri"));
+    module.addImport("stdx", b.dependency("stdx", .{ .target = target, .release = release, .crypto = true }).module("stdx"));
+    const stall_server = b.addExecutable(.{ .name = "stall_server", .root_module = module });
+    const run = b.addSystemCommand(&.{ "bash", "tools/h11_check.sh" });
+    run.addArtifactArg(paila);
+    run.addArtifactArg(stall_server);
+    run.setCwd(b.path("."));
+    const step = b.step("h11-check", "Run the program against a server that stalls (check 2)");
+    step.dependOn(&run.step);
+    return step;
 }
 
 /// `zig build hook-check`: .githooks/pre-push must equal the hook of the pinned pepegrillo.

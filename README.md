@@ -3,5 +3,16 @@
 A fixed-rate HTTP load generator in Zig 0.16, on [colibri](https://github.com/c4milo/colibri) and
 [Rotor](https://github.com/c4milo/rotor), for the latency benchmark of colibri.
 
-It is being built. [docs/design.md](docs/design.md) holds the design and the build plan, and
+Request `i` is planned at `start + i / rate`. Each latency counts from that planned instant, so a
+stall of the server or of the tool shows in the latency of each request planned in it. The output
+says whether the tool or the server was the limit.
+
+```sh
+zig build -Drelease
+zig-out/bin/paila -q 20000 -z 5s -c 16 http://127.0.0.1:8080/
+zig-out/bin/paila -q 20000 -z 5s -c 16 --output-format json --urls-from-file urls.txt
+```
+
+It is being built. It speaks h11 in cleartext today; h2, TLS and h3 are steps 6 to 8 of the build
+plan. [docs/design.md](docs/design.md) holds the design and the plan, and
 [docs/decisions.md](docs/decisions.md) holds each decision with what it beat.

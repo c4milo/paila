@@ -99,9 +99,16 @@ test-<module>`.
 Change this section when a step adds or renames a command.
 
 - Build: `zig build`. `-Drelease` builds ReleaseSafe; assertions stay on.
-- Test: `zig build test` runs the lint, the format check, the hook check, each module's tests
-  and the tools' own tests. `zig build test-<module>` and `zig build test-tools` run one target
-  alone.
+- Test: `zig build test` runs the lint, the format check, the hook check, each module's tests,
+  the tools' own tests and `zig build h11-check`. `zig build test-<module>` and `zig build
+  test-tools` run one target alone.
+- h11 check: `zig build h11-check` builds the program and `tools/stall_server.zig`, a test-only
+  server on colibri's own loop, and runs `tools/h11_check.sh`. The script runs the program
+  against the server and holds each run's JSON to `tools/h11_check.py`: INV-1, each end of a
+  request, and check 2 of design §14. It needs bash and python3, binds ports that the system
+  chooses, and takes about 25 s. Measure a mutation of `src/worker` or `src/paila` against it.
+- Run: `zig build -Drelease` installs `zig-out/bin/paila`. A number comes from a `-Drelease`
+  build alone, with the machine written beside it.
 - Lint: `zig build lint` scores cognitive complexity over `build.zig`, `build`, `src` and
   `tools`, then runs the rules of `tools/lint.zig`: heap, determinism, unbounded-loop,
   relative-import, markdown, file-length, magic-numbers, static-alignment and global-state. A

@@ -140,8 +140,9 @@ imports, so the build holds the direction.
 call and allocate nothing. Their tests pass each instant as a value, which is the clock that the
 tests control (check 1).
 
-A test-only program, `stall_server`, serves on `colibri.Server` and stops for 50 ms once a second
-(check 2). No module imports it.
+A test-only program, `tools/stall_server.zig`, serves on `colibri.Server` and stops for a time
+once a period (check 2). It takes colibri with `.rotor = true`, which the program does not, and
+no module imports it.
 
 ## 5. The schedule
 
@@ -156,7 +157,8 @@ A test-only program, `stall_server`, serves on `colibri.Server` and stops for 50
   each instant that passed, and takes each request with its own planned instant.
 - The workers' loops read one monotonic clock. Each worker publishes its reading when its
   preamble ends. The main thread sets `start_ns` to the latest reading plus `start_margin_ns`,
-  and posts it to each loop through a `rotor.Remote`.
+  and stores it in one cell. A worker that waits for the start reads that cell each
+  `start_poll_ns`. No worker reads it after the start.
 
 ## 6. The window and the queue
 
@@ -216,12 +218,13 @@ lets a timed wait end up to 50 µs late, and step 5 measures what the slack chan
 
 ## 8. Histograms
 
-Each worker holds four histograms, each one fixed array, and the main thread adds them at the
+Each worker holds five histograms, each one fixed array, and the main thread adds them at the
 end:
 
 | Histogram | One value for each |
 | --- | --- |
 | latency | answered request |
+| from send | answered request: the response's end minus the send instant |
 | send lateness | sent request |
 | send lateness, not queued | sent request that found a free stream at its planned instant |
 | queue wait | request that waited in the queue |
@@ -348,6 +351,9 @@ units, and `bench/report_latency.py` reads them unchanged:
       "planned": 200000, "sent": 200000, "answered": 200000,
       "failed": 0, "refused": 0, "unanswered": 0, "queued": 0
     },
+    "fromSendPercentiles": {
+      "p50": 0.000097, "p99": 0.000291, "p99.9": 0.000860, "max": 0.002098
+    },
     "sendLatenessPercentiles": {
       "p50": 0.000004, "p99": 0.000019, "p99.9": 0.000037, "max": 0.000062
     },
@@ -362,7 +368,8 @@ units, and `bench/report_latency.py` reads them unchanged:
 }
 ```
 
-The numbers above show the shape. No run made them.
+The numbers above show the shape. No run made them. `src/report/testdata/result.json` holds the
+exact bytes of one fixed result: each time has nine digits after the point.
 
 - Each time is in seconds, as oha writes them.
 - `summary.total` runs from the start to the plan's end or the last response, whichever is
@@ -375,43 +382,50 @@ The numbers above show the shape. No run made them.
 - `errorDistribution` names each cause once: colibri's results `refused`, `reset`, `closed`,
   `malformed`, `invalid` and `too_large`, then `queue full`, `no response` and
   `preamble failed`.
+- `fromSendPercentiles` counts from each send instant, as a tool with no plan does. A run
+  whose latency is far above it waited before its sends (check 2).
 - `limit` is `tool`, `server` or `none` ([§9](#9-the-limit-the-tool-or-the-server)).
 - `backend` is `rotor.backend()`: `io_uring`, `epoll` or `kqueue`. A container under Docker's
   default profile runs epoll, and a number from it is not the judge's.
 
 ### 11.2 Text
 
-With no `--output-format json`, the tool prints this summary to stdout when the run ends:
+With no `--output-format json`, the tool prints this summary to stdout when the run ends. This
+one is a run of 2026-12-01 in a container, against the test server of `tools/stall_server.zig`:
 
 ```text
-paila 0.1.0: h2, 8 connections of 64 streams, 2 workers (4 asked), io_uring
+paila 0.0.0: h11, 16 connections, 2 workers, io_uring
 
-  offered    40,000 req/s for 5 s: 200,000 requests
-  reached    39,998 req/s: 200,000 answered, 0 failed, 0 refused, 0 unanswered
+  offered    20,000 req/s for 3 s: 60,000 requests
+  reached    20,000 req/s: 60,000 answered, 0 failed, 0 refused, 0 unanswered
 
-  latency    p50 101 µs   p99 310 µs   p99.9 871 µs   max 2.10 ms
-  lateness   p50 4 µs     p99 19 µs    p99.9 37 µs    max 62 µs
-  queue      0 requests waited
+  latency    p50 55.9 µs   p99 575 µs   p99.9 8.36 ms   max 13.5 ms
+  from send  p50 36.9 µs   p99 110 µs   p99.9 748 µs   max 3.71 ms
+  lateness   p50 17.9 µs   p99 311 µs   p99.9 8.31 ms   max 13.4 ms
+  queue      502 requests waited, p99 12.2 ms
 
-  status     200: 200,000
+  status     200: 60,000
   errors     none
 
-  workers    CPU 0.39, 0.38 of the run
-  limit      none: each request left within 100 µs of its plan
+  workers    CPU 0.52, 0.52 of the plan's time
+  limit      the tool: it sent late, or a worker had no idle time
 ```
 
 ### 11.3 Progress
 
-`--progress` prints one line a second to stderr:
+`--progress` prints one line a second to stderr. These are the lines of the run above:
 
 ```text
-  3 s  sent 119,987  answered 119,952  39,996 req/s  lateness mean 5 µs, 99.9% under 100 µs
+  1 s  sent 19,853  answered 19,851  19,853 req/s  lateness mean 36.6 µs, 99.9% under 10.0 ms
+  2 s  sent 39,962  answered 39,961  20,109 req/s  lateness mean 78.8 µs, 99.9% under 100 ms
+  3 s  sent 60,000  answered 60,000  20,038 req/s  lateness mean 29.5 µs, 99.9% under 10.0 ms
 ```
 
 - Each worker keeps its counters whether or not `--progress` is given: the requests planned,
   sent and answered, the sum of the send lateness, and one count for each decade of lateness.
-  They sit on cache lines of their own.
-- The main thread sleeps a second, loads each counter, and prints the differences. The workers
+  They sit on cache lines of their own, and the worker stores them once a cycle.
+- The main thread sleeps a second, loads each counter, and prints the differences. The bound
+  is the decade under which 99.9% of the second's requests left. The workers
   run no code for the option, so the option costs them nothing (check 5).
 - A counter only rises. The main thread resets nothing and writes nothing that a worker reads.
 
@@ -436,6 +450,10 @@ owner accepted the values below on 2026-12-01.
 | `start_margin_ns` | 10 ms | From the last preamble's end to the start. |
 | `preamble_ns_max` | 10 s | The preamble, which is colibri's connect bound. |
 | `drain_ns_max` | 5 s | The wait for responses after the last planned instant. |
+| `stop_ns_max` | 1 s | The wait for the connections to close after the drain. |
+| `start_poll_ns` | 1 ms | How often a worker that waits for the start reads it. |
+| `events_per_tick_max` | 256 | The events one tick returns. |
+| `turn_passes_max` | 4 | The passes of turns in one cycle. |
 | `wait_ns_min` | 2 µs | A shorter wait polls. Set by measurement in step 5. |
 | `histogram_value_ns_min` | 1 µs | The least value a counter tells apart. |
 | `histogram_value_ns_max` | 60 s | The greatest value in range. |
@@ -529,6 +547,54 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   [§7](#7-a-workers-cycle), the drain, and `main`. **Check:** against a `colibri.Server` in the
   test's own process, each request gets 200 and INV-1 holds. Against `stall_server`, the p99.9
   holds each stall's queue time, and a count of the latencies from each send does not (check 2).
+  - Met on 2026-12-01, in a container: 4 x86-64 cores of an Intel Xeon at 2.1 GHz, Linux
+    6.18.44, Rotor on io_uring. `zig build test` runs `zig build h11-check`, in Debug and with
+    `-Drelease`. `tools/h11_check.sh` runs the program against `tools/stall_server.zig`, a
+    test-only server on colibri's own loop, and `tools/h11_check.py` reads each run's JSON:
+    - A server that never stalls: each request gets 200, from one URL and from a file, with
+      the flags that `bench/run_latency.sh` passes and `--progress`.
+    - 64 connections and 64 workers asked: one worker a core at most runs.
+    - Two URLs asked in turn: half of the responses have each status.
+    - A rate far past one connection: the queue refuses, the drain ends with requests left,
+      and each has its cause.
+    - A port with no server: the plan does not start, and the exit status is 1.
+    - A server that ends in the middle of a run: each request after it has a named cause.
+    - Check 2: under 2,000 req/s on 2 connections, a server that stops for 50 ms once a
+      second. The latency's p99 is over 30 ms and its p99.9 over 40 ms. From each send, the
+      p99 is under 10 ms.
+  - INV-1 holds in each run. The main thread halts when it does not.
+  - Mutations: 29 of the unit tests, each CAUGHT, of which one of the tally's merge was NOT
+    CAUGHT at first and has its test now. Of the whole program against `zig build h11-check`,
+    18, each CAUGHT: the latency from the send instant; the from-send time from the plan; a
+    send instant at the planned instant; a queued request counted as not queued; no count of
+    the queue's wait or of the requests sent; a failure counted as a response, and one with no
+    cause; a refusal with no cause; a preamble on one connection, and one counted in the
+    latency; a plan that starts with no connection; an exit status of 0 for it; each worker
+    asked run; each worker with every connection; a total time with no drain; a server that
+    never stalls; and each request for the first URL. Two of them were NOT CAUGHT at first,
+    and the check gained the overload run and the run of two URLs.
+  - One path has no test of the whole program: the worker's cancel of each request when the
+    preamble's bound of 10 s ends. The pacer's part of the drain's end is tested in `plan`.
+  - **What the step measured**, with `-Drelease`, the server on core 1 and the tool on cores 2
+    and 3. These are a container's numbers, and not the judge's:
+
+    | Rate, req/s | Connections | Reached | Lateness p50 | Lateness p99 | Lateness p99.9 | CPU a worker |
+    | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 2,000 | 16 | 2,000 | 66.9 µs | 208 µs | 1.86 ms | 0.10 |
+    | 20,000 | 16 | 19,999 | 17.9 µs | 115 µs | 1.21 ms | 0.54 |
+    | 60,000 | 64 | 59,999 | 25.9 µs | 373 µs | 2.76 ms | 0.80 |
+    | 100,000 | 64 | 99,997 | 24.9 µs | 692 µs | 8.03 ms | 0.93 |
+    | 160,000 | 64 | 159,264 | 94.9 µs | 27.8 ms | 30.5 ms | 0.97 |
+
+  - The tool reaches 160,000 req/s over h11 there, with its workers full. No rate meets the
+    target of a p99.9 send lateness under 100 µs: the container's own p99.9, from each send,
+    is 0.4 ms to 3 ms.
+  - At 2,000 req/s a request takes four ticks and two events. A request that follows a wait
+    is late by the wake: 67 µs at the median. One trial polled for the last 200 µs before an
+    instant: the median lateness at 20,000 req/s fell from 18 µs to 6 µs, and each worker's
+    CPU share rose from 0.55 to 0.98. Decision 6 holds that trade, and the judge's run decides
+    it.
+  - `wait_ns_min` stays at 2 µs: no run here tells a better value from the noise.
 - **Step 6, h2 in cleartext.** **Check:** the checks of step 5 over h2, with `-p` streams on each
   connection.
 - **Step 7, h2 over TLS.** `--insecure` as question 3 rules. **Check:** the checks of step 5, and
@@ -554,10 +620,11 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
 1. **A clock the tests control.** Step 3. The tests pass each instant to `plan` and `histogram`
    as a value. A stall of 50 ms shows in the latency of each request planned in it.
 2. **A server that stalls.** Step 5. `stall_server` stops for 50 ms once a second. The load is
-   10,000 req/s with a window of 4 requests. 5% of the plan falls in a stall, so the p99.9 must
-   be near 50 ms. Only the 4 requests in flight are slow from their send: 0.04% of each second.
-   So the same run's p99.9 counted from each send stays near the server's answer time, and the
-   test requires the two to differ.
+   2,000 req/s with a window of 2 requests. 5% of the plan falls in a stall, so the p99 must
+   be over 30 ms and the p99.9 over 40 ms. Only the 2 requests in flight are slow from their
+   send: 0.1% of each second. So the same run's p99 counted from each send stays under 10 ms,
+   and the test requires both. Step 3 holds the same on a clock that the test controls, at
+   10,000 req/s with a window of 4.
 3. **Agreement with oha where oha is not the limit.** Step 10. On the judge, at 2,000 to 80,000
    req/s, against colibri, axum and chi, over each protocol, the tool and oha load in turns in
    one job. The tool's p50 and p99 must fall within the spread of oha's rounds, or the step's

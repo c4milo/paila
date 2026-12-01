@@ -1,0 +1,130 @@
+//! The end of a run on the main thread (docs/design.md §9 and §11): it adds the workers'
+//! tallies, holds the sum to INV-1, judges which side was the limit, and writes the report.
+const std = @import("std");
+const assert = std.debug.assert;
+const arguments = @import("arguments");
+const verdict = @import("verdict");
+const report = @import("report");
+const worker_module = @import("worker");
+const constants = @import("constants.zig");
+const memory = @import("memory.zig");
+
+const Tally = worker_module.Tally;
+const ErrorKind = worker_module.ErrorKind;
+
+pub fn write(
+    comptime Worker: type,
+    context: anytype,
+    options: *const arguments.Options,
+    workers: []const *Worker,
+    start_ns: u64,
+) !void {
+    const sum = try memory.one(Tally);
+    sum.init();
+    const cpu_ns = try memory.slice(u64, workers.len);
+    for (workers, cpu_ns) |made, *cpu| {
+        sum.merge(&made.tally);
+        cpu.* = made.tally.cpu_ns;
+    }
+    // INV-1 (docs/design.md §2): the report halts when a planned request ended in no way, or in
+    // two.
+    if (!sum.holds_invariant() or sum.counts.planned != options.rate * options.seconds) {
+        std.debug.panic("paila: INV-1 does not hold: {any}", .{sum.counts});
+    }
+    const statuses = try memory.slice(report.StatusCount, worker_module.constants.status_codes);
+    const errors = try memory.slice(report.ErrorCount, ErrorKind.count);
+    const plan_ns = options.seconds * constants.ns_per_s;
+    const counts = &sum.counts;
+    const result: report.Result = .{
+        .version = constants.version,
+        .colibri_version = constants.colibri_version,
+        .backend = worker_module.backend_name(),
+        .protocol = @tagName(options.protocol),
+        .rate = options.rate,
+        .seconds = options.seconds,
+        .connections = options.connections,
+        .streams = options.streams,
+        .workers_asked = options.worker_threads,
+        .workers = @intCast(workers.len),
+        .counts = .{
+            .planned = counts.planned,
+            .sent = sum.sent,
+            .answered = counts.answered,
+            .failed = counts.failed,
+            .refused = counts.refused,
+            .unanswered = counts.unanswered,
+            .queued = counts.queued,
+        },
+        // From the start to the plan's end or the last response, whichever is later.
+        .total_ns = @max(start_ns + plan_ns, sum.last_end_ns) - start_ns,
+        .plan_ns = plan_ns,
+        .latency = &sum.latency,
+        .from_send = &sum.from_send,
+        .send_lateness = &sum.send_lateness,
+        .send_lateness_not_queued = &sum.send_lateness_not_queued,
+        .queue_wait = &sum.queue_wait,
+        .statuses = named_statuses(sum, statuses),
+        .errors = named_errors(sum, errors),
+        .preamble_requests = sum.preamble_requests,
+        .preamble_ns = sum.preamble_ns,
+        .worker_cpu_ns = cpu_ns,
+        .limit = verdict.judge(&.{
+            .lateness_not_queued_p99_9_ns = sum.send_lateness_not_queued.percentile_ns(.p99_9),
+            .busiest_worker_cpu_ns = std.mem.max(u64, cpu_ns),
+            .plan_ns = plan_ns,
+            .queued = counts.queued,
+            .refused = counts.refused,
+            .unanswered = counts.unanswered,
+        }),
+    };
+    switch (options.output_format) {
+        .json => try report.write_json(&result, context.out),
+        .text => try report.write_text(&result, context.out),
+    }
+}
+
+/// Each status that a response carried, in rising order.
+pub fn named_statuses(sum: *const Tally, room: []report.StatusCount) []const report.StatusCount {
+    var count: usize = 0;
+    for (sum.statuses, 0..) |responses, status| {
+        if (responses == 0) continue;
+        room[count] = .{ .status = @intCast(status), .count = responses };
+        count += 1;
+    }
+    return room[0..count];
+}
+
+/// Each cause that ended a request, by the name the output writes.
+pub fn named_errors(sum: *const Tally, room: []report.ErrorCount) []const report.ErrorCount {
+    var count: usize = 0;
+    for (sum.errors, 0..) |requests, kind| {
+        if (requests == 0) continue;
+        room[count] = .{ .name = ErrorKind.name(@enumFromInt(kind)), .count = requests };
+        count += 1;
+    }
+    return room[0..count];
+}
+
+/// The tally of the test below, outside any stack frame: it holds five histograms.
+threadlocal var test_sum: Tally align(@alignOf(Tally)) = undefined;
+
+test "design §11.1: the report names each status and each cause that has a count" {
+    test_sum.init();
+    test_sum.count_status(503);
+    test_sum.count_status(200);
+    test_sum.count_status(200);
+    test_sum.count_error(.queue_full);
+    test_sum.count_error(.closed);
+    var statuses: [worker_module.constants.status_codes]report.StatusCount = undefined;
+    var errors: [ErrorKind.count]report.ErrorCount = undefined;
+    const named = named_statuses(&test_sum, &statuses);
+    try std.testing.expectEqual(2, named.len);
+    try std.testing.expectEqual(200, named[0].status);
+    try std.testing.expectEqual(2, named[0].count);
+    try std.testing.expectEqual(503, named[1].status);
+    const causes = named_errors(&test_sum, &errors);
+    try std.testing.expectEqual(2, causes.len);
+    try std.testing.expectEqualStrings("closed", causes[0].name);
+    try std.testing.expectEqualStrings("queue full", causes[1].name);
+    try std.testing.expectEqual(1, causes[1].count);
+}

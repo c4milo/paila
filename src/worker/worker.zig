@@ -1,0 +1,229 @@
+//! One worker of a run (docs/design.md §7): one Rotor loop on one thread, the hosted colibri
+//! clients of its connections, its pacer and its tallies. A worker shares nothing with another.
+//! It reads the start of the plan from one cell that the main thread stores once, and publishes
+//! its counters for `--progress`.
+//!
+//! The worker's work is in four files beside this one, each of free functions that take the
+//! worker: `worker_cycle.zig` runs the loop's cycle, `worker_adapter.zig` does each operation of a
+//! client on the loop, `worker_exchange.zig` hands requests to connections and counts how each
+//! ends, and `worker_phase.zig` moves the run from the preamble to the plan, the drain and the
+//! stop.
+const std = @import("std");
+const assert = std.debug.assert;
+const rotor = @import("rotor");
+const colibri = @import("colibri");
+const stdx = @import("stdx");
+const plan = @import("plan");
+
+pub const constants = @import("constants.zig");
+
+const files = struct {
+    pub const counters = @import("counters.zig");
+    pub const cpu_time = @import("cpu_time.zig");
+    pub const error_kind = @import("error_kind.zig");
+    pub const tally = @import("tally.zig");
+    pub const worker_adapter = @import("worker_adapter.zig");
+    pub const worker_cycle = @import("worker_cycle.zig");
+    pub const worker_exchange = @import("worker_exchange.zig");
+    pub const worker_phase = @import("worker_phase.zig");
+};
+
+const client = colibri.client;
+const adapter = files.worker_adapter;
+const exchange = files.worker_exchange;
+const cycle_module = files.worker_cycle;
+
+pub const Tally = files.tally.Tally;
+pub const Counters = files.counters.Counters;
+pub const ErrorKind = files.error_kind.ErrorKind;
+pub const bound_of_most = files.counters.bound_of_most;
+pub const no_start = files.worker_phase.no_start;
+
+/// What the main thread names of colibri and Rotor through this module: a server's address, an
+/// event of a loop, and the alignment of a loop's memory.
+pub const Address = client.Address;
+pub const Event = rotor.Event;
+pub const loop_alignment = rotor.memory_alignment;
+
+/// The name of Rotor's backend in this process: `io_uring`, `epoll` or `kqueue`.
+pub fn backend_name() []const u8 {
+    return @tagName(rotor.backend());
+}
+
+/// The client of one h11 connection: one TCP connection that holds one request.
+pub const H11Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
+pub const H11Worker = Worker(H11Client, 1);
+
+/// What the main thread gives each worker.
+pub const Options = struct {
+    /// Which of the workers this one is.
+    worker: u32,
+    workers: u32,
+    /// The requests a second and the requests of the whole plan, over all workers.
+    rate: u64,
+    count: u64,
+    /// The requests one connection holds at once.
+    streams: u16,
+    /// The path of each URL, which the requests ask for in turn, and the origin's authority.
+    paths: []const []const u8,
+    authority: []const u8,
+    /// The server's address, with port 0, and the origin's port.
+    address: client.Address,
+    port: u16,
+    cpu_features: stdx.platform.CpuFeatures,
+    /// The seconds since 1970, which a TLS trust judges dates at.
+    unix_seconds: u64,
+    /// The start of the plan on the loops' clock. The main thread stores it once each worker's
+    /// preamble has ended. 0 until then.
+    start_ns: *const std.atomic.Value(u64),
+};
+
+pub const Phase = enum { preamble, waiting, plan, drain, stopping, done };
+
+/// A worker whose connections are clients of type `Client`, each with `streams_max` requests at
+/// once.
+pub fn Worker(comptime Client: type, comptime streams_max: u16) type {
+    return struct {
+        const Self = @This();
+
+        /// One request in flight on a connection, or the room for one.
+        pub const Slot = struct {
+            pub const State = enum {
+                free,
+                /// The client took the request.
+                taken,
+                /// A send of the connection was submitted after that, and waits for its tick.
+                submitted,
+                /// The tick handed that send to the kernel, at `sent_ns`.
+                sent,
+            };
+            state: State,
+            preamble: bool,
+            queued: bool,
+            planned_ns: u64,
+            sent_ns: u64,
+            id: client.RequestId,
+            request: client.Request,
+            response: client.Response,
+            body: [constants.response_body_bytes_max]u8,
+        };
+
+        /// One connection: its client, the sockets and the operations of the adapter, and the
+        /// requests in flight.
+        pub const Connection = struct {
+            worker: *Self,
+            index: u16,
+            /// The client reported its connection, and no connect followed.
+            connected: bool,
+            /// The client needs a turn in this cycle.
+            dirty: bool,
+            /// The instant the client's last turn asked for its next, or null for none.
+            wake_ns: ?u64,
+            stopped: bool,
+            descriptors: [Client.sockets_max]?rotor.Descriptor,
+            addresses: [Client.sockets_max]rotor.Address,
+            held: [Client.sockets_max][constants.socket_operations_max]adapter.Held,
+            slots: [streams_max]Slot,
+            client: Client,
+
+            /// colibri calls it inside a turn when an exchange ends (colibri decision 124).
+            pub fn on_finished(connection: *Connection, _: *Client, finished: client.Finished) void {
+                exchange.finished(connection.worker, connection, finished);
+            }
+
+            /// colibri calls it inside a turn when the connection's handshake is complete.
+            pub fn on_connected(connection: *Connection, _: *Client, _: client.Connected) void {
+                connection.connected = true;
+            }
+        };
+
+        /// The memory the main thread maps for one worker, once (decision 14).
+        pub const Memory = struct {
+            connections: []Connection,
+            events: []rotor.Event,
+            loop: []align(rotor.memory_alignment) u8,
+            in_flight: []u16,
+            entries: []plan.QueueEntry,
+        };
+
+        pub const operations_per_turn_max = Client.operations_max + Client.sockets_max;
+
+        options: Options,
+        memory: Memory,
+        /// The server's address, in place while the clients run: each names it as its destination.
+        addresses: [1]client.Address,
+        loop: rotor.Loop,
+        pacer: plan.Pacer,
+        tally: Tally,
+        local: Counters.Local,
+        counters: Counters,
+        phase: Phase,
+        /// The reading of the loop's clock in this cycle.
+        now_ns: u64,
+        /// An operation waits for the next tick to reach the kernel, so that tick does not block.
+        submitted: bool,
+        /// A slot waits for that tick's reading as its send instant.
+        stamps_due: bool,
+        preamble_left: u32,
+        preamble_start_ns: u64,
+        start_ns: u64,
+        drain_end_ns: u64,
+        stop_end_ns: u64,
+        cpu_start_ns: u64,
+        /// The instant the worker's preamble ended, which the main thread reads. 0 until then.
+        ready_ns: std.atomic.Value(u64),
+        /// The worker's thread has ended.
+        done: std.atomic.Value(bool),
+        /// Why the loop failed, if it did.
+        failure: ?anyerror,
+
+        /// The bytes of the memory of a loop for `connections` clients.
+        pub fn loop_bytes(connections: u32) usize {
+            const options = loop_options(connections);
+            return rotor.Loop.memory_bytes(&options);
+        }
+
+        /// The options of a loop that holds each operation of `connections` clients.
+        pub fn loop_options(connections: u32) rotor.Loop.Options {
+            assert(connections > 0 and connections <= constants.connections_max);
+            return .{ .operations = connections * operations_per_turn_max };
+        }
+
+        /// Keeps the options and the memory. The worker's own thread starts the loop, in `run`.
+        pub fn init(worker: *Self, options: *const Options, memory: Memory) void {
+            assert(memory.connections.len > 0 and memory.connections.len <= constants.connections_max);
+            assert(memory.in_flight.len == memory.connections.len);
+            assert(options.streams > 0 and options.streams <= streams_max);
+            assert(options.paths.len > 0 and options.worker < options.workers);
+            worker.options = options.*;
+            worker.memory = memory;
+            worker.addresses = .{options.address};
+            worker.tally.init();
+            worker.local = .{};
+            worker.counters = .{};
+            worker.phase = .preamble;
+            worker.now_ns = 0;
+            worker.submitted = false;
+            worker.stamps_due = false;
+            worker.preamble_left = 0;
+            worker.preamble_start_ns = 0;
+            worker.start_ns = 0;
+            worker.drain_end_ns = 0;
+            worker.stop_end_ns = 0;
+            worker.cpu_start_ns = 0;
+            worker.ready_ns = .init(0);
+            worker.done = .init(false);
+            worker.failure = null;
+        }
+
+        /// The worker's thread: the preamble, the plan, the drain and the stop
+        /// (`worker_cycle.zig`).
+        pub fn run(worker: *Self) void {
+            cycle_module.run(worker);
+        }
+    };
+}
+
+test {
+    std.testing.refAllDecls(files);
+}

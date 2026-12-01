@@ -1,0 +1,161 @@
+//! The phases of a worker's run (docs/design.md §2 and §7): the preamble, the wait for the start,
+//! the plan, the drain and the stop. Each function takes the worker (`worker.zig`).
+const std = @import("std");
+const assert = std.debug.assert;
+const plan = @import("plan");
+const constants = @import("constants.zig");
+const cpu_time = @import("cpu_time.zig");
+const exchange = @import("worker_exchange.zig");
+const ErrorKind = @import("error_kind.zig").ErrorKind;
+
+/// The start that means no start: the main thread stores it when no connection of the run
+/// passed its preamble.
+pub const no_start = std.math.maxInt(u64);
+
+/// Starts each connection's client, and sends the preamble: one GET of the first URL on each
+/// connection, so each is open before the plan runs (decision 8).
+pub fn open(worker: anytype) !void {
+    const options = &worker.options;
+    for (worker.memory.connections, 0..) |*connection, index| {
+        connection.worker = worker;
+        connection.index = @intCast(index);
+        connection.connected = false;
+        connection.dirty = false;
+        connection.wake_ns = null;
+        connection.stopped = false;
+        connection.descriptors = @splat(null);
+        connection.held = @splat(@splat(.{}));
+        for (&connection.slots) |*slot| slot.state = .free;
+        try connection.client.init(&.{
+            .destination = .{ .addresses = &worker.addresses, .port = options.port },
+            .pool = .{
+                .cpu_features = options.cpu_features,
+                .authority = options.authority,
+                .protocols = .{ .h2 = false, .h3 = false },
+            },
+            .now = .{ .unix_seconds = options.unix_seconds, .monotonic_ns = worker.now_ns },
+        }, connection);
+    }
+    worker.phase = .preamble;
+    worker.preamble_start_ns = worker.now_ns;
+    for (worker.memory.connections) |*connection| {
+        const first: plan.Send = .{ .connection = connection.index, .planned_ns = worker.now_ns, .url = 0, .queued = false };
+        worker.tally.preamble_requests += 1;
+        if (exchange.hand(worker, connection, &first, true)) {
+            worker.preamble_left += 1;
+            continue;
+        }
+        worker.tally.preamble_failed += 1;
+        worker.tally.count_error(.preamble_failed);
+    }
+}
+
+/// The instant the phase needs the worker next, which bounds the tick's wait.
+pub fn deadline_ns(worker: anytype) u64 {
+    return switch (worker.phase) {
+        .preamble => worker.preamble_start_ns + constants.preamble_ns_max,
+        .waiting => worker.now_ns + constants.start_poll_ns,
+        .plan => worker.pacer.next_planned_ns() orelse worker.now_ns,
+        .drain => worker.drain_end_ns,
+        .stopping => worker.stop_end_ns,
+        .done => worker.now_ns,
+    };
+}
+
+/// The phase's own work in one cycle, after the completions and before the turns.
+pub fn step(worker: anytype) void {
+    switch (worker.phase) {
+        .preamble => preamble(worker),
+        .waiting => waiting(worker),
+        .plan => planning(worker),
+        .drain => draining(worker),
+        .stopping => stopping(worker),
+        .done => {},
+    }
+}
+
+/// The preamble ends when each connection answered, or at its bound. The worker then publishes
+/// the instant, which the main thread reads.
+fn preamble(worker: anytype) void {
+    const expired = worker.now_ns >= worker.preamble_start_ns + constants.preamble_ns_max;
+    if (worker.preamble_left > 0 and !expired) return;
+    if (worker.preamble_left > 0) {
+        // A connection with no response by the bound counts as failed, and the plan starts.
+        const cancelled = exchange.cancel_all(worker);
+        assert(cancelled == worker.preamble_left);
+        worker.tally.preamble_failed += cancelled;
+        worker.tally.errors[@intFromEnum(ErrorKind.preamble_failed)] += cancelled;
+        worker.preamble_left = 0;
+    }
+    worker.tally.preamble_ns = worker.now_ns - worker.preamble_start_ns;
+    worker.phase = .waiting;
+    worker.ready_ns.store(@max(worker.now_ns, 1), .release);
+}
+
+/// Reads the start, which the main thread stores once each worker is ready.
+fn waiting(worker: anytype) void {
+    const start_ns = worker.options.start_ns.load(.acquire);
+    if (start_ns == 0) return;
+    // The main thread found no connection that passed its preamble: the plan does not start.
+    if (start_ns == no_start) return stop(worker);
+    const options = &worker.options;
+    worker.start_ns = start_ns;
+    worker.pacer.init(&.{
+        .schedule = .{ .start_ns = start_ns, .rate = options.rate, .count = options.count, .workers = options.workers, .worker = options.worker },
+        .urls = @intCast(options.paths.len),
+        .streams = options.streams,
+    }, worker.memory.in_flight, worker.memory.entries);
+    worker.cpu_start_ns = cpu_time.thread_ns();
+    worker.phase = .plan;
+    planning(worker);
+}
+
+fn planning(worker: anytype) void {
+    exchange.take_due(worker);
+    if (worker.pacer.next_planned_ns() != null) return;
+    // The plan has no more requests. The drain waits for the ones in flight and in the queue.
+    worker.drain_end_ns = worker.now_ns + constants.drain_ns_max;
+    worker.phase = .drain;
+    draining(worker);
+}
+
+/// The drain ends when each request ended, or at its bound, where each request left ends
+/// `unanswered` (decision 10).
+fn draining(worker: anytype) void {
+    if (!worker.pacer.done()) {
+        if (worker.now_ns < worker.drain_end_ns) return;
+        _ = exchange.cancel_all(worker);
+        const before = worker.pacer.counts.unanswered;
+        worker.pacer.abandon();
+        worker.tally.errors[@intFromEnum(ErrorKind.no_response)] += worker.pacer.counts.unanswered - before;
+    }
+    worker.tally.counts = worker.pacer.counts;
+    worker.tally.cpu_ns = cpu_time.thread_ns() - worker.cpu_start_ns;
+    stop(worker);
+}
+
+/// Asks each client to close its connection.
+fn stop(worker: anytype) void {
+    for (worker.memory.connections) |*connection| {
+        connection.client.shutdown();
+        connection.dirty = true;
+    }
+    worker.stop_end_ns = worker.now_ns + constants.stop_ns_max;
+    worker.phase = .stopping;
+}
+
+/// The stop ends when each client has closed its connection, or at its bound. A client that has
+/// not stopped by then keeps its memory, and the process ends with it.
+fn stopping(worker: anytype) void {
+    var left: u32 = 0;
+    for (worker.memory.connections) |*connection| {
+        if (connection.stopped) continue;
+        if (!connection.client.stopped()) {
+            left += 1;
+            continue;
+        }
+        connection.client.deinit();
+        connection.stopped = true;
+    }
+    if (left == 0 or worker.now_ns >= worker.stop_end_ns) worker.phase = .done;
+}

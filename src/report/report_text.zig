@@ -16,6 +16,8 @@ pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
     try rates(result, writer);
     try writer.writeAll("\n  latency    ");
     try spread(result.latency, writer);
+    try writer.writeAll("\n  from send  ");
+    try spread(result.from_send, writer);
     try writer.writeAll("\n  lateness   ");
     try spread(result.send_lateness, writer);
     try writer.writeAll("\n  queue      ");

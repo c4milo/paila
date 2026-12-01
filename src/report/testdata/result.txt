@@ -1,0 +1,14 @@
+paila 0.1.0: h2, 8 connections of 16 streams, 2 workers (4 asked), io_uring
+
+  offered    200 req/s for 5 s: 1,000 requests
+  reached    191 req/s: 997 answered, 1 failed, 1 refused, 1 unanswered
+
+  latency    p50 101 µs   p99 2.10 ms   p99.9 50.0 ms   max 50.0 ms
+  lateness   p50 4.99 µs   p99 19.9 µs   p99.9 1.50 ms   max 1.50 ms
+  queue      8 requests waited, p99 1.50 ms
+
+  status     200: 996, 503: 1
+  errors     closed: 1, queue full: 1, no response: 1
+
+  workers    CPU 0.38, 0.38 of the plan's time
+  limit      the server: the window was full while the tool had idle time

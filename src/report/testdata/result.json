@@ -1,0 +1,32 @@
+{
+  "summary": {
+    "successRate": 0.997000,
+    "total": 5.200000000,
+    "slowest": 0.050000000,
+    "fastest": 0.000101000,
+    "average": 0.000169130,
+    "requestsPerSec": 191.923
+  },
+  "latencyPercentiles": { "p10": 0.000101999, "p25": 0.000101999, "p50": 0.000101999, "p75": 0.000101999, "p90": 0.000101999, "p95": 0.000101999, "p99": 0.002105999, "p99.9": 0.050000000, "p99.99": 0.050000000 },
+  "statusCodeDistribution": { "200": 996, "503": 1 },
+  "errorDistribution": { "closed": 1, "queue full": 1, "no response": 1 },
+  "paila": {
+    "version": "0.1.0",
+    "colibri": "0.25.0",
+    "backend": "io_uring",
+    "protocol": "h2",
+    "rate": 200,
+    "seconds": 5,
+    "connections": 8,
+    "streams": 16,
+    "workersAsked": 4,
+    "workers": 2,
+    "requests": { "planned": 1000, "sent": 998, "answered": 997, "failed": 1, "refused": 1, "unanswered": 1, "queued": 8 },
+    "sendLatenessPercentiles": { "p50": 0.000004999, "p99": 0.000019999, "p99.9": 0.001500000, "max": 0.001500000 },
+    "sendLatenessNotQueuedPercentiles": { "p50": 0.000004999, "p99": 0.000019099, "p99.9": 0.000019099, "max": 0.000019099 },
+    "queueWaitPercentiles": { "p50": 0.001500000, "p99": 0.001500000, "p99.9": 0.001500000, "max": 0.001500000 },
+    "preamble": { "requests": 8, "seconds": 0.002100000 },
+    "workerCpu": [ { "seconds": 1.930000000, "share": 0.386 }, { "seconds": 1.900000000, "share": 0.380 } ],
+    "limit": "server"
+  }
+}

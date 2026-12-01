@@ -1,0 +1,138 @@
+//! The report's writers against one fixed result. `testdata/result.json` and
+//! `testdata/result.txt` hold the bytes each writer must give. `tools/report_json_check.py` reads
+//! the same JSON with the names and the arithmetic of colibri's `bench/report_latency.py`.
+const std = @import("std");
+const testing = std.testing;
+const histogram = @import("histogram");
+const report = @import("report.zig");
+
+const Histogram = histogram.Histogram;
+
+/// The four histograms of the fixed result, outside any stack frame: each is 136 KiB.
+var latency: Histogram align(@alignOf(Histogram)) = undefined;
+var send_lateness: Histogram align(@alignOf(Histogram)) = undefined;
+var send_lateness_not_queued: Histogram align(@alignOf(Histogram)) = undefined;
+var queue_wait: Histogram align(@alignOf(Histogram)) = undefined;
+
+const worker_cpu_ns = [_]u64{ 1_930_000_000, 1_900_000_000 };
+
+/// A run of 200 requests a second for 5 s: 997 answered, one failed, one refused and one
+/// unanswered, with 8 requests that waited in a queue.
+fn fixed_result() report.Result {
+    for ([_]*Histogram{ &latency, &send_lateness, &send_lateness_not_queued, &queue_wait }) |values| values.init();
+    for (0..987) |_| latency.record(101_000);
+    for (0..9) |_| latency.record(2_104_000);
+    latency.record(50_000_000);
+    for (0..900) |_| send_lateness.record(4_209);
+    for (0..97) |_| send_lateness.record(19_099);
+    send_lateness.record(1_500_000);
+    for (0..900) |_| send_lateness_not_queued.record(4_209);
+    for (0..90) |_| send_lateness_not_queued.record(19_099);
+    for (0..8) |_| queue_wait.record(1_500_000);
+    return .{
+        .version = "0.1.0",
+        .colibri_version = "0.25.0",
+        .backend = "io_uring",
+        .protocol = "h2",
+        .rate = 200,
+        .seconds = 5,
+        .connections = 8,
+        .streams = 16,
+        .workers_asked = 4,
+        .workers = 2,
+        .counts = .{ .planned = 1_000, .sent = 998, .answered = 997, .failed = 1, .refused = 1, .unanswered = 1, .queued = 8 },
+        .total_ns = 5_200_000_000,
+        .plan_ns = 5_000_000_000,
+        .latency = &latency,
+        .send_lateness = &send_lateness,
+        .send_lateness_not_queued = &send_lateness_not_queued,
+        .queue_wait = &queue_wait,
+        .statuses = &.{ .{ .status = 200, .count = 996 }, .{ .status = 503, .count = 1 } },
+        .errors = &.{ .{ .name = "closed", .count = 1 }, .{ .name = "queue full", .count = 1 }, .{ .name = "no response", .count = 1 } },
+        .preamble_requests = 8,
+        .preamble_ns = 2_100_000,
+        .worker_cpu_ns = &worker_cpu_ns,
+        .limit = .server,
+    };
+}
+
+/// Writes with `write`, and holds the bytes to `expected`.
+fn expect_written(expected: []const u8, comptime write: anytype, value: anytype) !void {
+    var buffer: [8192]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try write(value, &writer);
+    try testing.expectEqualStrings(expected, writer.buffered());
+}
+
+test "design §11.1: the JSON of the fixed result" {
+    const result = fixed_result();
+    try expect_written(@embedFile("testdata/result.json"), report.write_json, &result);
+}
+
+test "design §11.2: the text of the fixed result" {
+    const result = fixed_result();
+    try expect_written(@embedFile("testdata/result.txt"), report.write_text, &result);
+}
+
+test "design §11.3: the progress line of one second" {
+    const second: report.Progress = .{ .elapsed_s = 3, .sent = 119_987, .answered = 119_952, .rate = 39_996, .lateness_mean_ns = 5_000, .lateness_under_ns = 100_000 };
+    try expect_written(@embedFile("testdata/progress.txt"), report.write_progress, &second);
+    // A second that sent nothing, or sent past the last decade, names no bound.
+    var unbounded = second;
+    unbounded.lateness_under_ns = null;
+    var buffer: [256]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try report.write_progress(&unbounded, &writer);
+    try testing.expect(std.mem.endsWith(u8, writer.buffered(), "lateness mean 5.00 µs\n"));
+}
+
+/// The first bytes of what `write` gives for `result`, up to `buffer.len`.
+fn written(buffer: []u8, comptime write: anytype, result: *const report.Result) []const u8 {
+    var writer: std.Io.Writer = .fixed(buffer);
+    write(result, &writer) catch {};
+    return writer.buffered();
+}
+
+test "design §11.1: a run whose requests were all answered has a success rate of exactly 1.0" {
+    var buffer: [8192]u8 = undefined;
+    var result = fixed_result();
+    result.counts = .{ .planned = 997, .sent = 997, .answered = 997, .failed = 0, .refused = 0, .unanswered = 0, .queued = 0 };
+    result.errors = &.{};
+    result.statuses = &.{.{ .status = 200, .count = 997 }};
+    result.workers_asked = null;
+    result.limit = .none;
+    const json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "\"successRate\": 1.0,\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"errorDistribution\": {},\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"statusCodeDistribution\": { \"200\": 997 },\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"workersAsked\": null,\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"limit\": \"none\"\n") != null);
+    var text_buffer: [8192]u8 = undefined;
+    const text = written(&text_buffer, report.write_text, &result);
+    try testing.expect(std.mem.find(u8, text, ", 2 workers, io_uring\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  errors     none\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  queue      0 requests waited\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  limit      none: ") != null);
+}
+
+test "design §11.1: a run with no request planned or none answered writes a rate of 0" {
+    var buffer: [8192]u8 = undefined;
+    var result = fixed_result();
+    for ([_]*Histogram{ &latency, &send_lateness, &send_lateness_not_queued, &queue_wait }) |values| values.init();
+    result.counts = .{ .planned = 0, .sent = 0, .answered = 0, .failed = 0, .refused = 0, .unanswered = 0, .queued = 0 };
+    result.statuses = &.{};
+    var json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "\"successRate\": 0.0,\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"fastest\": 0.000000000,\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"statusCodeDistribution\": {},\n") != null);
+    result.counts.planned = 3;
+    result.counts.refused = 3;
+    json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "\"successRate\": 0.000000,\n") != null);
+    var text_buffer: [8192]u8 = undefined;
+    const text = written(&text_buffer, report.write_text, &result);
+    try testing.expect(std.mem.find(u8, text, "  latency    no value\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  status     none\n") != null);
+    result.limit = .tool;
+    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  limit      the tool: ") != null);
+}

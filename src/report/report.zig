@@ -1,0 +1,98 @@
+//! What a run prints (docs/design.md §11): the JSON whose first four members
+//! `bench/report_latency.py` of colibri reads as it reads oha's, the text summary for a person,
+//! and the progress line. Each writer takes a `Result` that the main thread filled, and writes
+//! through a `*std.Io.Writer`. The module measures nothing and allocates nothing.
+const std = @import("std");
+const histogram = @import("histogram");
+const verdict = @import("verdict");
+
+pub const constants = @import("constants.zig");
+
+const files = struct {
+    pub const report_format = @import("report_format.zig");
+    pub const report_json = @import("report_json.zig");
+    pub const report_text = @import("report_text.zig");
+};
+
+/// How the planned requests of a run ended (docs/design.md §2).
+pub const Counts = struct {
+    planned: u64,
+    /// The requests that the tool handed to the kernel.
+    sent: u64,
+    answered: u64,
+    failed: u64,
+    refused: u64,
+    unanswered: u64,
+    /// The requests that waited in a queue, whatever became of them.
+    queued: u64,
+};
+
+/// The responses that carried one status.
+pub const StatusCount = struct { status: u16, count: u64 };
+
+/// The requests that ended with no response for one named cause.
+pub const ErrorCount = struct { name: []const u8, count: u64 };
+
+/// One run, as the main thread adds it up from its workers.
+pub const Result = struct {
+    version: []const u8,
+    colibri_version: []const u8,
+    /// Rotor's backend: `io_uring`, `epoll` or `kqueue`.
+    backend: []const u8,
+    protocol: []const u8,
+    rate: u64,
+    seconds: u32,
+    connections: u32,
+    streams: u16,
+    /// The workers that `--worker-threads` asked for, or null with no flag, and the workers run.
+    workers_asked: ?u32,
+    workers: u32,
+    counts: Counts,
+    /// From the start to the plan's end or the last response, whichever is later, and the time
+    /// of the plan alone.
+    total_ns: u64,
+    plan_ns: u64,
+    latency: *const histogram.Histogram,
+    send_lateness: *const histogram.Histogram,
+    send_lateness_not_queued: *const histogram.Histogram,
+    queue_wait: *const histogram.Histogram,
+    /// Each status with a response, in rising order, and each cause with a count over 0.
+    statuses: []const StatusCount,
+    errors: []const ErrorCount,
+    /// The requests of the preamble, one a connection, and the time they took together.
+    preamble_requests: u32,
+    preamble_ns: u64,
+    /// The CPU time of each worker, over the plan and the drain.
+    worker_cpu_ns: []const u64,
+    limit: verdict.Limit,
+
+    /// The requests that ended with a response or with a named failure, which oha counts in
+    /// its rate.
+    pub fn ended(result: *const Result) u64 {
+        return result.counts.answered + result.counts.failed;
+    }
+};
+
+/// One second of a run, for `--progress`.
+pub const Progress = struct {
+    /// The whole seconds since the start.
+    elapsed_s: u32,
+    /// The requests sent and answered since the start.
+    sent: u64,
+    answered: u64,
+    /// The requests sent in the last second.
+    rate: u64,
+    /// The mean send lateness of the last second, and the decade under which 99.9% of its
+    /// requests left. Null when the second sent none, or when some left past the last decade.
+    lateness_mean_ns: u64,
+    lateness_under_ns: ?u64,
+};
+
+pub const write_json = files.report_json.write;
+pub const write_text = files.report_text.write;
+pub const write_progress = files.report_text.write_progress;
+
+test {
+    std.testing.refAllDecls(files);
+    _ = @import("report_test.zig");
+}

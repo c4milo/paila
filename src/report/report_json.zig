@@ -1,0 +1,132 @@
+//! The JSON of a run (docs/design.md §11.1). `summary`, `latencyPercentiles`,
+//! `statusCodeDistribution` and `errorDistribution` have oha's names and units, and each time is
+//! in seconds. `paila` holds the tool's own figures (decision 15).
+const std = @import("std");
+const assert = std.debug.assert;
+const histogram = @import("histogram");
+const constants = @import("constants.zig");
+const format = @import("report_format.zig");
+const report = @import("report.zig");
+
+const Writer = std.Io.Writer;
+const Result = report.Result;
+const Histogram = histogram.Histogram;
+const Quantile = histogram.Quantile;
+
+pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
+    assert(result.total_ns > 0 and result.plan_ns > 0);
+    try writer.writeAll("{\n");
+    try summary(result, writer);
+    try writer.writeAll("  \"latencyPercentiles\": {");
+    try percentiles(result.latency, writer, &oha_quantiles);
+    try writer.writeAll(" },\n");
+    try statuses(result, writer);
+    try errors(result, writer);
+    try own(result, writer);
+    try writer.writeAll("}\n");
+}
+
+/// The percentiles oha writes, by the names it writes them under.
+const oha_quantiles = [_]struct { []const u8, Quantile }{
+    .{ "p10", .p10 }, .{ "p25", .p25 }, .{ "p50", .p50 },     .{ "p75", .p75 },       .{ "p90", .p90 },
+    .{ "p95", .p95 }, .{ "p99", .p99 }, .{ "p99.9", .p99_9 }, .{ "p99.99", .p99_99 },
+};
+
+/// The percentiles of the tool's own histograms.
+const own_quantiles = [_]struct { []const u8, Quantile }{
+    .{ "p50", .p50 }, .{ "p99", .p99 }, .{ "p99.9", .p99_9 },
+};
+
+fn summary(result: *const Result, writer: *Writer) Writer.Error!void {
+    const counts = &result.counts;
+    try writer.writeAll("  \"summary\": {\n    \"successRate\": ");
+    // A rate of exactly 1 is written as `1.0`, which the report compares with 1.0.
+    if (counts.planned > 0 and counts.answered == counts.planned) {
+        try writer.writeAll("1.0");
+    } else if (counts.planned == 0) {
+        try writer.writeAll("0.0");
+    } else {
+        try format.ratio(writer, counts.answered, counts.planned, constants.parts_per_million, constants.parts_per_million_digits);
+    }
+    try writer.writeAll(",\n    \"total\": ");
+    try format.seconds(writer, result.total_ns);
+    try writer.writeAll(",\n    \"slowest\": ");
+    try format.seconds(writer, result.latency.max_ns);
+    try writer.writeAll(",\n    \"fastest\": ");
+    try format.seconds(writer, if (result.latency.count == 0) 0 else result.latency.min_ns);
+    try writer.writeAll(",\n    \"average\": ");
+    try format.seconds(writer, result.latency.mean_ns());
+    try writer.writeAll(",\n    \"requestsPerSec\": ");
+    // The requests that ended in a second of `total`, with three digits after the point.
+    const scaled: u128 = @as(u128, result.ended()) * constants.ns_per_s * constants.per_mille / result.total_ns;
+    try writer.print("{d}.{d:0>3}", .{ scaled / constants.per_mille, scaled % constants.per_mille });
+    try writer.writeAll("\n  },\n");
+}
+
+fn percentiles(values: *const Histogram, writer: *Writer, quantiles: []const struct { []const u8, Quantile }) Writer.Error!void {
+    for (quantiles, 0..) |entry, index| {
+        try writer.print("{s} \"{s}\": ", .{ if (index == 0) "" else ",", entry[0] });
+        try format.seconds(writer, values.percentile_ns(entry[1]));
+    }
+}
+
+fn statuses(result: *const Result, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("  \"statusCodeDistribution\": {");
+    for (result.statuses, 0..) |entry, index| {
+        try writer.print("{s} \"{d}\": {d}", .{ if (index == 0) "" else ",", entry.status, entry.count });
+    }
+    try writer.writeAll(if (result.statuses.len == 0) "},\n" else " },\n");
+}
+
+fn errors(result: *const Result, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("  \"errorDistribution\": {");
+    for (result.errors, 0..) |entry, index| {
+        // A cause is one of the tool's own names: letters, digits and spaces, with no quote.
+        for (entry.name) |byte| assert(byte != '"' and byte != '\\' and byte >= ' ');
+        try writer.print("{s} \"{s}\": {d}", .{ if (index == 0) "" else ",", entry.name, entry.count });
+    }
+    try writer.writeAll(if (result.errors.len == 0) "},\n" else " },\n");
+}
+
+fn own(result: *const Result, writer: *Writer) Writer.Error!void {
+    try writer.print("  \"paila\": {{\n    \"version\": \"{s}\",\n    \"colibri\": \"{s}\",\n", .{ result.version, result.colibri_version });
+    try writer.print("    \"backend\": \"{s}\",\n    \"protocol\": \"{s}\",\n", .{ result.backend, result.protocol });
+    try writer.print("    \"rate\": {d},\n    \"seconds\": {d},\n", .{ result.rate, result.seconds });
+    try writer.print("    \"connections\": {d},\n    \"streams\": {d},\n", .{ result.connections, result.streams });
+    if (result.workers_asked) |asked| {
+        try writer.print("    \"workersAsked\": {d},\n", .{asked});
+    } else try writer.writeAll("    \"workersAsked\": null,\n");
+    try writer.print("    \"workers\": {d},\n", .{result.workers});
+    const counts = &result.counts;
+    try writer.print("    \"requests\": {{ \"planned\": {d}, \"sent\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d}, \"queued\": {d} }},\n", .{
+        counts.planned, counts.sent, counts.answered, counts.failed, counts.refused, counts.unanswered, counts.queued,
+    });
+    try lateness(result, writer);
+    try writer.print("    \"preamble\": {{ \"requests\": {d}, \"seconds\": ", .{result.preamble_requests});
+    try format.seconds(writer, result.preamble_ns);
+    try writer.writeAll(" },\n    \"workerCpu\": [");
+    for (result.worker_cpu_ns, 0..) |cpu_ns, index| {
+        try writer.writeAll(if (index == 0) " { \"seconds\": " else ", { \"seconds\": ");
+        try format.seconds(writer, cpu_ns);
+        try writer.writeAll(", \"share\": ");
+        try format.ratio(writer, cpu_ns, result.plan_ns, constants.per_mille, constants.per_mille_digits);
+        try writer.writeAll(" }");
+    }
+    try writer.print(" ],\n    \"limit\": \"{s}\"\n  }}\n", .{result.limit.text()});
+}
+
+/// The tool's three histograms of its own, each with its percentiles and its greatest value.
+fn lateness(result: *const Result, writer: *Writer) Writer.Error!void {
+    const named = [_]struct { []const u8, *const Histogram }{
+        .{ "sendLatenessPercentiles", result.send_lateness },
+        .{ "sendLatenessNotQueuedPercentiles", result.send_lateness_not_queued },
+        .{ "queueWaitPercentiles", result.queue_wait },
+    };
+    for (named) |entry| {
+        try writer.print("    \"{s}\": {{", .{entry[0]});
+        try percentiles(entry[1], writer, &own_quantiles);
+        try writer.writeAll(", \"max\": ");
+        try format.seconds(writer, entry[1].max_ns);
+        try writer.writeAll(" },\n");
+    }
+}

@@ -509,6 +509,22 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
 - **Step 4, `verdict` and `report`.** **Check:** the JSON parses, and a test reads it with the
   names and the arithmetic of `bench/report_latency.py`'s `read_runs`. Each row of
   [§9](#9-the-limit-the-tool-or-the-server)'s table has a test.
+  - Met on 2026-12-01: `zig build test-verdict` runs 5 tests and `zig build test-report` 10.
+    `src/report/testdata/` holds the exact bytes of the JSON, the text and the progress line
+    of one fixed result. `python3 tools/report_json_check.py src/report/testdata/result.json`
+    reads that JSON with the names and the arithmetic of `read_runs` and `refusals`, and
+    passes.
+  - The JSON writes each time in seconds with nine digits after the point, from whole
+    nanoseconds. A percentile is the upper bound of its counter, so 101,000 ns reads
+    `0.000101999`.
+  - Thirty mutations, each CAUGHT. Of the verdict, nine: each limit read one off; each of the
+    two signals of the tool left out; the busy share against a fixed time; each of the three
+    waits left out; and a wait read as the tool's. Of the report, 21: six of the number
+    formats; a success rate of 1 written as a ratio, and counted against the requests sent; a
+    rate of the answered alone, and over the plan's time; the slowest, the fastest and the
+    p99.9 taken from another value; a worker's share over the whole run; the not-queued
+    lateness from the whole lateness; the limit left out; and five of the text and the
+    progress line.
 - **Step 5, `worker` over h11.** The Rotor adapter, the preamble, the cycle of
   [§7](#7-a-workers-cycle), the drain, and `main`. **Check:** against a `colibri.Server` in the
   test's own process, each request gets 200 and INV-1 holds. Against `stall_server`, the p99.9

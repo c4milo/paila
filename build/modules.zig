@@ -59,5 +59,7 @@ pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
     graph.add_module(b, target, optimize, "plan", &.{});
     graph.add_module(b, target, optimize, "arguments", &.{});
     graph.add_module(b, target, optimize, "urls", &.{});
+    graph.add_module(b, target, optimize, "verdict", &.{});
+    graph.add_module(b, target, optimize, "report", &.{ "histogram", "verdict" });
     return graph;
 }

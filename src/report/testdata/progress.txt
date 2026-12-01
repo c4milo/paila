@@ -1,0 +1,1 @@
+  3 s  sent 119,987  answered 119,952  39,996 req/s  lateness mean 5.00 µs, 99.9% under 100 µs

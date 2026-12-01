@@ -107,6 +107,9 @@ Change this section when a step adds or renames a command.
   relative-import, markdown, file-length, magic-numbers, static-alignment and global-state. A
   canary tree in `build/lint.zig` proves that each rule runs.
 - Format: `zig build fmt`, or `zig fmt build.zig build src tools` to rewrite.
+- Report: `python3 tools/report_json_check.py src/report/testdata/result.json` reads the JSON
+  of the report's fixed result as colibri's `bench/report_latency.py` reads oha's. `zig build
+  test-report` holds the writers to the same bytes.
 - Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
   `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
   pepegrillo's hook, and `zig build test` fails when the two differ.

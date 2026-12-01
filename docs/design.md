@@ -464,6 +464,20 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
     that colibri v0.25.0 pins.
 - **Step 1, `arguments` and `urls`.** **Check:** unit tests of each flag, each limit's last valid
   and first invalid value, and each refusal.
+  - Met on 2026-12-01: `zig build test-arguments` runs 10 tests and `zig build test-urls` 9.
+  - Of `arguments`, 24 mutations, each CAUGHT: a flag taken twice; `--pin` refused twice; a
+    second URL; a flag with no value; a number of 0, past its limit, and refused at its limit;
+    a sign; a duration with no unit; three of the protocol flags; a URL beside a file; no URL;
+    `-q`, `-z` and `-c` not required; `-p` with h11; `--insecure` with no pin; a ninth pin; a
+    short pin; `--help` that requires `-q`; `json` read as `text`; and a refusal that names no
+    argument.
+  - Of `urls`, 30 mutations. 29 are CAUGHT: five of the origin's comparison; an empty line
+    counted; a line not trimmed; a URL past the room; a URL one byte too long; a fragment, a
+    space and a control byte taken; `https` read as `http`; two of the user name; an empty
+    path kept empty; a query with no path; three of the IPv6 form; three of the port; a name
+    one byte too long; an empty label; an IPv4 part of 256; three parts; a letter read as an
+    address; and a refusal that names no line. One is equivalent: without the check of an
+    empty host, the IPv4 check refuses it.
 - **Step 2, `histogram`.** **Check:** a seeded property holds each recorded value within 0.1% of
   its counter's bounds; percentiles match a sorted array of the same values to that error; the
   merge matches one histogram of both sets.

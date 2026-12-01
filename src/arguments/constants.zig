@@ -1,0 +1,23 @@
+//! The named limits of the command line (docs/design.md §10 and §12).
+
+/// The worker threads a run may ask for.
+pub const workers_max: u32 = 64;
+
+/// The connections of a run, `-c`.
+pub const connections_max: u32 = 1_024;
+
+/// The requests one connection holds at once, `-p`: what one client connection of colibri v0.25.0
+/// holds (`client.constants.limits.requests_max`, docs/decisions.md decision 2).
+pub const streams_max: u16 = 16;
+
+/// The requests a second of a run, `-q`.
+pub const rate_max: u64 = 10_000_000;
+
+/// The seconds of a plan, `-z`: an hour.
+pub const seconds_max: u32 = 3_600;
+
+/// The keys a run may pin, `--pin`.
+pub const pins_max: u32 = 8;
+
+/// The bytes of a pin: the SHA-256 of a SubjectPublicKeyInfo.
+pub const pin_len: u32 = 32;

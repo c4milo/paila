@@ -1,0 +1,544 @@
+# paila design
+
+paila is a fixed-rate HTTP load generator in Zig 0.16, on colibri's client and Rotor's loop.
+It exists for colibri's latency benchmark. The name is Colombian: "¡paila!" is what a person says
+when something is over and nothing more can be done, as for a server past its limit. The owner
+chose the name on 2026-12-01.
+
+This document is step 1 of the order of work. No code exists yet. Each section says what the tool
+does, and [docs/decisions.md](decisions.md) says what each choice beat. A sentence that states a
+speed is a prior to measure, and says so.
+
+## 1. Thesis and scope
+
+colibri's latency chart loads each server at fixed rates with `oha --latency-correction`
+(colibri design §8 step 13f). colibri's step 13 records what that load cannot measure:
+
+- On the judge, oha on 2 cores reaches about 166,000 req/s over h2, while colibri's server uses
+  30% of its core. The top rates measure oha.
+- A third core for oha moved that limit about 20%, to near 200,000 req/s, with colibri's core at
+  35% (colibri design §8 step 13f.8, "A third core for oha"). So more cores do not remove the
+  limit.
+- oha sends nothing for 2 ms to 58 ms at each power of two of its request count, and plans no
+  request in that time (run
+  [42932463587](https://github.com/c4milo/colibri/actions/runs/42932463587)). Its p99.9 measures
+  those stops.
+- oha waits about 33 ms after each TCP connect before its ClientHello (run
+  [42857194699](https://github.com/c4milo/colibri/actions/runs/42857194699)). A 5 s load over TLS
+  measures that start.
+- h2load is about 6 times faster, but it times each request from its send and not from a plan.
+
+The thesis: below the rate where a server's core fills, the tool is never the limit, and when the
+tool is the limit, its output says so.
+
+In scope for version one:
+
+- GET requests at a fixed rate, open loop, over h11, h2 in cleartext, h2 over TLS 1.3 and h3.
+- The flags and the JSON fields that colibri's `bench/run_latency.sh` and
+  `bench/report_latency.py` use.
+- A text summary for a person, and a `--progress` line each second.
+
+Out of scope for version one:
+
+- The downloads of `bench/run_bulk.sh`, a live terminal UI, and methods other than GET.
+- A closed loop, where the next request waits for the last response.
+- Name lookup. A URL names an IP address.
+- A response body of more than `response_body_bytes_max` bytes ([§12](#12-named-limits)).
+
+## 2. Terms
+
+Each term below has one meaning in this project, and the code uses the same word.
+
+- **The plan.** The instants at which the tool intends to send. Request `i` has the planned
+  instant `start_ns + i * 1_000_000_000 / rate`, in integer arithmetic, for `i` from 0 to
+  `rate * seconds - 1`. The plan depends on `start_ns`, the rate and the seconds alone. No event
+  of the run moves it.
+- **The start.** `start_ns`, an instant on the workers' clock after the preamble ends.
+- **The preamble.** Before the start, each connection sends one GET and waits for its response.
+  So each connection is open, and its TLS handshake is complete, before the plan runs. The
+  preamble's requests enter no histogram.
+- **The window.** The requests that the tool may have in flight at once: for h11 one for each
+  connection, and for h2 and h3 `-p` streams for each connection.
+- **The queue.** A request whose planned instant came while its worker's window was full waits in
+  that worker's queue, oldest first. The queue holds `queue_requests_max` requests.
+- **The send instant.** The reading of the loop's clock at the start of the tick that hands the
+  request's bytes to the kernel ([§7](#7-a-workers-cycle)).
+- **Send lateness.** The send instant minus the planned instant. It holds the time in the queue.
+- **Latency.** The instant the response ends minus the planned instant. It holds the send
+  lateness.
+- **The drain.** After the last planned instant, the tool waits for the requests in flight and in
+  the queue, for `drain_ns_max` at most.
+
+Each planned request ends in exactly one of four ways, and the tool counts each:
+
+| End | Meaning | Where the output counts it |
+| --- | --- | --- |
+| answered | A response arrived whole. | `statusCodeDistribution`, the latency histogram |
+| failed | colibri ended the exchange with no response. | `errorDistribution`, by colibri's result |
+| refused | The queue was full at the planned instant. | `errorDistribution`, as `queue full` |
+| unanswered | No response came before the drain ended. | `errorDistribution`, as `no response` |
+
+**INV-1.** `planned == answered + failed + refused + unanswered`, for each worker and for the
+run. The report halts when it does not hold.
+
+## 3. What the tool takes from colibri and Rotor
+
+The tool imports colibri's one module, `colibri`, from a release by URL and hash: v0.25.0, commit
+`627c527d`. It imports nothing of colibri's source tree. It depends on stdx at the commit that
+colibri pins, with the options that colibri passes, so the build holds one stdx. It depends on
+Rotor by release, for its own loop.
+
+- **One `colibri.Client(capacity, .hosted)` for each connection.** A hosted client does no I/O. It
+  writes operations, and the tool's Rotor adapter does each one and gives back its completion
+  (colibri decision 159). A worker holds its share of the connections, each a client of its own.
+  An h2 pool opens one connection (RFC 9113 §9.1), and a pool holds one QUIC connection, so one
+  client is one connection for each protocol.
+- **Three client types.** h11: `.{ .quic = false, .tcp_connections = 1, .requests = 1 }`. h2, in
+  cleartext and over TLS: the same with `.requests` at the streams of a connection. h3:
+  `.{ .quic = true, .tcp_connections = 1, .requests = <streams> }`, with `protocols` that allow h3
+  alone.
+- **The calls.** `init`, `request`, `turn`, `complete`, `shutdown`, `stopped` and `deinit`, and
+  the handler's `on_finished` and `on_connected`. The tool calls no other name of the client.
+- **One `rotor.Loop` for each worker thread.** The worker calls `submit`, `tick` and `now_ns`,
+  `rotor.sync` for its sockets, and a datagram group for h3. Workers share no loop, no connection
+  and no histogram.
+- **Time.** Each instant is `loop.now_ns()`, which a tick reads once ([§7](#7-a-workers-cycle)).
+  The pure modules take each instant as a parameter, as colibri's do.
+
+colibri v0.25.0 lacks three things the request asks for. Each is a question in
+[§16](#16-questions-for-the-owner).
+
+1. **A client connection holds 16 requests at once.** `client.constants.limits.requests_max` is
+   16, and it sizes `Slots.slots` and the QUIC connection's `streams`. The bench keeps 64 streams
+   on each h2 and h3 connection. This blocks steps 6 to 8 of the build plan. No colibri issue
+   holds it yet: the text of one is drafted, and the owner opens it or rules another way.
+2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So `--insecure` cannot mean
+   "verify nothing".
+3. **`colibri.Client` takes whole bodies.** A response longer than its buffer ends `too_large`.
+   Version one bounds the body, which the bench's 3 bytes fit.
+
+## 4. Module graph
+
+One program. Each module is a folder under `src/`, declared in `build/modules.zig` with its
+imports, so the build holds the direction.
+
+| Module | Imports | What it holds |
+| --- | --- | --- |
+| `histogram` | nothing | The log-linear histogram, its merge and its percentiles. |
+| `plan` | nothing | The schedule, the queue, the window, and `Pacer`, which joins them. |
+| `arguments` | nothing | The command line, parsed from slices into `Options`. |
+| `urls` | nothing | The URL file's bytes, parsed into one origin and its paths. |
+| `verdict` | nothing | The rule of [§9](#9-the-limit-the-tool-or-the-server). |
+| `report` | `histogram`, `verdict` | The JSON, the text summary and the progress line, through `*std.Io.Writer`. |
+| `worker` | `plan`, `histogram`, `colibri`, `rotor`, `stdx` | One worker: its loop, its Rotor adapter, its clients and its counters. |
+| `paila` | each module above | `main`: the memory, the threads, the start, the merge. |
+
+`histogram`, `plan`, `arguments`, `urls`, `verdict` and `report` read no clock, make no system
+call and allocate nothing. Their tests pass each instant as a value, which is the clock that the
+tests control (check 1).
+
+A test-only program, `stall_server`, serves on `colibri.Server` and stops for 50 ms once a second
+(check 2). No module imports it.
+
+## 5. The schedule
+
+- The rate `-q` and the seconds `-z` give `count = rate * seconds` requests.
+- Request `i` belongs to worker `i mod workers`. A worker's requests are then `workers / rate`
+  apart, and the workers together send one request each `1 / rate`.
+- Request `i` asks for URL `i mod urls`. oha picks each URL at random; a cycle gives each URL the
+  same share and needs no random source.
+- A worker reads its schedule with `Schedule.next_planned_ns()` and `Schedule.take()`. Both are
+  pure: the schedule holds the next index and nothing of the clock.
+- The schedule never waits for a response. A worker that returns from a stall of any cause finds
+  each instant that passed, and takes each request with its own planned instant.
+- The workers' loops read one monotonic clock. Each worker publishes its reading when its
+  preamble ends. The main thread sets `start_ns` to the latest reading plus `start_margin_ns`,
+  and posts it to each loop through a `rotor.Remote`.
+
+## 6. The window and the queue
+
+A worker owns its connections, their streams and one queue. Nothing moves between workers.
+
+1. At a planned instant the worker looks for a free stream, on its connections in turn.
+2. With a free stream, it hands the request to that connection's client at once.
+3. With none, it puts the request in its queue. The entry holds the planned instant and the
+   URL's index: 16 bytes.
+4. With a full queue, the request ends `refused`.
+5. When a response ends, its stream takes the oldest queued request before the handler returns.
+
+The tool keeps its own count of each connection's requests in flight, and hands a client no more
+than its window. So colibri's pool never holds a request that the tool does not count as sent.
+One case stays out of the tool's sight: a server whose stream limit is under `-p`. colibri then
+holds the request, the send instant reads early, and the latency stays correct.
+
+## 7. A worker's cycle
+
+A worker repeats five steps. `now_ns` is one reading for the whole cycle.
+
+1. **Tick.** `loop.tick(&events, wait_ns)` makes the cycle's one system call. It hands the
+   kernel each operation that the last cycle submitted, and returns the completions that are
+   ready.
+   - `wait_ns` is 0 while an operation waits to go to the kernel, or a client's turn asked for
+     `.now`.
+   - Otherwise it is the time to the earliest of: the next planned instant, each client's `Wait`,
+     and the end of the drain.
+2. **Read the clock.** `now_ns = loop.now_ns()`.
+3. **Stamp the sends.** Each request whose send operation this tick handed to the kernel gets
+   `now_ns` as its send instant, and the worker records its send lateness.
+4. **Complete.** Each event becomes a `colibri.Completion` for its client:
+   `client.complete(&completion, now_ns)`.
+5. **Plan and turn.** The worker takes each request whose planned instant is at or before
+   `now_ns` ([§6](#6-the-window-and-the-queue)). Then it calls `client.turn(now_ns, &operations)`
+   for each client that had a completion or a request, and submits what the turn wrote.
+   `on_finished` runs inside the turn: it records `now_ns - planned_ns` as the latency, counts
+   the status, and frees the stream.
+
+What each instant means, and its error:
+
+- **A response's end** is the reading of the tick that returned its last bytes. A tick that
+  blocked reads the clock after its wait. A tick that polled reads it at its start, so a
+  completion that arrives inside that system call reads early by less than the call.
+- **A send instant** needs the reading at the start of the tick that submits the send. `now_ns`
+  after a tick is that reading only when the tick did not block. So a tick with an operation to
+  submit never blocks: the worker polls first, and blocks in a second tick with nothing to
+  submit. Decision 5 holds the cost and the alternative.
+- **A stamp covers a connection's requests together.** colibri writes one send for the bytes a
+  connection owes. The worker stamps each request that the client took before the turn that
+  wrote that send.
+
+A worker blocks in the kernel when it has nothing to do, so its CPU time counts its work
+(decision 6). Each worker sets its timer slack to 1 ns at its start. By recall, Linux otherwise
+lets a timed wait end up to 50 µs late, and step 5 measures what the slack changes. A wait under
+`wait_ns_min` polls.
+
+## 8. Histograms
+
+Each worker holds four histograms, each one fixed array, and the main thread adds them at the
+end:
+
+| Histogram | One value for each |
+| --- | --- |
+| latency | answered request |
+| send lateness | sent request |
+| send lateness, not queued | sent request that found a free stream at its planned instant |
+| queue wait | request that waited in the queue |
+
+- **Layout.** Log-linear, with 3 significant digits from 1 µs to 60 s. Values up to 2,047 µs
+  have a counter each, 1 µs wide. Each power of two above has 1,024 counters. That is 17,408
+  counters of 8 bytes, 136 KiB for each histogram.
+- **Record.** One index from the count of leading zeros and a shift, and one add. No branch
+  reads the clock or another worker's memory.
+- **Outside the range.** A value under 1 µs counts in the first counter. A value over 60 s
+  counts in the last, and in `over_range`.
+- **Beside the counters.** The exact least value, greatest value, count and sum, so the minimum,
+  the maximum and the mean have no bucket error.
+- **A percentile** is the upper bound of the counter where the running count reaches
+  `ceil(q * count)`. Its error is under 1 µs or 0.1% of the value, whichever is more.
+- **Merge.** Counter by counter. The test holds the merge of two histograms to one histogram
+  that recorded both sets of values.
+
+Nothing allocates after the start. The main thread maps each worker's memory once, from the
+counts on the command line, each under its named limit.
+
+## 9. The limit: the tool or the server
+
+The output says which side set what the run measured. The rule reads three signals:
+
+- `late`: the p99.9 of the send lateness of the requests that were not queued is
+  `tool_lateness_ns_max`, 100 µs, or more. The worker itself sent those late.
+- `busy`: the busiest worker's CPU time is `worker_busy_share_max`, 0.9, or more of the plan's
+  time. A worker with no idle time reads responses late, so its streams free late.
+- `waited`: a request waited in the queue, was refused, or was unanswered.
+
+| `late` or `busy` | `waited` | The line says |
+| --- | --- | --- |
+| yes | any | the tool was the limit |
+| no | yes | the server was the limit: the window was full while the tool had idle time |
+| no | no | no limit: each request left within 100 µs of its plan |
+
+The tool cannot see the server's core. `bench/report_latency.py` can, from the `.busy` file, and
+keeps its own rule beside this one.
+
+A thread's CPU time leaves out the softirq time that the kernel counts in no thread. On loopback
+the core that sends a packet receives it in a softirq (colibri step 13f.8). So `busy` can read
+low, and `late` is the signal that does not.
+
+## 10. Command line
+
+```text
+paila [flags] [<url>]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--urls-from-file <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
+| `-z <n>s` | The seconds of the plan. |
+| `-q <rate>` | The requests a second, for all workers together. Required. |
+| `-c <connections>` | The connections. Required. |
+| `-p <streams>` | The streams of each h2 or h3 connection. 1 when absent. |
+| `--http2` | h2: prior knowledge for `http`, and ALPN `h2` for `https`. |
+| `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
+| `--insecure` | Judge no chain, date or name ([§16](#16-questions-for-the-owner), question 3). |
+| `--worker-threads <n>` | The workers asked for. The tool runs one worker a core at most. |
+| `--output-format <text \| json>` | `text` when absent. |
+| `--progress` | One line a second to stderr. |
+| `--latency-correction` | Accepted. The tool always times from the plan. |
+| `--no-tui` | Accepted. The tool has no live terminal UI. |
+| `--help`, `--version` | Print and exit. |
+
+- With neither `--http2` nor `--http-version`, the tool speaks h11.
+- The tool refuses an unknown flag, a flag given twice with two values, and a value outside its
+  limit. It never ignores an argument.
+- **Workers.** The tool counts the cores that the process may run on. It runs
+  `min(--worker-threads, cores, connections)` workers, and the output gives both the count asked
+  and the count run (decision 7).
+- **Exit status.** 0 when the plan ran and the report was written, whatever the requests' ends.
+  1 when the plan could not start: no connection passed its preamble. 2 for a wrong argument.
+
+## 11. Output
+
+### 11.1 JSON
+
+`--output-format json` writes one object to stdout. The first four members have oha's names and
+units, and `bench/report_latency.py` reads them unchanged:
+
+```json
+{
+  "summary": {
+    "successRate": 1.0,
+    "total": 5.0003,
+    "slowest": 0.002104,
+    "fastest": 0.000041,
+    "average": 0.000113,
+    "requestsPerSec": 39997.6
+  },
+  "latencyPercentiles": {
+    "p10": 0.000071, "p25": 0.000084, "p50": 0.000101, "p75": 0.000129, "p90": 0.000171,
+    "p95": 0.000214, "p99": 0.000310, "p99.9": 0.000871, "p99.99": 0.001630
+  },
+  "statusCodeDistribution": { "200": 200000 },
+  "errorDistribution": {},
+  "paila": {
+    "version": "0.1.0",
+    "colibri": "0.25.0",
+    "backend": "io_uring",
+    "protocol": "h2",
+    "rate": 40000,
+    "seconds": 5,
+    "connections": 8,
+    "streams": 64,
+    "workersAsked": 4,
+    "workers": 2,
+    "requests": {
+      "planned": 200000, "sent": 200000, "answered": 200000,
+      "failed": 0, "refused": 0, "unanswered": 0, "queued": 0
+    },
+    "sendLatenessPercentiles": {
+      "p50": 0.000004, "p99": 0.000019, "p99.9": 0.000037, "max": 0.000062
+    },
+    "sendLatenessNotQueuedPercentiles": {
+      "p50": 0.000004, "p99": 0.000019, "p99.9": 0.000037, "max": 0.000062
+    },
+    "queueWaitPercentiles": { "p50": 0.0, "p99": 0.0, "p99.9": 0.0, "max": 0.0 },
+    "preamble": { "requests": 8, "seconds": 0.0021 },
+    "workerCpu": [ { "seconds": 1.93, "share": 0.39 }, { "seconds": 1.90, "share": 0.38 } ],
+    "limit": "none"
+  }
+}
+```
+
+The numbers above show the shape. No run made them.
+
+- Each time is in seconds, as oha writes them.
+- `summary.total` runs from the start to the plan's end or the last response, whichever is
+  later.
+- `summary.requestsPerSec` is the answered and the failed requests divided by `total`, as oha
+  divides its results.
+- `summary.successRate` is `answered / planned`. A refused or an unanswered request lowers it.
+  oha leaves its deadline aborts out of the rate; this tool aborts nothing at the deadline
+  (decision 10).
+- `errorDistribution` names each cause once: colibri's results `refused`, `reset`, `closed`,
+  `malformed`, `invalid` and `too_large`, then `queue full`, `no response` and
+  `preamble failed`.
+- `limit` is `tool`, `server` or `none` ([§9](#9-the-limit-the-tool-or-the-server)).
+- `backend` is `rotor.backend()`: `io_uring`, `epoll` or `kqueue`. A container under Docker's
+  default profile runs epoll, and a number from it is not the judge's.
+
+### 11.2 Text
+
+With no `--output-format json`, the tool prints this summary to stdout when the run ends:
+
+```text
+paila 0.1.0: h2, 8 connections of 64 streams, 2 workers (4 asked), io_uring
+
+  offered    40,000 req/s for 5 s: 200,000 requests
+  reached    39,998 req/s: 200,000 answered, 0 failed, 0 refused, 0 unanswered
+
+  latency    p50 101 µs   p99 310 µs   p99.9 871 µs   max 2.10 ms
+  lateness   p50 4 µs     p99 19 µs    p99.9 37 µs    max 62 µs
+  queue      0 requests waited
+
+  status     200: 200,000
+  errors     none
+
+  workers    CPU 0.39, 0.38 of the run
+  limit      none: each request left within 100 µs of its plan
+```
+
+### 11.3 Progress
+
+`--progress` prints one line a second to stderr:
+
+```text
+  3 s  sent 119,987  answered 119,952  39,996 req/s  lateness mean 5 µs, 99.9% under 100 µs
+```
+
+- Each worker keeps its counters whether or not `--progress` is given: the requests planned,
+  sent and answered, the sum of the send lateness, and one count for each decade of lateness.
+  They sit on cache lines of their own.
+- The main thread sleeps a second, loads each counter, and prints the differences. The workers
+  run no code for the option, so the option costs them nothing (check 5).
+- A counter only rises. The main thread resets nothing and writes nothing that a worker reads.
+
+## 12. Named limits
+
+Each limit is a constant in its module's `constants.zig`, with a doc comment that says why. The
+values below are proposals, and a ruling may change each.
+
+| Limit | Value | What it bounds |
+| --- | ---: | --- |
+| `workers_max` | 64 | The worker threads. |
+| `connections_max` | 1,024 | `-c`. |
+| `streams_max` | 16 | `-p`: the requests one colibri client connection holds (question 2). |
+| `rate_max` | 10,000,000 | `-q`. |
+| `seconds_max` | 3,600 | `-z`. |
+| `urls_max` | 4,096 | The lines of the URL file. |
+| `url_bytes_max` | 2,048 | One URL. |
+| `queue_requests_max` | 262,144 | One worker's queue: 4 MiB. |
+| `response_body_bytes_max` | 16,384 | One response's body. |
+| `start_margin_ns` | 10 ms | From the last preamble's end to the start. |
+| `preamble_ns_max` | 10 s | The preamble, which is colibri's connect bound. |
+| `drain_ns_max` | 5 s | The wait for responses after the last planned instant. |
+| `wait_ns_min` | 2 µs | A shorter wait polls. Set by measurement in step 5. |
+| `histogram_value_ns_min` | 1 µs | The least value a counter tells apart. |
+| `histogram_value_ns_max` | 60 s | The greatest value in range. |
+| `tool_lateness_ns_max` | 100 µs | The p99.9 send lateness at which the tool was late. |
+| `worker_busy_share_max` | 0.9 | The CPU share at which a worker had no idle time. |
+
+## 13. Build plan
+
+Each step ends with a check, and each check is proved by mutation: break the code, and a test
+must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
+
+- **Step 0, the repository.** `build.zig`, `build/modules.zig`, `build.zig.zon` with colibri
+  v0.25.0, stdx and Rotor by URL and hash, and pepegrillo as a lazy package for the tools.
+  `CLAUDE.md` holds the rules, taken from colibri's, Rotor's and pepegrillo's. `tools/` holds the
+  configuration of pepegrillo's lint rules, its complexity score and its commit linter.
+  **Check:** `zig build test` runs the lint, the format check and the commit linter, and a canary
+  tree proves that each rule runs.
+- **Step 1, `arguments` and `urls`.** **Check:** unit tests of each flag, each limit's last valid
+  and first invalid value, and each refusal.
+- **Step 2, `histogram`.** **Check:** a seeded property holds each recorded value within 0.1% of
+  its counter's bounds; percentiles match a sorted array of the same values to that error; the
+  merge matches one histogram of both sets.
+- **Step 3, `plan` on a clock the tests control (check 1).** The schedule, the queue, the window
+  and `Pacer`. **Check:** a model server in the test answers after a fixed time, but for a stall
+  of 50 ms. Each request planned in the stall has a latency of at least the time from its planned
+  instant to the stall's end. INV-1 holds at the end of each seeded run.
+- **Step 4, `verdict` and `report`.** **Check:** the JSON parses, and a test reads it with the
+  names and the arithmetic of `bench/report_latency.py`'s `read_runs`. Each row of
+  [§9](#9-the-limit-the-tool-or-the-server)'s table has a test.
+- **Step 5, `worker` over h11.** The Rotor adapter, the preamble, the cycle of
+  [§7](#7-a-workers-cycle), the drain, and `main`. **Check:** against a `colibri.Server` in the
+  test's own process, each request gets 200 and INV-1 holds. Against `stall_server`, the p99.9
+  holds each stall's queue time, and a count of the latencies from each send does not (check 2).
+- **Step 6, h2 in cleartext.** **Check:** the checks of step 5 over h2, with `-p` streams on each
+  connection.
+- **Step 7, h2 over TLS.** `--insecure` as question 3 rules. **Check:** the checks of step 5, and
+  a server with another key ends each request `failed`.
+- **Step 8, h3.** **Check:** the checks of step 5 over h3.
+- **Step 9, `--progress`.** **Check:** the counters agree with the final report, and check 5 on
+  the judge.
+- **Step 10, the judge.** A colibri branch whose `bench/run_latency.sh` runs the tool in place of
+  oha, through `bench.yml`'s `latency` input. **Check:** checks 3, 4 and 5 below.
+
+Steps 0 to 5 need nothing that colibri v0.25.0 lacks. Steps 6 to 8 at the bench's shape wait for
+question 2.
+
+What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
+
+- `--worker-threads` may stay 4. The tool runs 2 workers on its 2 cores and says so.
+- `--insecure` gains what question 3 rules, such as one `--pin` argument.
+- The script builds the tool from a pinned commit. A private repository needs a token in the
+  workflow (question 1).
+
+## 14. The checks the tool must pass
+
+1. **A clock the tests control.** Step 3. The tests pass each instant to `plan` and `histogram`
+   as a value. A stall of 50 ms shows in the latency of each request planned in it.
+2. **A server that stalls.** Step 5. `stall_server` stops for 50 ms once a second. The load is
+   10,000 req/s with a window of 4 requests. 5% of the plan falls in a stall, so the p99.9 must
+   be near 50 ms. Only the 4 requests in flight are slow from their send: 0.04% of each second.
+   So the same run's p99.9 counted from each send stays near the server's answer time, and the
+   test requires the two to differ.
+3. **Agreement with oha where oha is not the limit.** Step 10. On the judge, at 2,000 to 80,000
+   req/s, against colibri, axum and chi, over each protocol, the tool and oha load in turns in
+   one job. The tool's p50 and p99 must fall within the spread of oha's rounds, or the step's
+   entry explains the difference. Four differences are expected, and each has a cause to test:
+   - Over TLS, oha's 33 ms start is in its p99 of a 5 s load. The preamble removes it.
+   - oha's stops at 65,536 and 131,072 requests are in its p99.9, and not in its p99.
+   - oha aborts the requests in flight at the deadline. The tool waits for them.
+   - oha's own time for each request is in its p50. The send lateness says what the tool's is.
+4. **Its ceiling.** Step 10. Over each protocol, the highest rate at which the p99.9 send
+   lateness stays under 100 µs and each worker's CPU share stays under 0.9, with the run that
+   measured it. The targets on 2 of the judge's cores: 320,000 req/s over h2 and h2 over TLS,
+   and 160,000 over h3 and h11.
+5. **`--progress` costs nothing measurable.** Steps 9 and 10. The same load with and without the
+   option, in turns, gives the same send lateness and the same CPU time a request, within the
+   spread of the rounds.
+
+## 15. Risks, and what is measured and not assumed
+
+- **The targets are priors.** At 320,000 req/s on 2 workers, a worker has 6.25 µs for each
+  request, in user space and in the kernel. colibri's server takes 1.5 µs a request over h2 and
+  2.0 µs over TLS on the judge (colibri's README chart). A client that takes twice that fits. No
+  run has measured colibri's client at such a rate, so step 6 measures it first.
+- **h3 and h11 have less room.** colibri's server takes 3.9 µs a request over h3 and 6.5 µs over
+  h11. At 160,000 req/s a worker has 12.5 µs.
+- **A hosted client receives into one buffer with one operation at a time.** A worker with 64
+  h11 connections submits up to 128 operations a cycle. If the ceiling check finds that cost,
+  decision 3 names the next choice: `client.ConnectionPool` with the tool's own receives.
+- **A timed wait in a virtual machine.** The judge is a GitHub runner. A wake from a timed wait
+  may take tens of microseconds there. That figure is recalled and not measured. Step 5 measures
+  the send lateness at low rates, where each request follows a wait.
+- **The loop's clock has the resolution of a tick.** [§7](#7-a-workers-cycle) says what that does
+  to each instant. Check 3 shows whether a bias is left.
+- **Softirq time counts in no thread.** [§9](#9-the-limit-the-tool-or-the-server) says why `late`
+  and not `busy` is the main signal.
+- **A release pins the tool.** A fix that colibri makes for question 2 reaches the tool only in a
+  release, by a new URL and hash.
+
+## 16. Questions for the owner
+
+Each question stops code. Decisions marked **owner** in [docs/decisions.md](decisions.md) hold the
+proposal and what it beat.
+
+1. **The name and the repository.** Ruled on 2026-12-01: a new repository, which the owner
+   creates, named `paila`, which the owner chose. One part stays open: colibri's
+   `bench.yml` fetches the tool in step 10, so a private repository needs a token there.
+2. **16 requests on a connection (decision 2).** The bench keeps 64 streams on each h2 and h3
+   connection, and colibri's client holds 16. The proposal: colibri's client takes the count as a
+   capacity, in a release that the tool then pins. The colibri issue for it is drafted and not
+   open.
+3. **`--insecure` (decision 9).** colibri has no trust that accepts any key. The proposal:
+   `--insecure` judges no chain, date or name, and trusts the keys that `--pin <sha256>` names.
+   The colibri branch's script passes the pin of its test identity.
+4. **Worker threads (decision 7).** The proposal: at most one worker a core, so
+   `--worker-threads 4` on 2 cores runs 2 workers and the output says so.
+5. **The preamble (decision 8).** The proposal: each connection answers one GET before the start,
+   so no handshake is in a latency.
+6. **The end of a run (decision 10).** The proposal: the tool waits up to 5 s for the requests in
+   flight, and counts each one left as `no response`. oha aborts them at the deadline.
+7. **Blocking, not spinning (decision 6).** The proposal: a worker blocks when idle, so its CPU
+   time counts its work. A spin gives a lower lateness and makes the CPU time read 1.0 always.
+8. **The limits of [§12](#12-named-limits).** Each value is a proposal.

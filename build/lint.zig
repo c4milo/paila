@@ -1,0 +1,116 @@
+//! `zig build lint`: the cognitive-complexity score, then the rules of tools/lint.zig over the
+//! tree, then the same rules over a canary tree. build.zig stays short (CLAUDE.md, Layout), so
+//! the steps are made here.
+//!
+//! A clean tree cannot show that a rule runs: a run that dropped a rule passes a tree that the
+//! rule would have passed. The canary tree shows it. It holds one violation of each rule, and the
+//! lint must exit 1 over it and print each rule of `canary_rules`. The complexity score has a
+//! canary of its own: a function that scores one over the threshold.
+const std = @import("std");
+
+/// The cognitive-complexity threshold of CLAUDE.md (Conventions). Never raised: a function over
+/// it is split.
+const cognitive_complexity_max = "15";
+
+/// Every rule the canary must see reported: every rule tools/lint.zig registers.
+const canary_rules = [_][]const u8{
+    "heap",        "determinism",   "unbounded-loop",   "relative-import", "markdown",
+    "file-length", "magic-numbers", "static-alignment", "global-state",
+};
+
+/// The most lines a hand-written file may hold (tools/lint.zig, file-length).
+const file_length_lines_max = 500;
+
+/// One violation of each Zig rule under `src/`, then enough comment lines to pass the file-length
+/// limit.
+const canary_source =
+    \\const std = @import("std");
+    \\const other = @import("/canary/other.zig");
+    \\const Pair = struct { first: u64, second: u64 };
+    \\var pair: Pair = undefined;
+    \\var shared: u32 = 0;
+    \\pub fn canary(allocator: std.mem.Allocator) !void {
+    \\    _ = allocator;
+    \\    _ = std.time;
+    \\    while (true) {}
+    \\    var buffer: [4096]u8 = undefined;
+    \\    _ = &buffer;
+    \\}
+    \\
+++ "//\n" ** file_length_lines_max;
+
+/// A function that scores one over `cognitive_complexity_max`: five nested `if`s score
+/// 1 + 2 + 3 + 4 + 5, and the sixth scores 1.
+const canary_complex_source =
+    \\pub fn canary(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool) u32 {
+    \\    if (a) {
+    \\        if (b) {
+    \\            if (c) {
+    \\                if (d) {
+    \\                    if (e) return 5;
+    \\                }
+    \\            }
+    \\        }
+    \\    }
+    \\    if (f) return 1;
+    \\    return 0;
+    \\}
+    \\
+;
+
+/// A fence with no language, which the markdown rule refuses.
+const canary_markdown =
+    \\# canary
+    \\
+    \\```
+    \\code
+    \\```
+    \\
+;
+
+pub const Options = struct {
+    /// Every directory the complexity score reads, beside build.zig itself.
+    source_directories: []const []const u8,
+    /// Every directory the rules read.
+    rule_directories: []const []const u8,
+    /// Every single file the rules read beside those directories.
+    rule_files: []const []const u8,
+    /// The complexity tool and the lint driver, each built on pepegrillo.
+    complexity: *std.Build.Step.Compile,
+    rules: *std.Build.Step.Compile,
+};
+
+pub fn add(b: *std.Build, options: Options) *std.Build.Step {
+    const complexity_run = b.addRunArtifact(options.complexity);
+    complexity_run.addArgs(&.{ "--max", cognitive_complexity_max });
+    complexity_run.addFileArg(b.path("build.zig"));
+    for (options.source_directories) |directory| complexity_run.addDirectoryArg(b.path(directory));
+
+    const complexity_canary = b.addWriteFiles();
+    const complexity_canary_run = b.addRunArtifact(options.complexity);
+    complexity_canary_run.addArgs(&.{ "--max", cognitive_complexity_max });
+    complexity_canary_run.addFileArg(complexity_canary.add("canary.zig", canary_complex_source));
+    complexity_canary_run.expectExitCode(1);
+    complexity_canary_run.addCheck(.{ .expect_stdout_match = "scored 16 (max 15)" });
+    complexity_canary_run.step.dependOn(&complexity_run.step);
+
+    const tree_run = b.addRunArtifact(options.rules);
+    for (options.rule_directories) |directory| tree_run.addDirectoryArg(b.path(directory));
+    for (options.rule_files) |file| tree_run.addFileArg(b.path(file));
+    tree_run.step.dependOn(&complexity_canary_run.step);
+
+    const tree = b.addWriteFiles();
+    _ = tree.add("src/canary/canary.zig", canary_source);
+    _ = tree.add("docs/canary.md", canary_markdown);
+    const canary_run = b.addRunArtifact(options.rules);
+    canary_run.addDirectoryArg(tree.getDirectory());
+    canary_run.expectExitCode(1);
+    for (canary_rules) |rule| {
+        canary_run.addCheck(.{ .expect_stdout_match = b.fmt("[{s}]", .{rule}) });
+    }
+    canary_run.step.dependOn(&tree_run.step);
+
+    const lint_step = b.step("lint", "Score cognitive complexity, then run the rules of tools/lint.zig");
+    lint_step.dependOn(&canary_run.step);
+    return lint_step;
+}

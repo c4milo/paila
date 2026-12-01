@@ -1,0 +1,120 @@
+# paila rules
+
+paila is a fixed-rate HTTP load generator in Zig 0.16, on colibri's client and Rotor's loop. It
+is the instrument of colibri's latency benchmark. Home: github.com/c4milo/paila.
+
+It keeps the conventions of colibri, Rotor and pepegrillo. Read their `CLAUDE.md` before a change
+to how paila uses them.
+
+## Read before changing behaviour
+
+- `docs/design.md`: what the tool measures, the module graph, the command line, the output, the
+  named limits and the numbered build plan. Cite sections by number ("design §7").
+- `docs/decisions.md`: numbered decisions, each with what it beat. An entry marked **owner** waits
+  for a ruling.
+- pepegrillo's `docs/performance/`, before a change that claims a speed.
+
+If you are about to do something a document refused, say so and stop. Do not reverse it in code.
+
+## Non-negotiables
+
+1. **The plan never moves.** Request `i` has the planned instant
+   `start_ns + i * 10^9 / rate`. No event of a run changes it, and each latency counts from it.
+2. **Nothing is skipped silently.** Each planned request ends answered, failed, refused or
+   unanswered, and the output counts each (design §2, INV-1).
+3. **An instant is a value.** `histogram`, `plan`, `arguments`, `urls`, `verdict` and `report`
+   read no clock, make no system call and allocate nothing. A worker takes each instant from its
+   loop. The `determinism` lint rule names the two files that may read a clock.
+4. **No allocation after the start.** The main thread maps each worker's memory once. The
+   `heap` lint rule names the one file that maps.
+5. **Workers share nothing.** A worker owns its loop, its connections, its queue and its
+   histograms. The main thread only loads a worker's counters.
+6. **colibri's public API alone.** paila imports the module `colibri` of a release, by URL and
+   hash. It never reaches into colibri's source. When paila needs what colibri lacks, open an
+   issue on colibri and stop.
+7. **TigerStyle.** Every loop bounded. Every limit a named constant in its module's
+   `constants.zig`, with a doc comment. About two assertions a function, for programmer error
+   only. Bad input returns an error value.
+
+## Tests are proved by mutation
+
+A test must fail when the code it covers is broken. When you add a check, break it on purpose and
+confirm a test fails. Report `CAUGHT` or `NOT CAUGHT` for each mutation in the commit body. A
+`NOT CAUGHT` means a test is missing; write it. Measure a mutation against `zig build
+test-<module>`.
+
+## Conventions
+
+- Zig 0.16. One program, `paila`, and a test-only `stall_server`.
+- Names spell words out. One-letter names only for loop indices. `_ns` is nanoseconds, `_len`
+  and `_bytes` count bytes, `_max` names a limit.
+- Functions stay at cognitive complexity 15 or less, `test` blocks included. Split the function;
+  never raise the threshold.
+- A hand-written file stays at or under 500 lines, its tests included. Split the file, and name
+  each piece after the file it came from.
+- Tests belong in the file they test.
+- A global of a struct type states its alignment: `var x: T align(@alignOf(T)) = undefined;`.
+- Write prose in active voice with plain words: short sentences, one idea each, no metaphors.
+  Say **bytes**. A number that was recalled and not measured says so.
+- Every Markdown file renders on GitHub as written: real list markers, fenced code blocks with a
+  language, pipes in a table cell escaped as `\|`.
+- Every GitHub issue reference carries its full URL.
+
+### Commits
+
+- A Conventional Commit: `type(scope): description`. Types: `feat`, `fix`, `docs`, `test`,
+  `refactor`, `perf`, `build`, `ci`, `chore`. Scopes: `histogram`, `plan`, `arguments`, `urls`,
+  `verdict`, `report`, `worker`, `paila`, `tools`.
+- The description is imperative, lowercase, with no final period. The subject stays at or under
+  72 columns. The body says why, in at most 4 paragraphs and 150 words, lines at or under 100
+  columns.
+- Stage by explicit path. Never `git add -A` or `git add .`.
+- Camilo Aguilar is the author and the committer of every commit. A session holds no key of the
+  owner's, so it signs no commit.
+- A commit message and a pull request description name no AI tool. They carry no
+  `Co-Authored-By` trailer for one, no `Claude-Session` trailer and no "Generated with" line.
+- Each commit goes to `main` (the owner's ruling of 2026-12-01).
+
+## Layout
+
+- `build.zig` stays short. `build/modules.zig` declares each module with its imports, and
+  `build/lint.zig` makes the lint steps.
+- `src/<module>/` is one Zig module, whose root is `src/<module>/<module>.zig`. Design §4 is the
+  graph. A module can `@import` only what the build gives it.
+- Each module owns its `constants.zig`.
+- `tools/` holds paila's configuration of pepegrillo's lint, complexity score and commit linter.
+  The program never links it.
+- `docs/` is the design set.
+
+## Ask before
+
+- Changing a named limit, the command line, or a member of the JSON.
+- Adding a dependency. paila has three: colibri, stdx at the commit colibri pins, and Rotor at
+  the commit colibri pins. pepegrillo is tooling.
+- Weakening an assertion or a check to make a test pass.
+- Adding a module or an edge to the module graph.
+
+## Commands
+
+Change this section when a step adds or renames a command.
+
+- Build: `zig build`. `-Drelease` builds ReleaseSafe; assertions stay on.
+- Test: `zig build test` runs the lint, the format check, the hook check, each module's tests
+  and the tools' own tests. `zig build test-<module>` and `zig build test-tools` run one target
+  alone.
+- Lint: `zig build lint` scores cognitive complexity over `build.zig`, `build`, `src` and
+  `tools`, then runs the rules of `tools/lint.zig`: heap, determinism, unbounded-loop,
+  relative-import, markdown, file-length, magic-numbers, static-alignment and global-state. A
+  canary tree in `build/lint.zig` proves that each rule runs.
+- Format: `zig build fmt`, or `zig fmt build.zig build src tools` to rewrite.
+- Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
+  `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
+  pepegrillo's hook, and `zig build test` fails when the two differ.
+- Packages: the first build fetches colibri, stdx, Rotor and pepegrillo into `zig-pkg/`. A bump
+  is `zig fetch --save=<name> git+https://github.com/c4milo/<name>#<commit>`; keep
+  `.lazy = true` on pepegrillo, and copy its new hook.
+
+## Where the work stands
+
+Progress is not tracked here. Design §13 records each step's check as the step meets it, and
+design §16 holds the rulings and the open questions.

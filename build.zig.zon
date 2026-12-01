@@ -1,0 +1,42 @@
+.{
+    .name = .paila,
+    .version = "0.0.0",
+    .fingerprint = 0x891027e3551924f,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // The HTTP client, by release: v0.25.0. The tool is an instrument, so a change to
+        // colibri's tree must not change it (docs/design.md §3). paila runs `.hosted` clients on
+        // its own loop, so it passes colibri no `.rotor = true`.
+        .colibri = .{
+            .url = "git+https://github.com/c4milo/colibri?ref=v0.25.0#627c527d1d112dbd38c8b9636d8c989b7e0aa8dc",
+            .hash = "colibri-0.25.0-Wo-AvsQTvQSs2_fmCw7ktYOHo5NE0qZ7dq1Rp8ZGM0k0",
+        },
+        // The CPU features and the `crypto.Context` that colibri's TLS values hold, at the commit
+        // that colibri v0.25.0 pins and with the options colibri passes, so the build holds one
+        // stdx.
+        .stdx = .{
+            .url = "git+https://github.com/c4milo/stdx#6f2526ec64543743a8890363c51351338057508e",
+            .hash = "stdx-0.4.0-BD60tlTNXwBhSQ8_556__20EAWMil2Oi-1ZojQbi5bqI",
+        },
+        // The loop of each worker, at the commit that colibri v0.25.0 pins: the Rotor that
+        // colibri's own hosts run on.
+        .rotor = .{
+            .url = "git+https://github.com/c4milo/rotor#02004e537ecffca7073b785ecf014ce30043ff0a",
+            .hash = "rotor-0.11.0-YZkxRLRBJwCfjjdmV2aj1tylQyxCUMW6VVFd4zEzcTsD",
+        },
+        // Developer tooling only, which the program never links. Lazy: only the checks ask for
+        // it.
+        .pepegrillo = .{
+            .url = "git+https://github.com/c4milo/pepegrillo#ab379e73f977c90603e225f2834197c44c9445d2",
+            .hash = "pepegrillo-0.0.0-axiFUFa6DQAg5tPu2XO6If7T261hF6QkpacIirraRFju",
+            .lazy = true,
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "build",
+        "src",
+        "LICENSE",
+    },
+}

@@ -1,0 +1,60 @@
+//! The module graph of docs/design.md §4: one module for each directory of `src/`, with its
+//! imports listed. A module can `@import` only what this file gives it, so the build holds the
+//! direction of each dependency, and no review has to.
+//!
+//! Each module's root is the file named after its directory, as `src/histogram/histogram.zig`.
+//! A step adds its module here in the commit that first holds it.
+const std = @import("std");
+
+/// One module whose tests `zig build test` and `zig build test-<name>` run.
+pub const Entry = struct {
+    name: []const u8,
+    module: *std.Build.Module,
+};
+
+/// The most modules the graph holds: the eight of docs/design.md §4.
+const entries_max = 8;
+
+pub const Graph = struct {
+    entries: [entries_max]Entry = undefined,
+    count: usize = 0,
+
+    /// Each module made so far, in dependency order.
+    pub fn slice(graph: *const Graph) []const Entry {
+        return graph.entries[0..graph.count];
+    }
+
+    /// The module named `name`, which a later module imports.
+    pub fn module(graph: *const Graph, name: []const u8) *std.Build.Module {
+        for (graph.slice()) |entry| {
+            if (std.mem.eql(u8, entry.name, name)) return entry.module;
+        }
+        std.debug.panic("build/modules.zig: no module named {s}", .{name});
+    }
+
+    fn add_module(
+        graph: *Graph,
+        b: *std.Build,
+        target: std.Build.ResolvedTarget,
+        optimize: std.builtin.OptimizeMode,
+        name: []const u8,
+        imports: []const []const u8,
+    ) void {
+        const made = b.createModule(.{
+            .root_source_file = b.path(b.fmt("src/{s}/{s}.zig", .{ name, name })),
+            .target = target,
+            .optimize = optimize,
+        });
+        for (imports) |import| made.addImport(import, graph.module(import));
+        graph.entries[graph.count] = .{ .name = name, .module = made };
+        graph.count += 1;
+    }
+};
+
+/// Makes each module of `src/`. A module that imports nothing reads no clock, makes no system
+/// call and allocates nothing (docs/design.md §4).
+pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Graph {
+    var graph: Graph = .{};
+    _ = .{ &graph, b, target, optimize };
+    return graph;
+}

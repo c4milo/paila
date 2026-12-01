@@ -467,6 +467,15 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
 - **Step 2, `histogram`.** **Check:** a seeded property holds each recorded value within 0.1% of
   its counter's bounds; percentiles match a sorted array of the same values to that error; the
   merge matches one histogram of both sets.
+  - Met on 2026-12-01: `zig build test-histogram` runs 8 tests. Each counter's bounds meet its
+    neighbours' with no gap, and each percentile of 20,000 seeded values is the upper bound of
+    the exact value's counter.
+  - Thirteen mutations, each CAUGHT: the octave one too high; no clamp past the range;
+    `over_range` counts the limit itself; the target rounds down; a percentile past the
+    greatest value; a percentile gives the lower bound; the merge without its least value, its
+    greatest value, its sum, its `over_range` or its counters; `record` without the greatest
+    value; and a mean divided by one less. The merge without its least value was NOT CAUGHT at
+    first, and the step adds the test that catches it.
 - **Step 3, `plan` on a clock the tests control (check 1).** The schedule, the queue, the window
   and `Pacer`. **Check:** a model server in the test answers after a fixed time, but for a stall
   of 50 ms. Each request planned in the stall has a latency of at least the time from its planned

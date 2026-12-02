@@ -17,6 +17,7 @@ import os
 import pathlib
 import re
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,8 @@ import plan
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 IDENTITY = "tools/testdata/tls/identity.bundle.pem"
 SERVER_WAIT_S = 10
+# How often the recorder tries a stopped server's port until the port refuses a connection.
+REFUSED_POLL_S = 0.05
 RUN_WAIT_S = 120
 # The seed of the random pattern. The recorder refuses a run whose reported seed differs, as a
 # build that ignored --seed reported 1.
@@ -140,6 +143,21 @@ RUNS = {
 }
 
 
+def wait_refused(port):
+    """Waits until `port` refuses a connection. A server's io_uring ring outlives its process for
+    a moment, and its listening socket then completes a handshake and closes it, so paila would
+    name the cause `closed` and not `refused`."""
+    deadline = time.monotonic() + SERVER_WAIT_S
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=SERVER_WAIT_S):
+                pass
+        except ConnectionRefusedError:
+            return
+        time.sleep(REFUSED_POLL_S)
+    raise SystemExit(f"walkthrough: port {port} still takes connections after its server stopped")
+
+
 class Session:
     """The servers of one recording, and the environment each command runs in."""
 
@@ -171,6 +189,7 @@ class Session:
                 if name in STOPPED:
                     process.terminate()
                     process.wait(timeout=SERVER_WAIT_S)
+                    wait_refused(ports[0])
                 return lines
             if process.poll() is not None:
                 break

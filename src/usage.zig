@@ -1,7 +1,7 @@
 //! What `paila --help` prints (docs/design.md §10).
 
 pub const text =
-    \\paila: a fixed-rate HTTP load generator on colibri and Rotor
+    \\paila: an open-loop HTTP load generator on colibri and Rotor
     \\
     \\  paila -r <rate> -d <time> -c <connections> [flags] <url>
     \\  paila -r <rate> -d <time> -c <connections> [flags] --urls <file>

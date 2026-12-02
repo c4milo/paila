@@ -1,6 +1,6 @@
 # paila rules
 
-paila is a fixed-rate HTTP load generator in Zig 0.16, on colibri's client and Rotor's loop. It
+paila is an open-loop HTTP load generator in Zig 0.16, on colibri's client and Rotor's loop. It
 is the instrument of colibri's latency benchmark. Home: github.com/c4milo/paila.
 
 It keeps the conventions of colibri, Rotor and pepegrillo. Read their `CLAUDE.md` before a change

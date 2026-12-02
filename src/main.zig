@@ -1,4 +1,4 @@
-//! paila: a fixed-rate HTTP load generator on colibri and Rotor (docs/design.md). This file is
+//! paila: an open-loop HTTP load generator on colibri and Rotor (docs/design.md). This file is
 //! the program's entry: it reads the command line and the URL file, finds the server's address,
 //! and hands the run to `run.zig`.
 const std = @import("std");

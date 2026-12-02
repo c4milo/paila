@@ -1,6 +1,6 @@
 # paila design
 
-paila is a fixed-rate HTTP load generator in Zig 0.16, on colibri's client and Rotor's loop.
+paila is an open-loop HTTP load generator in Zig 0.16, on colibri's client and Rotor's loop.
 It exists for colibri's latency benchmark. The name is Colombian: "¡paila!" is what a person says
 when something is over and nothing more can be done, as for a server past its limit. The owner
 chose the name on 2026-12-01.
@@ -33,7 +33,8 @@ tool is the limit, its output says so.
 
 In scope for version one:
 
-- Requests at a fixed rate, open loop, over h11, h2 in cleartext, h2 over TLS 1.3 and h3. Each
+- Requests on a plan, open loop, over h11, h2 in cleartext, h2 over TLS 1.3 and h3: at a fixed
+  rate, or in a pattern of decision 25, which step 11d brought into scope. Each
   is a GET, or carries the method, the headers and the body of the command line (step 11c).
 - The flags and the JSON fields that colibri's `bench/run_latency.sh` and
   `bench/report_latency.py` use.

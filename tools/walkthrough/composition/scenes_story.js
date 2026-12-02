@@ -19,6 +19,14 @@ function restyle(node, extra) {
   node.style.cssText = node.dataset.base + ";" + extra;
 }
 
+// The terminal of a scene that shows one whole report, and the notes beside it: paila's report
+// fits 100 columns, but for its two share bars.
+const REPORT_BOX = { left: 96, top: 150, width: 1220, height: 800 };
+// A line height near a terminal's, so the box of the table joins from row to row.
+const REPORT_FONT = { size: 17, lineHeight: 21 };
+const NOTE_LEFT = 1350;
+const NOTE_WIDTH = 474;
+
 // A note beside a terminal: its card, and the line that ties it to its row.
 class Note {
   constructor(root) {
@@ -27,11 +35,11 @@ class Note {
   }
 
   // Shows the note at `opacity`, beside the row whose top is `top`, in `colour`.
-  place(top, colour, opacity, title, words, left = 1310) {
+  place(top, colour, opacity, title, words, left = NOTE_LEFT, width = NOTE_WIDTH) {
     const row = top === null ? 400 : top;
     const cardTop = clamp(row - 30, 160, 780);
     const slide = (1 - opacity) * 24;
-    this.card.style.cssText = `left:${left}px;top:${cardTop}px;opacity:${opacity.toFixed(3)};border-left-color:${colour};transform:translateX(${slide.toFixed(1)}px)`;
+    this.card.style.cssText = `left:${left}px;top:${cardTop}px;width:${width}px;opacity:${opacity.toFixed(3)};border-left-color:${colour};transform:translateX(${slide.toFixed(1)}px)`;
     this.card.innerHTML = `<h3 style="color:${colour}">${escapeHtml(title)}</h3><p>${prose(words)}</p>`;
     const linked = top === null ? 0 : opacity;
     this.link.style.cssText = `left:${left - 34}px;top:${row + 14}px;width:34px;height:2px;background:${colour};opacity:${linked.toFixed(3)}`;
@@ -43,11 +51,10 @@ function prose(text) {
   return escapeHtml(text).replace(/`([^`]+)`/g, "<code>$1</code>");
 }
 
-// The value of a label in a line of the text report, such as the p99 of `latency`.
-function reportValue(output, label, key) {
-  const line = output.find((text) => new RegExp(`^\\s+${label}\\s`).test(text)) || "";
-  const match = new RegExp(`${key} (\\S+ \\S+)`).exec(line);
-  return match ? match[1] : "";
+// The palette color of the side that paila's verdict badge names, as paila colors the badge.
+function badgeColour(output) {
+  const side = (/LIMIT · (NONE|SERVER|TOOL)/.exec(output.map(visibleText).join("\n")) || [])[1] || "NONE";
+  return { NONE: "green", SERVER: "red", TOOL: "violet" }[side];
 }
 
 // The stall of a server's command in milliseconds: `stall_server 50 1000 &` stalls 50 ms.
@@ -194,43 +201,53 @@ SCENES.plan = {
 };
 
 // The notes of the first run: the line each one explains, its colour, its title and its words.
+// A colour of null is the colour of the verdict's badge.
 const FIRST_NOTES = [
-  [/^\s+(offered|reached)\s/, "plan", "offered · reached", "`offered` is the plan. `reached` counts the requests that came back."],
-  [/^\s+latency\s/, "plan", "latency", "From the planned instant to the end of the response."],
-  [/^\s+from send\s/, "send", "from send", "From the send to the end of the response. A tool with no plan reports this alone."],
-  [/^\s+lateness\s/, "tool", "lateness", "The send instant minus the planned instant."],
-  [/^\s+queue\s/, "stall", "queue", "The requests that found no free stream at their planned instant."],
-  [/^\s+limit\s/, null, "limit", "The side that set the numbers: the tool, the server, or none."],
-  [/^\s+machine\s/, "muted", "machine", "The system, the CPU and the cores of the run."],
+  [/^\s+(offered|reached)\s/, "green", "offered · reached", "`offered` is the plan. `reached` counts the requests that came back, by how each one ended."],
+  [/│ latency\s/, "accent", "latency", "From the planned instant to the end of the response."],
+  [/│ from send\s/, "cyan", "from send", "From the send to the end of the response. A tool with no plan reports this alone."],
+  [/│ lateness\s/, "violet", "lateness", "The send instant minus the planned instant."],
+  [/^\s+queue\s/, "amber", "queue", "The requests that found no free stream at their planned instant."],
+  [/LIMIT ·/, null, "limit", "The side that set the numbers: the tool, the server, or none."],
+  [/^\s+(waited|late)\s/, null, "waited · late", "The two shares that the verdict read, each bar with a mark at its limit."],
 ];
+const LIVE_NOTE = [/req\/s ·/, "accent", "--progress", "One line, redrawn ten times a second: the plan's seconds, the rate, the answers, and the decade of the p99."];
 
 SCENES.first = {
   build(root, { session, chapter }) {
     this.marks = chapter.marks;
     const run = session.runs.first;
     const server = session.servers.plain;
-    this.limit = (/limit\s+(none|the server|the tool)/.exec(run.output.join("\n")) || [])[1] || "none";
-    this.terminal = new Terminal(root, { left: 96, top: 150, width: 1180, height: 800 }, { title: "paila — a first run", size: 19, lineHeight: 28 });
+    this.verdict = badgeColour(run.output);
+    this.terminal = new Terminal(root, REPORT_BOX, { title: "paila — a first run", ...REPORT_FONT });
     this.script = [
       ...commandSteps(server.command, server.output, 0.4, { typing: 0.5, wait: 0.3 }),
-      ...commandSteps(run.command, [...run.stderr, ...run.output], 1.8, { wait: 1.0 }),
+      ...commandSteps(run.command, [...run.stderr, ...run.output], 1.6, { wait: 0.3, frames: run.frames || [] }),
     ];
+    const live = this.script.find((step) => step.live !== undefined);
+    this.live = live ? [live.at, live.at + live.live.length * live.step] : [0, 0];
     this.note = new Note(root);
   },
   update(t) {
     const { notes, note } = this.marks;
     const lights = FIRST_NOTES.map(([match, colour], index) => ({
       match,
-      colour: colour || verdictColour({ none: "none", "the server": "server", "the tool": "tool" }[this.limit]),
+      colour: colour || this.verdict,
       from: notes + index * note,
       to: notes + (index + 1) * note + (index === FIRST_NOTES.length - 1 ? 3 : 0),
     }));
+    const [liveFrom, liveTo] = this.live;
+    lights.push({ match: LIVE_NOTE[0], colour: LIVE_NOTE[1], from: liveFrom + 0.3, to: liveTo });
     const visible = this.terminal.update(t, this.script, lights);
+    if (t < notes) {
+      const opacity = t < liveFrom + 0.3 ? 0 : shown(t, liveFrom + 0.3, liveTo, 0.3);
+      this.note.place(this.terminal.lineTop(visible, LIVE_NOTE[0]), PALETTE[LIVE_NOTE[1]], opacity, LIVE_NOTE[2], LIVE_NOTE[3]);
+      return;
+    }
     const index = clamp(Math.floor((t - notes) / note), 0, FIRST_NOTES.length - 1);
     const [match, , title, words] = FIRST_NOTES[index];
     const light = lights[index];
-    const top = this.terminal.lineTop(visible, match);
-    const opacity = t < notes ? 0 : shown(t, light.from, light.to, 0.3);
-    this.note.place(top, PALETTE[light.colour] || PALETTE.muted, opacity, title, words);
+    const opacity = shown(t, light.from, light.to, 0.3);
+    this.note.place(this.terminal.lineTop(visible, match), PALETTE[light.colour] || PALETTE.muted, opacity, title, words);
   },
 };

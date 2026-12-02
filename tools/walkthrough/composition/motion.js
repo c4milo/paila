@@ -82,6 +82,13 @@ const PALETTE = {
   ink: "#edf1f7",
   muted: "#8a94a7",
   faint: "#4a5466",
+  // paila's own colors in a terminal, xterm's 205, 81, 141, 42, 215 and 203 (decision 29).
+  accent: "#ff5faf",
+  cyan: "#5fd7ff",
+  violet: "#af87ff",
+  green: "#00d787",
+  amber: "#ffaf5f",
+  red: "#ff5f5f",
 };
 
 function tint(name, alpha) {

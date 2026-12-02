@@ -51,7 +51,7 @@ SCENES.limit = {
       const grow = eased(t, at + 0.5, at + 1.6, "inOut");
       const rows = [
         ["late", "tool", signals.lateShare, signals.lateShareMax, `own sends ${duration(signals.latenessMax)} late or more: ${grouped(signals.lateNotQueued)} of ${grouped(signals.sentNotQueued)}`],
-        ["waited", "stall", signals.waitedShare, signals.waitedShareMax, `waited in the queue or refused: ${grouped(signals.waited)} of ${grouped(paila.requests.planned)}`],
+        ["waited", "stall", signals.waitedShare, signals.waitedShareMax, `no free stream or connection: ${grouped(signals.waited)} of ${grouped(paila.requests.planned)}`],
       ];
       card.meters.innerHTML = rows
         .map(([name, colour, share, limit, about], row) => {
@@ -150,11 +150,11 @@ SCENES.request = {
   build(root, { session, chapter }) {
     this.marks = chapter.marks;
     const run = session.runs.request;
-    this.terminal = new Terminal(root, { left: 96, top: 158, width: 1180, height: 780 }, { title: "paila — method, headers and body", size: 19, lineHeight: 28 });
+    this.terminal = new Terminal(root, REPORT_BOX, { title: "paila — method, headers and body", ...REPORT_FONT });
     this.script = commandSteps(run.command, [...run.stderr, ...run.output], 0.5, { wait: 0.8 });
     this.notes = [
-      [/^\s+request\s/, "plan", "request", "The method, the count of headers from the command line, and the bytes of the body.", this.marks.request],
-      [/^\s+status\s/, "none", "status", "Each request got 200: the server read the header, the type and the body.", this.marks.status],
+      [/^\s+request\s/, "accent", "request", "The method, the count of headers from the command line, and the bytes of the body.", this.marks.request],
+      [/^\s+status\s/, "green", "status", "Each request got 200: the server read the header, the type and the body.", this.marks.status],
     ].map((note) => [...note, new Note(root)]);
   },
   update(t) {
@@ -167,6 +167,9 @@ SCENES.request = {
 };
 
 // The four protocols: the run of each, and the title of its window.
+// The lines of each protocol's report that its window shows: the name's badge, which names the
+// version, what came back, the table of percentiles, and the statuses.
+const PROTOCOL_LINES = [/^ paila\s/, /^\s+reached\s/, /^\s+[╭│╰]/, /^\s+status\s/];
 const PROTOCOLS = [
   ["h11", "h11 · cleartext"],
   ["h2", "h2 · cleartext"],
@@ -184,9 +187,9 @@ SCENES.protocols = {
       .join('<span style="width:60px;display:inline-block"></span>');
     this.windows = PROTOCOLS.map(([name, title], index) => {
       const run = session.runs[name];
-      const box = { left: 96 + (index % 2) * 880, top: 220 + Math.floor(index / 2) * 368, width: 848, height: 350 };
-      const terminal = new Terminal(root, box, { title, size: 16, padding: 18 });
-      const output = pickLines([...run.stderr, ...run.output], ["header", "offered", "reached", "latency", "status"]);
+      const box = { left: 96 + (index % 2) * 880, top: 216 + Math.floor(index / 2) * 370, width: 848, height: 358 };
+      const terminal = new Terminal(root, box, { title, size: 15, lineHeight: 18, padding: 18 });
+      const output = pickLines([...run.stderr, ...run.output], PROTOCOL_LINES);
       return { terminal, script: commandSteps(run.command, output, 0, { typing: 1.0, wait: 0.5, step: 0.05 }) };
     });
   },
@@ -197,8 +200,8 @@ SCENES.protocols = {
       const at = terminals + index * step;
       terminal.element.style.opacity = shown(t, at - 0.3).toFixed(3);
       terminal.update(t - at, script, [
-        { match: /^paila /, colour: "plan", from: proof - at, to: 99 },
-        { match: /^\s+status\s/, colour: "none", from: proof + 0.4 - at, to: 99 },
+        { match: /^ paila\s/, colour: "violet", from: proof - at, to: 99 },
+        { match: /^\s+status\s/, colour: "green", from: proof + 0.4 - at, to: 99 },
       ]);
     });
   },
@@ -261,9 +264,9 @@ SCENES.outro = {
     const left = commandSteps("paila --help", help.slice(0, split), 0.3, { typing: 0.5, wait: 0.2, step: 0.03 });
     const leftEnd = left[1].at + split * 0.03;
     this.windows = [
-      [new Terminal(root, { left: 96, top: 300, width: 852, height: 690 }, { title: "paila --help", size: 14, lineHeight: 20, padding: 18 }), left],
+      [new Terminal(root, { left: 96, top: 300, width: 852, height: 690 }, { title: "paila --help", size: 14, lineHeight: 19, padding: 18 }), left],
       [
-        new Terminal(root, { left: 972, top: 300, width: 852, height: 690 }, { title: "paila --help, continued", size: 14, lineHeight: 20, padding: 18 }),
+        new Terminal(root, { left: 972, top: 300, width: 852, height: 690 }, { title: "paila --help, continued", size: 14, lineHeight: 19, padding: 18 }),
         [{ output: help.slice(split + 1), at: leftEnd, step: 0.03 }],
       ],
     ];

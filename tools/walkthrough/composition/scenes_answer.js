@@ -5,9 +5,12 @@
 
 // The notes of the timeout run: the line each one explains, its colour, its title and its words.
 const ANSWER_NOTES = [
-  [/^\s+errors\s/, "stall", "errors", "`-t` ends a request with no response that long after its send. It fails, with the cause `timeout`."],
-  [/^\s+connected\s/, "send", "connected", "The connections that the clients opened at the start and after it, and the timeout of `-t`."],
+  [/^\s+errors\s/, "red", "errors", "`-t` ends a request with no response that long after its send. It fails, with the cause `timeout`."],
+  [/^\s+connected\s/, "cyan", "connected", "The connections that the clients opened at the start and after it, and the timeout of `-t`."],
 ];
+
+// The lines of a long report that a case shows.
+const ANSWER_LINES = [/^ paila\s/, /^\s+reached\s/, /^\s+[╭│╰]/, /^\s+connected\s/, /^\s+errors\s/, /^\s*LIMIT ·/, /^exit \d+$/];
 
 // The three runs that end another way: the run, the server it names, and its window's title.
 const ANSWER_CASES = [
@@ -25,7 +28,7 @@ const ANSWER_BOXES = [
 // the run, whose output a long report shows in part.
 function caseScript(run, server) {
   const output = [...run.stderr, ...run.output];
-  const shown = output.length > 8 ? pickLines(output, ["header", "reached", "latency", "errors", "connected", "exit"]) : output;
+  const shown = output.length > 8 ? pickLines(output, ANSWER_LINES) : output;
   const steps = [];
   let at = 0;
   if (server) {
@@ -56,14 +59,14 @@ SCENES.answer = {
     this.marks = chapter.marks;
     const run = session.runs.timeout;
     const server = session.servers.long;
-    this.terminal = new Terminal(root, { left: 96, top: 150, width: 1180, height: 800 }, { title: "paila — a timeout", size: 19, lineHeight: 28 });
+    this.terminal = new Terminal(root, REPORT_BOX, { title: "paila — a timeout", ...REPORT_FONT });
     this.script = [
       ...commandSteps(server.command, server.output, 0.3, { typing: 0.6, wait: 0.3 }),
       ...commandSteps(run.command, [...run.stderr, ...run.output], 1.4, { wait: 0.9 }),
     ];
     this.notes = ANSWER_NOTES.map(() => new Note(root));
     this.cases = ANSWER_CASES.map(([name, serverName, title], index) => ({
-      terminal: new Terminal(root, ANSWER_BOXES[index], { title, size: 16, padding: 18 }),
+      terminal: new Terminal(root, ANSWER_BOXES[index], { title, size: 15, lineHeight: 18, padding: 18 }),
       script: caseScript(session.runs[name], serverName ? session.servers[serverName] : null),
     }));
     this.exits = element(root, "div", "card", "left:96px;top:722px;width:1728px;height:208px;padding:30px 38px");

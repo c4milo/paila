@@ -35,28 +35,36 @@ to [session.json](session.json). Then it renders that file into `<dir>/walkthrou
 
 - Each server starts on port 0. The recorder reads `listening on port <port>`, as
   `tools/run_check.sh` does, and stops each server when the session ends. The servers are
-  `stall_server`, with no stall, with a stall of 50 ms or of 300 ms each second, and with
-  `--tls`, and `python3 tools/closing_server.py --silent`, which answers the first request that
-  it reads and then none.
+  `stall_server`, with no stall, with a stall of 50 ms or of 300 ms each second, with `--tls`,
+  and held to core 0 by `taskset -c 0`, and `python3 tools/closing_server.py --silent`, which
+  answers the first request that it reads and then none.
 - One server stops as soon as it prints its port, so its port has no server. The video shows
   `kill %1` for that stop.
 - Each command runs from the repository's root, with `paila` and `stall_server` on the PATH. So
   the text on screen is the command that ran. A command that ends with `; echo "exit $?"` runs
   under `sh -c`, and its output holds the exit status that the shell printed.
-- A text run keeps its stdout and its stderr. A JSON run keeps its JSON, and the histograms only
-  where a chart reads them. The run of `--cpus` also keeps the lines of the JSON as paila wrote
-  them.
+- A text run runs on a pseudo-terminal through `tools/tty_run.py`, with `NO_COLOR` unset and
+  `TERM=xterm-256color`, as a person's terminal runs it. So paila writes its report in color
+  and its live line itself (decision 29), and the run keeps its stdout and stderr as one stream.
+  A JSON run keeps its JSON, and the histograms only where a chart reads them. The run of
+  `--cpus` also keeps the lines of the JSON as paila wrote them.
+- The run with `--progress` keeps each frame of its live line apart from its report: paila
+  draws each frame after `\r` and the escape that erases the line. The video plays the frames
+  ten a second, as paila drew them.
+- The composition draws paila's escape codes in xterm's 256 colors, and adds no color to
+  paila's output. It colors each typed command, as a shell does, and each line of JSON.
 - Each verdict card wants a run whose `limit` is `none`, `server` or `tool`. The recorder tries
   the commands of that card in turn. When none gives the verdict, it keeps the last run and says
   so on stderr. The card shows the verdict that the run wrote.
 - The recorder refuses a JSON run where INV-1 does not hold, and a run whose output lacks the
-  line that its step expects, as `errors timeout:` or `exit 3`.
+  line that its step expects, as `errors timeout` or `exit 3`. It reads each output with its
+  escape codes left out.
 - The run gives no planned instant. So `plan.py` computes each instant from the run's flags, and
   the recorder refuses a plan whose count in each second differs from the run's `perSecond`.
 - The random pattern passes `--seed` with `RANDOM_SEED` of `record.py`. The recorder refuses a
   run whose reported seed differs from the command's.
 
-A recording takes about 45 s. The numbers depend on the machine and on what else runs on it, so
+A recording takes about 55 s. The numbers depend on the machine and on what else runs on it, so
 record on a quiet machine.
 
 ## The chapters
@@ -64,7 +72,8 @@ record on a quiet machine.
 1. The plan: `start + i / rate`, a stall of the server, and the latency from the plan beside
    the latency from the send. The instants come from `-q` of the stall run and the stall from
    the server's command.
-2. A first run: the text report, with a note on each line.
+2. A first run: the live line of `--progress`, then the report in color, with a note on each
+   part.
 3. A server that stalls: the text report of a run against `stall_server 50 1000` with
    `--warmup 1s`. Then the same command with `--output-format json`, drawn as its `perSecond`
    rows, its latency histogram beside the histogram from the send, and the latency at each
@@ -75,9 +84,13 @@ record on a quiet machine.
    requests each run planned in each second.
 6. Method, headers and body: `--header`, `--content-type` and `--data` against the route
    `/post`.
-7. h11, h2, h2 over TLS, and h3: each against the route that answers its version alone.
+7. h11, h2, h2 over TLS, and h3: each against the route that answers its version alone, with
+   `--http-version`.
 8. Where the workers run: `--cpus`, and the JSON's `environment`.
-9. When no answer comes: `-t 100ms` against a server that stops for 300 ms each second, with
+9. A worker that never sleeps: two runs at 400 req/s against a server held to core 0, the
+   workers on two other cores, one by default and one with `--busy-poll` (decision 28), side by
+   side with their lateness, their latency and their CPU.
+10. When no answer comes: `-t 100ms` against a server that stops for 300 ms each second, with
    its `errors` and `connected` lines. Then three runs and their exit status: a value past its
    limits, a port with no server, and a server that answers once.
 
@@ -87,8 +100,9 @@ The closing card shows `paila --help` in two windows.
 
 - A command of the session is a line of `RUNS` in `record.py`.
 - A caption is a line of `chapters.py`.
-- A note on a line of the report finds its line by its label, as `latency` or `limit`, in
-  `composition/scenes_story.js` and `composition/scenes_answer.js`.
+- A note on a line of the report finds its line by its text with the escape codes left out, as
+  `│ latency` or `LIMIT ·`, in `composition/scenes_story.js`, `scenes_stall.js`,
+  `scenes_features.js`, `scenes_busy.js` and `scenes_answer.js`.
 
 Then record and render again. The page draws each frame from the time alone, so HyperFrames may
 render the frames in any order.
@@ -101,5 +115,5 @@ render the frames in any order.
   fonts from Google Fonts.
 
 HyperFrames runs with its telemetry off (`HYPERFRAMES_NO_TELEMETRY` and `DO_NOT_TRACK`) and
-installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render of the 182 s video on 4 cores took
-about 9 minutes.
+installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render of the 185 s video on 4 cores took
+about 9.5 minutes.

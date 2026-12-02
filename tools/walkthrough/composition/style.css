@@ -167,7 +167,7 @@ body {
   position: relative;
   font-family: var(--font-mono);
   white-space: pre;
-  color: #b8c1d1;
+  color: #dcdcdc;
 }
 .terminal .line {
   position: relative;

@@ -5,7 +5,9 @@ walkthrough.py calls `record(paila, stall_server)`, which returns the session as
 server starts on port 0 and prints `listening on port <port>`, as tools/run_check.sh reads it.
 A command runs with `paila` and `stall_server` on the PATH, from the root of the repository, so
 the text on screen is the command that ran. A step that is shell, such as one that ends with
-`; echo "exit $?"`, runs under `sh -c`. Each server stops when the session ends.
+`; echo "exit $?"`, runs under `sh -c`. A text run runs on a pseudo-terminal through
+tools/tty_run.py, as a person's terminal runs it, so paila writes its report in color (decision
+29), and a run with `--progress` draws its live line. Each server stops when the session ends.
 
 The recorder checks what it keeps: INV-1 for each JSON result, the plan of each pattern against
 the rows of its run, the status of each route that the video names, and each line a step expects.
@@ -42,6 +44,7 @@ SERVERS = {
     "stall": ["stall_server", "50", "1000"],
     "long": ["stall_server", "300", "1000"],
     "tls": ["stall_server", "--tls"],
+    "pinned": ["taskset", "-c", "0", "stall_server"],
     "silent": ["python3", "tools/closing_server.py", "--silent"],
     "gone": ["stall_server"],
 }
@@ -52,12 +55,13 @@ STOPPED = {"gone"}
 # of that server and {cores} for the cores of --cpus, and whether its output is the text or JSON.
 # A run with several commands takes the first whose JSON names the limit in `limit`. A run must
 # end with an exit status of `statuses`, 0 alone when it names none. `expect` is a line that its
-# output must hold. A `shell` run runs under `sh -c`.
+# output must hold, with the escape codes of its colors left out. A `shell` run runs under
+# `sh -c`. A `progress` run keeps each frame of its live line apart from its report.
 URL = "http://127.0.0.1:{plain}/ok"
 RUNS = {
     "version": {"commands": ["paila --version"], "output": "text"},
     "help": {"commands": ["paila --help"], "output": "text"},
-    "first": {"commands": [f"paila -q 20k -z 3s -c 4 -p 4 --http2 {URL}"], "output": "text"},
+    "first": {"commands": [f"paila -q 10k -z 3s -c 4 -p 4 --http-version 2 --progress {URL}"], "output": "text", "progress": True},
     "stall_text": {"commands": ["paila -q 2k -z 4s --warmup 1s -c 2 http://127.0.0.1:{stall}/ok"], "output": "text"},
     "stall_json": {
         "commands": ["paila -q 2k -z 4s --warmup 1s -c 2 --output-format json http://127.0.0.1:{stall}/ok"],
@@ -65,7 +69,7 @@ RUNS = {
         "histograms": True,
     },
     "limit_none": {
-        "commands": [f"paila -q 20k -z 2s -c 4 -p 4 --http2 --output-format json {URL}"] * 3,
+        "commands": [f"paila -q 10k -z 2s -c 4 -p 4 --http-version 2 --output-format json {URL}"] * 3,
         "output": "json",
         "limit": "none",
     },
@@ -76,7 +80,7 @@ RUNS = {
     },
     "limit_tool": {
         "commands": [
-            f"paila -q {rate} -z 2s -c 32 -p 16 --http2 --worker-threads 1 --output-format json {URL}"
+            f"paila -q {rate} -z 2s -c 32 -p 16 --http-version 2 --worker-threads 1 --output-format json {URL}"
             for rate in ("100k", "200k", "400k")
         ],
         "output": "json",
@@ -101,9 +105,9 @@ RUNS = {
         "status": "200",
     },
     "h11": {"commands": ["paila -q 2k -z 2s -c 4 http://127.0.0.1:{plain}/h11"], "output": "text", "status": "200"},
-    "h2": {"commands": ["paila -q 2k -z 2s -c 4 -p 4 --http2 http://127.0.0.1:{plain}/h2"], "output": "text", "status": "200"},
+    "h2": {"commands": ["paila -q 2k -z 2s -c 4 -p 4 --http-version 2 http://127.0.0.1:{plain}/h2"], "output": "text", "status": "200"},
     "h2_tls": {
-        "commands": [f"paila -q 2k -z 2s -c 4 -p 4 --http2 --cacert {IDENTITY} https://localhost:{{tls}}/h2"],
+        "commands": [f"paila -q 2k -z 2s -c 4 -p 4 --http-version 2 --cacert {IDENTITY} https://localhost:{{tls}}/h2"],
         "output": "text",
         "status": "200",
     },
@@ -120,7 +124,15 @@ RUNS = {
     "timeout": {
         "commands": ["paila -q 1k -z 2s -t 100ms -c 2 http://127.0.0.1:{long}/ok"],
         "output": "text",
-        "expect": r"^\s+errors\s+timeout: \d",
+        "expect": r"^\s+errors\s+.*timeout",
+    },
+    "busy_default": {
+        "commands": ["paila -q 400 -z 3s -c 2 --cpus {cores} http://127.0.0.1:{pinned}/ok"],
+        "output": "text",
+    },
+    "busy_poll": {
+        "commands": ["paila -q 400 -z 3s -c 2 --cpus {cores} --busy-poll http://127.0.0.1:{pinned}/ok"],
+        "output": "text",
     },
     "refused_value": {
         "commands": [f'paila -q 2k -z 10s -c 2000 {URL}; echo "exit $?"'],
@@ -208,10 +220,14 @@ class Session:
                 server["process"].wait()
         self.scratch.cleanup()
 
-    def run(self, command, shell=False):
-        """Runs one command, and returns its exit status, its stderr and its stdout."""
+    def run(self, command, shell=False, terminal=False):
+        """Runs one command, and returns its exit status, its stderr and its stdout. On a terminal
+        the two are one stream, as a person sees them, and the third value holds it."""
+        argv = ["sh", "-c", command] if shell else shlex.split(command)
+        if terminal:
+            return self.run_on_terminal(argv)
         done = subprocess.run(
-            ["sh", "-c", command] if shell else shlex.split(command),
+            argv,
             cwd=ROOT,
             env=self.env,
             capture_output=True,
@@ -220,6 +236,35 @@ class Session:
             check=False,
         )
         return done.returncode, done.stderr, done.stdout
+
+
+def run_on_terminal(session, argv):
+    """Runs `argv` on a pseudo-terminal with colors on, and returns its status and its bytes."""
+    capture = pathlib.Path(session.scratch.name) / "terminal.bin"
+    env = {name: value for name, value in session.env.items() if name != "NO_COLOR"}
+    env["TERM"] = "xterm-256color"
+    done = subprocess.run(
+        ["python3", "tools/tty_run.py", str(capture), *argv],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=RUN_WAIT_S,
+        check=False,
+    )
+    text = capture.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return done.returncode, "", text
+
+
+Session.run_on_terminal = run_on_terminal
+ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+# What paila writes before each frame of its live line: the start of the line, and its erase.
+ERASE_LINE = "\r\x1b[2K"
+
+
+def plain(text):
+    """The text as a reader sees it, with the escape codes of its colors left out."""
+    return ESCAPE.sub("", text)
 
 
 def cores():
@@ -291,16 +336,24 @@ def record_run(session, name, spec):
     entry = None
     for template in spec["commands"]:
         command = filled(session, template)
-        status, stderr, stdout = session.run(command, spec.get("shell", False))
+        text_run = spec["output"] == "text"
+        status, stderr, stdout = session.run(command, spec.get("shell", False), text_run)
+        seen = plain(stderr + stdout)
         if status not in spec.get("statuses", (0,)):
-            raise SystemExit(f"walkthrough: {command} ended with status {status}:\n{stderr}{stdout}")
+            raise SystemExit(f"walkthrough: {command} ended with status {status}:\n{seen}")
         entry = {"command": command, "status": status, "stderr": lines_of(stderr)}
-        if "expect" in spec and not re.search(spec["expect"], stderr + stdout, re.M):
-            raise SystemExit(f"walkthrough: {command} printed no line that matches {spec['expect']}:\n{stderr}{stdout}")
-        if spec["output"] == "text":
+        if "expect" in spec and not re.search(spec["expect"], seen, re.M):
+            raise SystemExit(f"walkthrough: {command} printed no line that matches {spec['expect']}:\n{seen}")
+        if text_run:
+            if spec.get("progress"):
+                parts = stdout.split(ERASE_LINE)
+                entry["frames"] = [part for part in parts[:-1] if part]
+                stdout = parts[-1]
+                if not entry["frames"]:
+                    raise SystemExit(f"walkthrough: {command} drew no live line")
             entry["output"] = lines_of(stdout)
-            if "status" in spec and not re.search(r"^\s+status\s+" + spec["status"] + r": ", stdout, re.M):
-                raise SystemExit(f"walkthrough: {command} has no status {spec['status']}:\n{stdout}")
+            if "status" in spec and not re.search(r"^\s+status\s+(?:\S+\s)*?" + spec["status"] + r"\b", plain(stdout), re.M):
+                raise SystemExit(f"walkthrough: {command} has no status {spec['status']}:\n{plain(stdout)}")
             return entry
         result = json.loads(stdout)
         check_inv1(name, result)

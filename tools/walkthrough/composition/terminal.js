@@ -1,19 +1,76 @@
 // A terminal window that types each command of a script and shows its real output, drawn from
-// the time alone. A script is a list of steps:
+// the time alone. paila's own colors come from the escape codes it wrote, in xterm's 256 colors
+// (decision 29); the composition adds no color to its output. A script is a list of steps:
 //   { command: "paila -q 2000 ...", at: 1.0, typing: 1.6 }   typed from `at`
 //   { output: ["line", ...], at: 2.8, step: 0.04 }            one line each `step` from `at`
+//   { live: ["frame", ...], at: 3.0, step: 0.1 }               one line redrawn each `step`
 // A line longer than the window wraps at a space, with a hanging indent. A highlight lights the
 // lines it matches, and dims the others, from `from` to `to`.
 "use strict";
 
-// The labels of paila's text report, longest first, so `from send` is read before `from`.
-const REPORT_LABELS = ["from send", "offered", "reached", "warm-up", "request", "latency", "lateness", "queue", "status", "errors", "connected", "workers", "limit", "tail", "machine", "build"];
-const NUMBER = /\d[\d,]*(?:\.\d+)?(?:\s?(?:µs|ms|req\/s|%|s\b))?/g;
-const LABEL_COLOUR = { latency: "t-plan", "from send": "t-send", lateness: "t-tool", queue: "t-stall" };
-const SIDE_COLOUR = { none: "t-none", "the server": "t-stall", "the tool": "t-tool" };
+const ESCAPE = /\x1b\[([0-9;]*)([A-Za-z])/g;
+// xterm's first 16 colors; paila writes none of them, but a code may name one.
+const XTERM_BASE = ["#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5", "#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff"];
+const CUBE_LEVELS = [0, 95, 135, 175, 215, 255];
+
+// The color of index `n` of xterm's 256 colors.
+function xterm(n) {
+  if (n < 16) return XTERM_BASE[n];
+  const hex = (value) => value.toString(16).padStart(2, "0");
+  if (n >= 232) {
+    const level = 8 + 10 * (n - 232);
+    return `#${hex(level)}${hex(level)}${hex(level)}`;
+  }
+  const index = n - 16;
+  return `#${hex(CUBE_LEVELS[Math.floor(index / 36)])}${hex(CUBE_LEVELS[Math.floor(index / 6) % 6])}${hex(CUBE_LEVELS[index % 6])}`;
+}
+
+// The style that the codes of one escape set on `state`: 0 ends each, 1 is bold, 38;5;N a color
+// and 48;5;N a background.
+function applyCodes(state, codes) {
+  const parts = codes === "" ? [0] : codes.split(";").map(Number);
+  for (let index = 0; index < parts.length; index++) {
+    const code = parts[index];
+    if (code === 0) Object.assign(state, { bold: false, color: null, background: null });
+    else if (code === 1) state.bold = true;
+    else if (code === 22) state.bold = false;
+    else if ((code === 38 || code === 48) && parts[index + 1] === 5) {
+      state[code === 38 ? "color" : "background"] = xterm(parts[index + 2]);
+      index += 2;
+    } else if (code === 39) state.color = null;
+    else if (code === 49) state.background = null;
+  }
+}
+
+function styleOf(state) {
+  let style = "";
+  if (state.bold) style += "font-weight:700;";
+  if (state.color) style += `color:${state.color};`;
+  if (state.background) style += `background:${state.background};`;
+  return style;
+}
+
+// The text of a line as a reader sees it, with each escape code left out.
+function visibleText(text) {
+  return text.replace(ESCAPE, "");
+}
+
+// The tokens of a line that paila colored, each [text, class, style].
+function escapeTokens(text) {
+  const tokens = [];
+  const state = { bold: false, color: null, background: null };
+  let last = 0;
+  for (const match of text.matchAll(ESCAPE)) {
+    if (match.index > last) tokens.push([text.slice(last, match.index), "", styleOf(state)]);
+    if (match[2] === "m") applyCodes(state, match[1]);
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) tokens.push([text.slice(last), "", styleOf(state)]);
+  return tokens;
+}
 
 // The tokens of a command, each [text, class]: the program, its flags, their values, URLs,
-// quoted strings and the `&` that sends it to the background.
+// quoted strings and the `&` that sends it to the background. A person's shell colors these.
 function commandTokens(text) {
   const tokens = [];
   let first = true;
@@ -26,46 +83,13 @@ function commandTokens(text) {
     let cls = "t-value";
     if (quoted) cls = "t-string";
     else if (first) cls = "t-program";
-    else if (token === "&") cls = "t-gray";
+    else if (token === "&" || token === ";") cls = "t-gray";
     else if (token.startsWith("-")) cls = "t-flag";
     else if (/^https?:/.test(token)) cls = "t-url";
     tokens.push([token, cls]);
     first = false;
   }
   return tokens;
-}
-
-// The numbers of a text, each in the class `cls`.
-function numberTokens(text, cls) {
-  const tokens = [];
-  let last = 0;
-  for (const match of text.matchAll(NUMBER)) {
-    tokens.push([text.slice(last, match.index), ""], [match[0], cls]);
-    last = match.index + match[0].length;
-  }
-  tokens.push([text.slice(last), ""]);
-  return tokens;
-}
-
-// The tokens of one line of paila's text output, coloured by what the line is.
-function outputTokens(text) {
-  const header = /^(paila)( \S+ \([^)]*\): )(h11|h2|h3)(.*)$/.exec(text);
-  if (header) return [[header[1], "t-program"], [header[2], ""], [header[3], "t-plan b"], [header[4], ""]];
-  if (text === "⋯") return [[text, "t-gray"]];
-  const report = /^(\s+)(\S+(?: send)?)(\s+)(.*)$/.exec(text);
-  if (!report || !REPORT_LABELS.includes(report[2])) return helpTokens(text);
-  const [, indent, label, gap, rest] = report;
-  const tokens = [[indent, ""], [label, "t-label"], [gap, ""]];
-  const side = label === "limit" ? /^(none|the server|the tool)/.exec(rest) : null;
-  if (side) return tokens.concat([[side[1], SIDE_COLOUR[side[1]] + " b"]], numberTokens(rest.slice(side[1].length), "t-num"));
-  return tokens.concat(numberTokens(rest, LABEL_COLOUR[label] || "t-num"));
-}
-
-// The tokens of a line of `paila --help`: a flag and its value in the colour of flags.
-function helpTokens(text) {
-  const flag = /^(\s+)(-.*?)(\s{2,})(\S.*)$/.exec(text);
-  if (!flag) return [[text, ""]];
-  return [[flag[1], ""], [flag[2], "t-flag"], [flag[3], ""], [flag[4], ""]];
 }
 
 // The tokens of one line of JSON: its keys, strings, numbers and punctuation.
@@ -83,16 +107,16 @@ function jsonTokens(text) {
   return tokens;
 }
 
-// The HTML of the characters from `from` to `to` of a line's tokens.
+// The HTML of the visible characters from `from` to `to` of a line's tokens.
 function tokensHtml(tokens, from, to) {
   let html = "";
   let at = 0;
-  for (const [text, cls] of tokens) {
+  for (const [text, cls, style] of tokens) {
     const start = Math.max(from, at);
     const end = Math.min(to, at + text.length);
     if (start < end) {
       const piece = escapeHtml(text.slice(start - at, end - at));
-      html += cls ? `<span class="${cls}">${piece}</span>` : piece;
+      html += cls || style ? `<span${cls ? ` class="${cls}"` : ""}${style ? ` style="${style}"` : ""}>${piece}</span>` : piece;
     }
     at += text.length;
     if (at >= to) break;
@@ -117,11 +141,12 @@ function rowsOf(text, columns, indent) {
   return rows;
 }
 
-// The hanging indent of a line's rows after its first.
+// The hanging indent of a line's rows after its first: a command's 4, the column after a
+// report's label, or the line's own indent and 2.
 function indentOf(text, kind) {
   if (kind === "command") return 4;
-  const report = /^(\s+\S+(?: send)?\s+)/.exec(text);
-  if (kind === "output" && report && REPORT_LABELS.some((label) => report[1].trim() === label)) return report[1].length;
+  const label = /^( {2}[a-z][a-z-]*(?: send)?\s{2,})\S/.exec(text);
+  if (kind === "output" && label) return label[1].length;
   return /^\s*/.exec(text)[0].length + 2;
 }
 
@@ -149,20 +174,32 @@ class Terminal {
     this.cache = new Map();
   }
 
-  // The tokens and the rows of one line, which stay the same each frame.
+  // The visible text, the tokens and the rows of one line, which stay the same each frame.
   layout(text, kind) {
     const key = kind + "\u0000" + text;
     if (!this.cache.has(key)) {
+      const visible = visibleText(text);
       let tokens;
       if (kind === "command") tokens = [[this.prompt, "t-prompt"], ...commandTokens(text.slice(this.prompt.length))];
-      else tokens = kind === "json" ? jsonTokens(text) : outputTokens(text);
-      this.cache.set(key, { tokens, rows: rowsOf(text, this.columns, indentOf(text, kind)), indent: indentOf(text, kind) });
+      else if (kind === "json") tokens = jsonTokens(text);
+      else tokens = escapeTokens(text);
+      const indent = indentOf(visible, kind);
+      this.cache.set(key, { visible, tokens, rows: rowsOf(visible, this.columns, indent), indent });
     }
     return this.cache.get(key);
   }
 
-  // The rows of the script at time `t`: each command as far as it was typed, and each output line
-  // shown so far, each row with the line it belongs to.
+  // The rows of a line, each with the visible text of its line, so a highlight can find it.
+  pushLine(rows, text, kind, typed = Infinity) {
+    const line = this.layout(text, kind);
+    for (const [index, [from, to]] of line.rows.entries()) {
+      if (index > 0 && from >= typed) break;
+      rows.push({ text: line.visible, html: (index ? " ".repeat(line.indent) : "") + tokensHtml(line.tokens, from, Math.min(to, typed)) });
+    }
+  }
+
+  // The rows of the script at time `t`: each command as far as it was typed, the frame of a live
+  // line, and each output line shown so far.
   rowsAt(script, t) {
     const rows = [];
     let typing = -1;
@@ -171,20 +208,14 @@ class Terminal {
       if (step.command !== undefined) {
         const text = this.prompt + step.command;
         const typed = this.prompt.length + Math.floor(step.command.length * span(t, step.at, step.at + step.typing));
-        const line = this.layout(text, "command");
-        for (const [index, [from, to]] of line.rows.entries()) {
-          if (index > 0 && from >= typed) break;
-          rows.push({ text, html: (index ? " ".repeat(line.indent) : "") + tokensHtml(line.tokens, from, Math.min(to, typed)) });
-        }
+        this.pushLine(rows, text, "command", typed);
         if (typed < text.length || t < step.at + step.typing + 0.25) typing = rows.length - 1;
-        continue;
-      }
-      const count = Math.min(step.output.length, Math.floor((t - step.at) / (step.step || 0.04)) + 1);
-      for (const text of step.output.slice(0, count)) {
-        const line = this.layout(text, step.json ? "json" : "output");
-        for (const [index, [from, to]] of line.rows.entries()) {
-          rows.push({ text, html: (index ? " ".repeat(line.indent) : "") + tokensHtml(line.tokens, from, to) });
-        }
+      } else if (step.live !== undefined) {
+        const index = Math.floor((t - step.at) / step.step);
+        if (index < step.live.length) this.pushLine(rows, step.live[index], "output");
+      } else {
+        const count = Math.min(step.output.length, Math.floor((t - step.at) / (step.step || 0.04)) + 1);
+        for (const text of step.output.slice(0, count)) this.pushLine(rows, text, step.json ? "json" : "output");
       }
     }
     return { rows, typing };
@@ -232,37 +263,57 @@ class Terminal {
 }
 
 // The steps of a command and its output: the output starts once the typing ends and a beat has
-// passed, as a person waits for a run.
+// passed, as a person waits for a run. A run with `frames` draws its live line first, ten frames
+// a second, and its report after it.
 function commandSteps(command, output, at, options = {}) {
   const typing = options.typing || clamp(command.length * 0.02, 0.5, 2.0);
   const wait = options.wait === undefined ? 0.45 : options.wait;
-  return [
-    { command, at, typing },
-    { output, at: at + typing + wait, step: options.step || 0.035, json: options.json },
-  ];
+  const steps = [{ command, at, typing }];
+  let from = at + typing + wait;
+  if (options.frames && options.frames.length) {
+    steps.push({ live: options.frames, at: from, step: LIVE_FRAME_S });
+    from += options.frames.length * LIVE_FRAME_S;
+  }
+  steps.push({ output, at: from, step: options.step || 0.035, json: options.json });
+  return steps;
 }
+// The seconds between two frames of paila's live line: it redraws ten times a second.
+const LIVE_FRAME_S = 0.1;
 
-// The lines of a text report that a scene shows: those whose labels it names, in order, and a
-// `⋯` where it leaves lines out. The first line is `header`, and a line `exit N` is `exit`.
-function pickLines(output, labels) {
+// The lines of an output that a scene shows: those whose visible text matches one of `tests`,
+// in order, and a `⋯` where it leaves lines out between two of them.
+function pickLines(output, tests) {
   const kept = [];
   let skipped = false;
-  output.forEach((line, index) => {
-    let label = index === 0 ? "header" : (/^\s+(from send|\S+)/.exec(line) || [])[1];
-    if (/^exit \d+$/.test(line)) label = "exit";
-    if (labels.includes(label)) {
+  for (const line of output) {
+    const visible = visibleText(line);
+    if (tests.some((test) => test.test(visible))) {
       if (skipped && kept.length) kept.push("⋯");
       kept.push(line);
       skipped = false;
-    } else if (line.trim()) {
+    } else if (visible.trim()) {
       skipped = true;
     }
-  });
-  if (skipped) kept.push("⋯");
+  }
   return kept;
+}
+
+// The value of a column of the report's table of percentiles, such as the p99 of `latency`.
+function tableValue(output, row, column) {
+  const cells = (line) => visibleText(line).replace(/[│╭╮╰╯─]/g, "").trim().split(/\s{2,}/);
+  const header = output.find((line) => /\bp50\b.*\bp99\b/.test(visibleText(line)));
+  const values = output.find((line) => new RegExp(`│ ${row}\\s`).test(visibleText(line)));
+  if (!header || !values) return "";
+  const at = cells(header).indexOf(column);
+  return at < 0 ? "" : cells(values)[at + 1] || "";
 }
 
 // A command, coloured, on one line.
 function commandHtml(text) {
   return tokensHtml(commandTokens(text), 0, text.length);
+}
+
+// One line that paila colored, on one line.
+function paintedHtml(text) {
+  return tokensHtml(escapeTokens(text), 0, visibleText(text).length);
 }

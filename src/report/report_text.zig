@@ -69,9 +69,11 @@ fn machine(held: *const report.Environment, writer: *Writer) Writer.Error!void {
 const release_build = "ReleaseSafe";
 
 fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
-    try writer.print("paila {s} ({s}): {s}, {d} connections", .{ result.version, result.environment.build, result.protocol, result.connections });
+    try writer.print("paila {s} ({s}): {s}, ", .{ result.version, result.environment.build, result.protocol });
+    try format.counted(writer, result.connections, "connection", "connections");
     if (result.streams > 1) try writer.print(" of {d} streams", .{result.streams});
-    try writer.print(", {d} workers", .{result.workers});
+    try writer.writeAll(", ");
+    try format.counted(writer, result.workers, "worker", "workers");
     if (result.workers_asked) |asked| {
         if (asked != result.workers) try writer.print(" ({d} asked)", .{asked});
     }

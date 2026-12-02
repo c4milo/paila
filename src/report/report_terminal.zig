@@ -38,9 +38,11 @@ fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
     try paint.painted(writer, .dim, " · ");
     try paint.bold(writer, .violet, result.protocol);
     try color_on(writer, .dim);
-    try writer.print(" · {d} connections", .{result.connections});
+    try writer.writeAll(" · ");
+    try format.counted(writer, result.connections, "connection", "connections");
     if (result.streams > 1) try writer.print(" × {d} streams", .{result.streams});
-    try writer.print(" · {d} workers", .{result.workers});
+    try writer.writeAll(" · ");
+    try format.counted(writer, result.workers, "worker", "workers");
     if (result.workers_asked) |asked| {
         if (asked != result.workers) try writer.print(" of {d} asked", .{asked});
     }

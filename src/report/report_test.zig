@@ -206,6 +206,18 @@ fn written(buffer: []u8, comptime write: anytype, result: *const report.Result) 
     return writer.buffered();
 }
 
+test "design §11.2: one connection and one worker are named in the singular, in each text" {
+    var result = fixed_result();
+    result.connections = 1;
+    result.streams = 1;
+    result.workers = 1;
+    result.workers_asked = null;
+    var buffer: [8192]u8 = undefined;
+    try testing.expect(std.mem.indexOf(u8, written(&buffer, report.write_text, &result), ", 1 connection, 1 worker, ") != null);
+    const painted = written(&buffer, report.write_terminal, &result);
+    try testing.expect(std.mem.indexOf(u8, painted, " · 1 connection · 1 worker · ") != null);
+}
+
 test "design §11.1: a run whose requests were all answered has a success rate of exactly 1.0" {
     var buffer: [8192]u8 = undefined;
     var result = fixed_result();

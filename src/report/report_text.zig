@@ -72,7 +72,14 @@ fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
     if (result.workers_asked) |asked| {
         if (asked != result.workers) try writer.print(" ({d} asked)", .{asked});
     }
-    try writer.print(", {s}\n\n", .{result.backend});
+    try writer.print(", {s}\n", .{result.backend});
+    // A request that is no plain GET says what it carries (decision 24).
+    if (!std.mem.eql(u8, result.method, "GET") or result.request_headers > 0 or result.body_bytes > 0) {
+        try writer.print("  request    {s}, {d} headers of the command line, a body of ", .{ result.method, result.request_headers });
+        try format.count(writer, result.body_bytes);
+        try writer.writeAll(" bytes\n");
+    }
+    try writer.writeAll("\n");
 }
 
 fn rates(result: *const Result, writer: *Writer) Writer.Error!void {

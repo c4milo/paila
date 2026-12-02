@@ -15,6 +15,10 @@ pub const text =
     \\  -p <requests>           the requests of each connection at once: the streams of h2 or
     \\                          h3, or the depth of an h11 pipeline; 16 at most
     \\  --urls-from-file <file> one URL a line, each of one scheme, host and port
+    \\  -m <method>             the method: GET, or POST with a body
+    \\  -H "<name>: <value>"    a header of each request; it may repeat, 16 at most
+    \\  -T <type>               the header content-type
+    \\  -d <body>, -D <file>    the body of each request, as given or from a file of 1 MiB
     \\  --http2                 h2
     \\  --http-version <v>      1.1, 2 or 3
     \\  --cacert <file>         a PEM bundle in place of the system's trust store

@@ -632,3 +632,31 @@ The alternatives refused:
 Cost: 72 bytes a second for each worker, and a JSON that grows with the seconds and with the
 counters in use: about 540 entries in a run of 3 s against a server that stalls.
 
+## Decision 24
+
+**Each request carries the method, the headers and the body of the command line.** The owner
+asked for it on 2026-12-02, with the review of the command line. Version one sent a GET with no
+header of its own, so it could load no POST route and nothing behind a token.
+
+1. `-m <method>` names the method. With a body and no `-m` the method is POST, as curl's is.
+2. `-H "<name>: <value>"` adds a header, and `-T <type>` adds `content-type`. A run holds 16.
+3. `-d <body>` gives the body, and `-D <file>` reads it from a file of 1 MiB at most.
+4. Each request of a run carries the same three, and so does the preamble's. The output names
+   the method, the count of headers and the bytes of the body.
+
+The tool refuses, at the command line: a method that is no token or is `CONNECT`, a header
+whose name is no token, a value with a control byte, and each header that colibri's client
+writes itself. That list is colibri 0.25.0's. A header that a later colibri reserves fails each
+connection's preamble, and the run does not start.
+
+The alternatives refused:
+
+- **A body for each URL, or a script, as wrk's Lua.** One request shape serves the routes that
+  colibri's benchmarks post to. A script is a second program to keep in step with the tool.
+- **`-d` with GET by default, as oha.** A GET with a body is a mistake more often than a
+  choice. `-m GET -d` still sends one.
+- **Headers given to colibri unchecked.** The first sign of a bad one would be a preamble that
+  fails with no cause.
+
+Cost: 16 header names of 64 bytes in the options, and a file's body mapped once for the run.
+

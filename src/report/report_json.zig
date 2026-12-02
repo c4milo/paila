@@ -94,6 +94,9 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print("    \"backend\": \"{s}\",\n    \"protocol\": \"{s}\",\n", .{ result.backend, result.protocol });
     try writer.print("    \"rate\": {d},\n    \"seconds\": {d},\n", .{ result.rate, result.seconds });
     try writer.print("    \"connections\": {d},\n    \"streams\": {d},\n", .{ result.connections, result.streams });
+    try writer.writeAll("    \"method\": ");
+    try format.json_string(writer, result.method);
+    try writer.print(",\n    \"headers\": {d},\n    \"bodyBytes\": {d},\n", .{ result.request_headers, result.body_bytes });
     if (result.workers_asked) |asked| {
         try writer.print("    \"workersAsked\": {d},\n", .{asked});
     } else try writer.writeAll("    \"workersAsked\": null,\n");

@@ -6,7 +6,10 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 pub const constants = @import("constants.zig");
-const value_module = @import("arguments_value.zig");
+const flag_module = @import("arguments_flag.zig");
+
+const Flag = flag_module.Flag;
+const Seen = flag_module.Seen;
 
 pub const Protocol = enum { h11, h2, h3 };
 
@@ -28,6 +31,16 @@ pub const Options = struct {
     connections: u32 = 0,
     streams: u16 = 1,
     protocol: Protocol = .h11,
+    /// What each request carries (decision 24). `-m`: the method, GET with no flag, and POST
+    /// with a body and no flag. `-H` and `-T`: the headers, each name in lowercase in
+    /// `header_names`. `-d`: the body, or `-D`: the file that holds it.
+    method: ?[]const u8 = null,
+    header_names: [constants.headers_max][constants.header_name_bytes_max]u8 = undefined,
+    header_name_lens: [constants.headers_max]u8 = undefined,
+    header_values: [constants.headers_max][]const u8 = undefined,
+    headers_count: u32 = 0,
+    body: ?[]const u8 = null,
+    body_file: ?[]const u8 = null,
     /// The trust of an `https` run (decision 9).
     insecure: bool = false,
     cacert: ?[]const u8 = null,
@@ -45,6 +58,23 @@ pub const Options = struct {
 
     pub fn pinned(options: *const Options) []const Pin {
         return options.pins[0..options.pins_count];
+    }
+
+    /// The method of each request: the one of `-m`, or POST with a body, or GET.
+    pub fn method_named(options: *const Options) []const u8 {
+        if (options.method) |method| return method;
+        return if (options.body != null or options.body_file != null) "POST" else "GET";
+    }
+
+    /// The name of header `index`, in lowercase, and its value.
+    pub fn header_name(options: *const Options, index: usize) []const u8 {
+        assert(index < options.headers_count);
+        return options.header_names[index][0..options.header_name_lens[index]];
+    }
+
+    pub fn header_value(options: *const Options, index: usize) []const u8 {
+        assert(index < options.headers_count);
+        return options.header_values[index];
     }
 
     /// The cores that `--cpus` names, in its order, or none.
@@ -68,6 +98,11 @@ pub const ParseError = error{
     UrlAndFile,
     InsecureNeedsPin,
     CpusAndWorkerThreads,
+    InvalidMethod,
+    InvalidHeader,
+    ReservedHeader,
+    TooManyHeaders,
+    BodyAndFile,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
@@ -93,77 +128,13 @@ pub fn message(err: ParseError) []const u8 {
         error.UrlAndFile => "give a URL or --urls-from-file, not both",
         error.InsecureNeedsPin => "--insecure needs --pin <sha256>: colibri verifies each server, by a pin or by anchors",
         error.CpusAndWorkerThreads => "--cpus names a core for each worker, so give no --worker-threads beside it",
+        error.InvalidMethod => "a method is a token of 32 bytes at most, and not CONNECT",
+        error.InvalidHeader => "a header is 'name: value': the name a token of 64 bytes at most, the value with no control byte",
+        error.ReservedHeader => "the client writes this header itself",
+        error.TooManyHeaders => "more headers than a run holds: 16",
+        error.BodyAndFile => "give -d <body> or -D <file>, not both",
     };
 }
-
-/// The flags, and what each takes.
-const Flag = enum {
-    urls_from_file,
-    duration,
-    warmup,
-    rate,
-    connections,
-    streams,
-    http2,
-    http_version,
-    insecure,
-    cacert,
-    pin,
-    worker_threads,
-    cpus,
-    output_format,
-    progress,
-    latency_correction,
-    no_tui,
-    help,
-    version,
-
-    const names = [_]struct { []const u8, Flag }{
-        .{ "--urls-from-file", .urls_from_file },
-        .{ "-z", .duration },
-        .{ "--warmup", .warmup },
-        .{ "-q", .rate },
-        .{ "-c", .connections },
-        .{ "-p", .streams },
-        .{ "--http2", .http2 },
-        .{ "--http-version", .http_version },
-        .{ "--insecure", .insecure },
-        .{ "--cacert", .cacert },
-        .{ "--pin", .pin },
-        .{ "--worker-threads", .worker_threads },
-        .{ "--cpus", .cpus },
-        .{ "--output-format", .output_format },
-        .{ "--progress", .progress },
-        .{ "--latency-correction", .latency_correction },
-        .{ "--no-tui", .no_tui },
-        .{ "--help", .help },
-        .{ "-h", .help },
-        .{ "--version", .version },
-        .{ "-V", .version },
-    };
-
-    fn named(text: []const u8) ?Flag {
-        for (names) |entry| {
-            if (std.mem.eql(u8, entry[0], text)) return entry[1];
-        }
-        return null;
-    }
-
-    fn takes_value(flag: Flag) bool {
-        return switch (flag) {
-            .urls_from_file, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
-            .cacert, .pin, .worker_threads, .cpus, .output_format => true,
-            .http2, .insecure, .progress, .latency_correction, .no_tui, .help, .version => false,
-        };
-    }
-};
-
-/// What a parse has seen so far, beside the options: each flag given, and each protocol named.
-const Seen = struct {
-    flags: std.EnumSet(Flag) = .initEmpty(),
-    http2: bool = false,
-    http_version: ?Protocol = null,
-};
 
 /// Reads `arguments`, the command line without the program's name. On an error, `refusal` names
 /// the argument. With `--help` or `--version` the other flags are not required.
@@ -178,7 +149,7 @@ pub fn parse(arguments: []const []const u8, refusal: *Refusal) ParseError!Option
     }
     refusal.argument = "";
     if (options.help or options.version) return options;
-    options.protocol = try protocol_chosen(&seen);
+    options.protocol = try flag_module.protocol_chosen(&seen);
     try require(&options);
     return options;
 }
@@ -194,47 +165,16 @@ fn take(options: *Options, seen: *Seen, rest: []const []const u8) ParseError!usi
         return 0;
     }
     const flag = Flag.named(argument) orelse return error.UnknownFlag;
-    // `--pin` may repeat. Each other flag is given once.
-    if (flag != .pin and seen.flags.contains(flag)) return error.Repeated;
+    // `--pin` and `-H` may repeat. Each other flag is given once.
+    if (flag != .pin and flag != .header and seen.flags.contains(flag)) return error.Repeated;
     seen.flags.insert(flag);
     if (!flag.takes_value()) {
-        try apply(options, seen, flag, "");
+        try flag_module.apply(options, seen, flag, "");
         return 0;
     }
     if (rest.len == 1) return error.MissingValue;
-    try apply(options, seen, flag, rest[1]);
+    try flag_module.apply(options, seen, flag, rest[1]);
     return 1;
-}
-
-fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) ParseError!void {
-    switch (flag) {
-        .urls_from_file => options.urls_file = try value_module.non_empty(value),
-        .cacert => options.cacert = try value_module.non_empty(value),
-        .duration => options.seconds = try value_module.seconds_of(value, constants.seconds_max),
-        .warmup => options.warmup_seconds = try value_module.seconds_of(value, constants.warmup_seconds_max),
-        .rate => options.rate = try value_module.number(u64, value, constants.rate_max),
-        .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
-        .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
-        .worker_threads => options.worker_threads = try value_module.number(u32, value, constants.workers_max),
-        .http2 => seen.http2 = true,
-        .http_version => seen.http_version = try value_module.protocol_of(value),
-        .pin => try value_module.add_pin(options, value),
-        .cpus => try value_module.add_cores(options, value),
-        .output_format => options.output_format = try value_module.format_of(value),
-        .insecure => options.insecure = true,
-        .progress => options.progress = true,
-        .help => options.help = true,
-        .version => options.version = true,
-        // Accepted: paila always times from the plan, and has no live terminal UI.
-        .latency_correction, .no_tui => {},
-    }
-}
-
-/// The protocol that `--http2` and `--http-version` name together: h11 with neither.
-fn protocol_chosen(seen: *const Seen) ParseError!Protocol {
-    const version = seen.http_version orelse return if (seen.http2) .h2 else .h11;
-    if (seen.http2 and version != .h2) return error.ConflictingProtocols;
-    return version;
 }
 
 /// The checks that read more than one flag.
@@ -246,6 +186,7 @@ fn require(options: *const Options) ParseError!void {
     if (options.connections == 0) return error.MissingConnections;
     if (options.insecure and options.pins_count == 0) return error.InsecureNeedsPin;
     if (options.cpus_count > 0 and options.worker_threads != null) return error.CpusAndWorkerThreads;
+    if (options.body != null and options.body_file != null) return error.BodyAndFile;
     assert(options.streams >= 1 and options.streams <= constants.streams_max);
 }
 
@@ -375,6 +316,29 @@ test "decision 9: --insecure needs a pin, and a pin is 64 hex digits, eight at m
     try expect_refusal(error.TooManyPins, "--pin", &(base ++ eight ++ .{ "--pin", pin_text }));
 }
 
+test "decision 24: -m, -H, -T, -d and -D say what each request carries" {
+    var refusal: Refusal = .{};
+    const plain = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "http://h/" }, &refusal);
+    try testing.expectEqualStrings("GET", plain.method_named());
+    try testing.expectEqual(0, plain.headers_count);
+    try testing.expectEqual(null, plain.body);
+    const post = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-H", "X-A: 1", "-H", "x-b: 2", "-T", "text/plain", "-d", "payload", "http://h/" }, &refusal);
+    // A body with no -m is a POST.
+    try testing.expectEqualStrings("POST", post.method_named());
+    try testing.expectEqualStrings("payload", post.body.?);
+    try testing.expectEqual(3, post.headers_count);
+    try testing.expectEqualStrings("x-b", post.header_name(1));
+    try testing.expectEqualStrings("content-type", post.header_name(2));
+    const put = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-m", "PUT", "-D", "body.bin", "http://h/" }, &refusal);
+    try testing.expectEqualStrings("PUT", put.method_named());
+    try testing.expectEqualStrings("body.bin", put.body_file.?);
+    try expect_refusal(error.BodyAndFile, "", &.{ "-q", "1", "-z", "1s", "-c", "1", "-d", "a", "-D", "f", "http://h/" });
+    try expect_refusal(error.InvalidMethod, "-m", &.{ "-m", "CONNECT" });
+    try expect_refusal(error.ReservedHeader, "-H", &.{ "-H", "Host: x" });
+    try expect_refusal(error.Repeated, "-m", &.{ "-m", "PUT", "-m", "GET" });
+    try expect_refusal(error.Repeated, "-T", &.{ "-T", "a/b", "-T", "c/d" });
+}
+
 test "decision 23: --warmup takes seconds, 0 with no flag, and its limit" {
     var refusal: Refusal = .{};
     const plain = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "http://h/" }, &refusal);
@@ -419,4 +383,6 @@ test "each error has a sentence of its own" {
 
 test {
     _ = @import("arguments_value.zig");
+    _ = @import("arguments_flag.zig");
+    _ = @import("arguments_request.zig");
 }

@@ -61,6 +61,9 @@ pub fn write(
         .seconds = options.seconds,
         .connections = options.connections,
         .streams = options.streams,
+        .method = options.method_named(),
+        .request_headers = options.headers_count,
+        .body_bytes = context.parts.body.len,
         .workers_asked = options.worker_threads,
         .workers = @intCast(workers.len),
         .counts = .{

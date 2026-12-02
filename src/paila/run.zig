@@ -12,6 +12,7 @@ const stdx = @import("stdx");
 const worker_module = @import("worker");
 const constants = @import("constants.zig");
 const memory = @import("memory.zig");
+const request_parts = @import("request_parts.zig");
 const system_clock = @import("system_clock.zig");
 const progress = @import("run_progress.zig");
 const summary = @import("run_summary.zig");
@@ -24,6 +25,8 @@ pub const Context = struct {
     cpu_features: stdx.platform.CpuFeatures,
     /// How the run's numbers are made, which the report writes (decision 22).
     environment: report.Environment,
+    /// What each request carries beside its URL (decision 24).
+    parts: request_parts.Parts,
 };
 
 /// Runs the plan of `options` against `address` with workers of type `Worker`, and returns the
@@ -53,6 +56,9 @@ pub fn run(
             .streams = options.streams,
             .paths = parsed.paths,
             .authority = parsed.origin.authority,
+            .method = options.method_named(),
+            .headers = context.parts.headers,
+            .body = context.parts.body,
             .address = address,
             .port = parsed.origin.port,
             .cpu_features = context.cpu_features,

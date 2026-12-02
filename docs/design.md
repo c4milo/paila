@@ -33,14 +33,16 @@ tool is the limit, its output says so.
 
 In scope for version one:
 
-- GET requests at a fixed rate, open loop, over h11, h2 in cleartext, h2 over TLS 1.3 and h3.
+- Requests at a fixed rate, open loop, over h11, h2 in cleartext, h2 over TLS 1.3 and h3. Each
+  is a GET, or carries the method, the headers and the body of the command line (step 11c).
 - The flags and the JSON fields that colibri's `bench/run_latency.sh` and
   `bench/report_latency.py` use.
 - A text summary for a person, and a `--progress` line each second.
 
 Out of scope for version one:
 
-- The downloads of `bench/run_bulk.sh`, a live terminal UI, and methods other than GET.
+- The downloads of `bench/run_bulk.sh`, and a live terminal UI. Step 11c brought the methods
+  other than GET into scope.
 - A closed loop, where the next request waits for the last response.
 - More than one origin in a run, and a name looked up more than once. The tool resolves the
   host of its URLs once, at the start (decision 19).
@@ -55,8 +57,8 @@ Each term below has one meaning in this project, and the code uses the same word
   `rate * seconds - 1`. The plan depends on `start_ns`, the rate and the seconds alone. No event
   of the run moves it.
 - **The start.** `start_ns`, an instant on the workers' clock after the preamble ends.
-- **The preamble.** Before the start, each connection sends one GET and waits for its response.
-  So each connection is open, and its TLS handshake is complete, before the plan runs. The
+- **The preamble.** Before the start, each connection sends one request, as the plan's are
+  (decision 24), and waits for its response. So each connection is open, and its TLS handshake is complete, before the plan runs. The
   preamble's requests enter no histogram.
 - **The window.** The requests that the tool may have in flight at once: `-p` for each
   connection, 1 when absent. Over h2 and h3 they are streams. Over h11 they are a pipeline: the
@@ -289,6 +291,11 @@ paila [flags] [<url>]
 | Flag | Meaning |
 | --- | --- |
 | `--urls-from-file <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
+| `-m <method>` | The method of each request: `GET`, or `POST` when the run has a body and no `-m`. A token, and not `CONNECT`. |
+| `-H "<name>: <value>"` | A header of each request. It may repeat, 16 times at most. The tool refuses a header that the client writes itself, such as `host`. |
+| `-T <type>` | The header `content-type`. It counts among the 16. |
+| `-d <body>` | The body of each request, as given. |
+| `-D <file>` | The body of each request, from a file of 1 MiB at most. Not with `-d`. |
 | `-z <n>s` | The seconds of the plan. |
 | `--warmup <n>s` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
 | `-q <rate>` | The requests a second, for all workers together. Required. |
@@ -331,6 +338,9 @@ paila [flags] [<url>]
   - The tool asks for the name as the URL writes it: it walks no search list.
 - The tool refuses an unknown flag, a flag given twice with two values, and a value outside its
   limit. It never ignores an argument.
+- **The request (decision 24).** Each request of a run carries the same method, headers and
+  body, and the preamble's request carries them too. A header's name is written in lowercase.
+  colibri's client writes `host` or `:authority`, and `content-length`, itself.
 - **Workers.** The tool counts the cores that the process may run on. It runs
   `min(--worker-threads, cores, connections)` workers, and the output gives both the count asked
   and the count run (decision 7).
@@ -375,6 +385,9 @@ units, and `bench/report_latency.py` reads them unchanged:
     "seconds": 5,
     "connections": 8,
     "streams": 64,
+    "method": "GET",
+    "headers": 0,
+    "bodyBytes": 0,
     "workersAsked": 4,
     "workers": 2,
     "requests": {
@@ -446,6 +459,8 @@ exact bytes of one fixed result: each time has nine digits after the point.
   `limitSignals` holds what the rule read: each count, each share and its limit. `lateTail` is
   true when the tool was not the limit and the p99.9 of its own lateness is `latenessMax` or
   more.
+- `method`, `headers` and `bodyBytes` say what each request carried: its method, the count of
+  its headers of the command line, and the bytes of its body (decision 24).
 - `warmup` holds the seconds of `--warmup` and how their requests ended. No other member
   holds them, but `perSecond`: `requests`, `summary`, each percentile and each histogram count
   the measured seconds alone, and `summary.total` starts at the first of them (decision 23).
@@ -490,6 +505,8 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
 
 - `tail` is there only when the tool was not the limit and its own lateness passes 100 µs at
   p99.9.
+- A run whose request is no plain GET has a `request` line under the first: its method, its
+  headers of the command line and the bytes of its body.
 - With `--warmup`, a `warm-up` line follows `reached`: its seconds, its requests and those
   answered.
 - A build with no `-Drelease` adds a `build` line under `machine`, and names its mode in the
@@ -549,6 +566,10 @@ owner accepted the values below on 2026-12-01.
 | `server_waited_share_max` | 0.1 | The share of requests that waited at which the server was the limit. |
 | `core_max` | 1,023 | The greatest core that `--cpus` names. |
 | `warmup_seconds_max` | 600 | The seconds of a warm-up. |
+| `headers_max` | 16 | The headers of `-H` and `-T`. |
+| `header_name_bytes_max` | 64 | One header's name. |
+| `method_bytes_max` | 32 | The method. |
+| `body_bytes_max` | 1 MiB | The body that `-D` reads. |
 
 ## 13. Build plan
 
@@ -896,6 +917,20 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     minutes. Against the h2 check: a warm-up response in the latency histogram; a warm-up send
     counted as a send of the run; a cancelled or a refused request in no row; a worker that
     hears of no warm-up; a total that starts at the warm-up; and a row with no greatest latency.
+  - **11c, the method, the headers and the body (decision 24).** `-m`, `-H`, `-T`, `-d` and
+    `-D` say what each request carries. The test server has `/post`, which answers 200 to a
+    POST or a PUT with one header, one content type and one body, and 400 to another.
+    **Check:** the unit tests of `arguments`, `paila` and `report`, and in each protocol check:
+    a POST of a body, a PUT of the same body from a file, another body and another header that
+    each get 400, a header that the client writes itself, and a file of one byte past 1 MiB.
+    Met on 2026-12-02, in the container of step 5, over each of the five protocols.
+    Mutations, each CAUGHT. Against the unit tests: a header's name that keeps its capitals,
+    or holds a space; a value that keeps the spaces around it, holds a line end, or may hold
+    no tab; a header that the client writes itself; a 17th header; `CONNECT` as a method; `-d`
+    beside `-D`; a body with no `-m` sent as a GET; `-H` that may not repeat; a body of `-d`
+    dropped; and a report that names no request. Against the h2 check: a request with no
+    header, with no body, or always a GET; a file past 1 MiB cut short; and workers that hear
+    of no method.
 
 ## 14. The checks the tool must pass
 

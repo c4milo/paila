@@ -44,6 +44,11 @@ pub const Result = struct {
     seconds: u32,
     connections: u32,
     streams: u16,
+    /// What each request carries (decision 24): its method, its headers of the command line,
+    /// and the bytes of its body.
+    method: []const u8,
+    request_headers: u32,
+    body_bytes: u64,
     /// The workers that `--worker-threads` asked for, or null with no flag, and the workers run.
     workers_asked: ?u32,
     workers: u32,

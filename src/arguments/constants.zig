@@ -27,3 +27,10 @@ pub const core_max: u16 = 1_023;
 
 /// The most seconds of a warm-up (decision 23): ten minutes.
 pub const warmup_seconds_max: u32 = 600;
+
+/// The headers of `-H` and `-T` that a run holds, and the bytes of one's name (decision 24).
+pub const headers_max: u32 = 16;
+pub const header_name_bytes_max: u32 = 64;
+
+/// The bytes of a method (decision 24): the longest registered method has 16.
+pub const method_bytes_max: u32 = 32;

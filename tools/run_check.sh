@@ -24,6 +24,8 @@ readonly ready_tries=100
 # streams of h2, or the depth of an h11 pipeline.
 readonly streams=4
 readonly streams_max=16
+# The most bytes of a body that `-D` reads: `body_bytes_max` of src/paila/constants.zig.
+readonly body_bytes_max=1048576
 # The connections of the run under `--cpus`: more than the one core it names, so the run shows
 # that one worker serves them all.
 readonly placed_connections=4
@@ -146,6 +148,28 @@ placed_run() {
   python3 "$check" placed "$scratch/placed.json" 200 "$core" "$held"
 }
 
+# What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT
+# with the header, the content type and the body of the check, and 400 to another.
+posted_runs() {
+  local carried=(-H "X-Paila: a check" -T text/plain) body="the body of the check"
+  window 2
+  run -q 200 -z 1s "${shape[@]}" "${carried[@]}" -d "$body" --output-format json "$origin:$port/post" >"$scratch/post.json"
+  python3 "$check" posted "$scratch/post.json" 200 200 POST
+  # The body from a file, under another method.
+  printf '%s' "$body" >"$scratch/body.txt"
+  run -q 200 -z 1s "${shape[@]}" "${carried[@]}" -m PUT -D "$scratch/body.txt" --output-format json "$origin:$port/post" >"$scratch/put.json"
+  python3 "$check" posted "$scratch/put.json" 200 200 PUT
+  # Another body, and another header's value: the route answers 400 to each.
+  run -q 200 -z 1s "${shape[@]}" "${carried[@]}" -d "another body, 21 long" --output-format json "$origin:$port/post" >"$scratch/body.json"
+  python3 "$check" posted "$scratch/body.json" 200 400 POST
+  run -q 200 -z 1s "${shape[@]}" -H "x-paila: other" -T text/plain -d "$body" --output-format json "$origin:$port/post" >"$scratch/header.json"
+  python3 "$check" posted "$scratch/header.json" 200 400 POST
+  # A header that the client writes itself, and a file past a body's bytes, stop the run.
+  refused 2 "the client writes this header itself" -H "Host: other" -q 200 -z 1s "${shape[@]}" "$origin:$port/ok"
+  head -c $((body_bytes_max + 1)) /dev/zero >"$scratch/long.bin"
+  refused 2 "the file holds over $body_bytes_max bytes" "${trust[@]}" -D "$scratch/long.bin" -q 200 -z 1s "${shape[@]}" "$origin:$port/post"
+}
+
 # The runs that no trust changes, which the check makes in cleartext alone.
 cleartext_runs() {
   if [ "$spoken" = h11 ]; then placed_run; fi
@@ -262,6 +286,7 @@ PAILA_STDERR="$scratch/plain.txt" python3 "$check" plain "$scratch/plain.json" 4
 window 4
 run -q 1000 -z 2s --warmup 1s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/warmed.json"
 python3 "$check" warmed "$scratch/warmed.json" 2000 1000
+posted_runs
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
 run -q 4000 -z 1s -c 4 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/wide.json"

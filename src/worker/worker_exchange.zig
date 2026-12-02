@@ -61,7 +61,8 @@ pub fn hand(worker: anytype, connection: anytype, send: *const plan.Send, preamb
     slot.queued = send.queued;
     slot.planned_ns = send.planned_ns;
     slot.sent_ns = 0;
-    slot.request = .{ .method = "GET", .path = worker.options.paths[send.url] };
+    const options = &worker.options;
+    slot.request = .{ .method = options.method, .path = options.paths[send.url], .headers = options.headers, .body = options.body };
     // An empty headers buffer drops the response's headers, which the tool does not read.
     slot.response = .{ .body = &slot.body };
     if (send.queued and !preamble and worker.tally.measured(send.planned_ns)) worker.tally.queue_wait.record(worker.now_ns - send.planned_ns);

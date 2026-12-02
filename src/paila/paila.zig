@@ -13,6 +13,7 @@ const files = struct {
     pub const entropy = @import("entropy.zig");
     pub const environment = @import("environment.zig");
     pub const memory = @import("memory.zig");
+    pub const request_parts = @import("request_parts.zig");
     pub const resolve = @import("resolve.zig");
     pub const run = @import("run.zig");
     pub const run_progress = @import("run_progress.zig");
@@ -107,8 +108,10 @@ fn load(init: std.process.Init, options: *const arguments.Options, given: []cons
     const crypto = stdx.crypto.init(cpu_features, secure.random());
     var tls: ?worker.Tls = null;
     if (!try files.run_tls.make(io, options, &parsed.origin, init.environ_map, crypto, err, &tls)) return constants.exit_usage;
+    const parts = (try files.request_parts.make(io, options, err)) orelse return constants.exit_usage;
     const context: files.run.Context = .{
         .io = io,
+        .parts = parts,
         .out = out,
         .err = err,
         .cpu_features = cpu_features,

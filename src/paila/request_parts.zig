@@ -1,0 +1,60 @@
+//! What each request carries beside its URL (docs/decisions.md, decision 24): the headers of
+//! `-H` and `-T` as colibri's client takes them, and the body of `-d` or of `-D`'s file. The
+//! main thread makes them once, in memory that stays in place while the run lasts.
+const std = @import("std");
+const arguments = @import("arguments");
+const worker = @import("worker");
+const constants = @import("constants.zig");
+const memory = @import("memory.zig");
+
+const Writer = std.Io.Writer;
+
+pub const Parts = struct {
+    headers: []const worker.Header,
+    body: []const u8,
+};
+
+/// The headers and the body of `options`, or null once it has printed why a body's file cannot
+/// serve.
+pub fn make(io: std.Io, options: *const arguments.Options, err: *Writer) !?Parts {
+    const headers = try memory.slice(worker.Header, options.headers_count);
+    for (headers, 0..) |*header, index| header.* = .{ .name = options.header_name(index), .value = options.header_value(index) };
+    const path = options.body_file orelse return .{ .headers = headers, .body = options.body orelse "" };
+    // One byte more than a body may hold, so a file that fills the room is too long.
+    const room = try memory.slice(u8, constants.body_bytes_max + 1);
+    const bytes = std.Io.Dir.cwd().readFile(io, path, room) catch |failure| {
+        try err.print("paila: -D {s}: {t}\n", .{ path, failure });
+        return null;
+    };
+    if (bytes.len == room.len) {
+        try err.print("paila: -D {s}: the file holds over {d} bytes\n", .{ path, constants.body_bytes_max });
+        return null;
+    }
+    return .{ .headers = headers, .body = bytes };
+}
+
+test "decision 24: the headers are the options', and the body is the one of -d" {
+    var refusal: arguments.Refusal = .{};
+    const options = try arguments.parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-H", "X-A: 1", "-T", "a/b", "-d", "payload", "http://h/" }, &refusal);
+    var buffer: [64]u8 = undefined;
+    var err: Writer = .fixed(&buffer);
+    const parts = (try make(std.testing.io, &options, &err)).?;
+    try std.testing.expectEqual(2, parts.headers.len);
+    try std.testing.expectEqualStrings("x-a", parts.headers[0].name);
+    try std.testing.expectEqualStrings("1", parts.headers[0].value);
+    try std.testing.expectEqualStrings("content-type", parts.headers[1].name);
+    try std.testing.expectEqualStrings("payload", parts.body);
+    const plain = try arguments.parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "http://h/" }, &refusal);
+    const none = (try make(std.testing.io, &plain, &err)).?;
+    try std.testing.expectEqual(0, none.headers.len);
+    try std.testing.expectEqualStrings("", none.body);
+}
+
+test "decision 24: a body's file that cannot be read stops the run with its name" {
+    var refusal: arguments.Refusal = .{};
+    const options = try arguments.parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-D", "/no/such/body", "http://h/" }, &refusal);
+    var buffer: [128]u8 = undefined;
+    var err: Writer = .fixed(&buffer);
+    try std.testing.expectEqual(null, try make(std.testing.io, &options, &err));
+    try std.testing.expect(std.mem.startsWith(u8, err.buffered(), "paila: -D /no/such/body: "));
+}

@@ -12,6 +12,7 @@
     python3 tools/run_check.py batches <json> <requests> <status> <before> <after>
     python3 tools/run_check.py placed <json> <requests> <core> <cores of each thread>
     python3 tools/run_check.py warmed <json> <requests> <requests of the warm-up>
+    python3 tools/run_check.py posted <json> <requests> <status> <method>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
@@ -137,6 +138,18 @@ def warmed(data, count, warmup_count):
     # The total leaves the warm-up out: it runs from the first measured second.
     if not own["seconds"] <= data["summary"]["total"] < own["seconds"] + 0.5:
         fail(f"total is {data['summary']['total']} s for {own['seconds']} measured seconds")
+
+
+def posted(data, count, status, method):
+    """A run whose requests carry a method, two headers and a body (decision 24): the server's
+    route answers `status`, and the output says what each request carried."""
+    all_answered(data, count, status)
+    own = data["paila"]
+    if own["method"] != method or own["headers"] != 2 or own["bodyBytes"] != len("the body of the check"):
+        fail(f"the output says {own['method']}, {own['headers']} headers and {own['bodyBytes']} bytes")
+    # The preamble sends the request of the plan, so each connection passed it with that method.
+    if own["preamble"]["requests"] != own["connections"]:
+        fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
 
 
 def recorded(own):
@@ -320,6 +333,8 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode == "posted":
+        posted(data, count, last, sys.argv[5])
     elif mode == "warmed":
         warmed(data, count, last)
     elif mode == "placed":

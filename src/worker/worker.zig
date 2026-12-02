@@ -54,6 +54,7 @@ pub const cores_allowed = files.placement.cores_allowed;
 /// What the main thread names of colibri and Rotor through this module: a server's address, an
 /// event of a loop, and the alignment of a loop's memory.
 pub const Address = client.Address;
+pub const Header = client.Header;
 pub const Event = rotor.Event;
 pub const loop_alignment = rotor.memory_alignment;
 /// The bytes and the alignment of the receive buffers of a worker that speaks h3.
@@ -105,6 +106,11 @@ pub const Options = struct {
     /// The path of each URL, which the requests ask for in turn, and the origin's authority.
     paths: []const []const u8,
     authority: []const u8,
+    /// What each request carries beside its path (decision 24). Each stays in place while the
+    /// run lasts.
+    method: []const u8 = "GET",
+    headers: []const Header = &.{},
+    body: []const u8 = "",
     /// The server's address, with port 0, and the origin's port.
     address: client.Address,
     port: u16,

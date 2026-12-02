@@ -52,6 +52,9 @@ fn fixed_result() report.Result {
         .seconds = 5,
         .connections = 8,
         .streams = 16,
+        .method = "POST",
+        .request_headers = 2,
+        .body_bytes = 1_234,
         .workers_asked = 4,
         .workers = 2,
         .counts = .{ .planned = 1_000, .sent = 998, .answered = 997, .failed = 1, .refused = 1, .unanswered = 1, .queued = 8 },
@@ -131,6 +134,10 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     result.statuses = &.{.{ .status = 200, .count = 997 }};
     result.workers_asked = null;
     result.limit = .none;
+    // A plain GET: no request line.
+    result.method = "GET";
+    result.request_headers = 0;
+    result.body_bytes = 0;
     // A run with no warm-up: one row for each measured second, and no warm-up line.
     result.warmup_seconds = 0;
     result.warmup = .{ .planned = 0, .sent = 0, .answered = 0, .failed = 0, .refused = 0, .unanswered = 0, .queued = 0 };
@@ -156,6 +163,8 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     try testing.expect(std.mem.find(u8, text, ", 2 workers, io_uring\n") != null);
     try testing.expect(std.mem.find(u8, text, "  errors     none\n") != null);
     try testing.expect(std.mem.find(u8, text, "  warm-up  ") == null);
+    try testing.expect(std.mem.find(u8, text, "  request  ") == null);
+    try testing.expect(std.mem.find(u8, json, "\"method\": \"GET\",\n    \"headers\": 0,\n    \"bodyBytes\": 0,\n") != null);
     try testing.expect(std.mem.find(u8, text, "  queue      0 requests waited\n") != null);
     try testing.expect(std.mem.find(u8, text, "  limit      none: 0.0% of the requests waited for a stream, and 0.0% of the tool's own sends left late\n") != null);
     try testing.expect(std.mem.find(u8, text, "  tail  ") == null);

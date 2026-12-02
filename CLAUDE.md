@@ -115,7 +115,8 @@ Change this section when a step adds or renames a command.
   own loop, and run
   `tools/run_check.sh <paila> <stall_server> <protocol>`. The script runs the program over that
   protocol against the server and holds each run's JSON to `tools/run_check.py`: INV-1, each
-  end of a request, the version spoken, and check 2 of design §14. Over TLS and h3 the server holds
+  end of a request, the version spoken, a request with a method, headers and a body (decision
+  24), and check 2 of design §14. Over TLS and h3 the server holds
   the test-only identity of `tools/testdata/tls/`, and the script runs the checks of the trust.
   Over h3 on Linux it also reads the kernel's UDP and ECN counters around two runs (decision 20).
   It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each

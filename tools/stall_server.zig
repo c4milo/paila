@@ -59,9 +59,14 @@ const routes = .{
         .{ .get, "/h11", h11_alone },
         .{ .get, "/h2", h2_alone },
         .{ .get, "/h3", h3_alone },
+        .{ .post, "/post", post_checked },
+        .{ .put, "/post", post_checked },
     },
 };
-const Router = server.Router(App, routes, .{ .requests = requests, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
+/// The bytes of the body and of the headers that `/post` reads.
+const post_body_bytes = 4_096;
+const post_header_bytes = 1_024;
+const Router = server.Router(App, routes, .{ .requests = requests, .response_buffer_bytes = 256, .request_body_bytes = post_body_bytes, .request_header_bytes = post_header_bytes });
 const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = quic_connections }, .private);
 
 /// The test-only identity: the leaf's certificate and then the CA's, and the leaf's key.
@@ -139,6 +144,27 @@ fn ok(state: *App, _: *server.RequestContext, _: *const server.Request, response
     state.stall();
     try response.header("content-type", "text/plain");
     try response.body().writeAll(body);
+    try response.end();
+}
+
+/// What a check posts to `/post`: the header, the content type and the body. The route answers
+/// 200 to a request that carries each, with its method in the response's body, and 400 to
+/// another.
+const post_header = "x-paila";
+const post_header_value = "a check";
+const post_type = "text/plain";
+const post_body = "the body of the check";
+
+fn post_checked(_: *App, _: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    var held: [post_body.len + 1]u8 = undefined;
+    const marked = request.headers.find(post_header);
+    const typed = request.headers.find("content-type");
+    const len = try request.body.readSliceShort(&held);
+    const carries = marked != null and std.mem.eql(u8, marked.?.value, post_header_value) and
+        typed != null and std.mem.eql(u8, typed.?.value, post_type) and std.mem.eql(u8, held[0..len], post_body);
+    if (!carries) response.status = .bad_request;
+    try response.header("content-type", "text/plain");
+    try response.body().writeAll(request.method);
     try response.end();
 }
 

@@ -1,0 +1,129 @@
+//! The flags of the command line (docs/design.md §10): each one's names, whether it takes a
+//! value, and what it sets.
+const std = @import("std");
+const constants = @import("constants.zig");
+const arguments = @import("arguments.zig");
+const value_module = @import("arguments_value.zig");
+const request = @import("arguments_request.zig");
+
+const ParseError = arguments.ParseError;
+const Options = arguments.Options;
+const Protocol = arguments.Protocol;
+
+/// The flags, and what each takes.
+pub const Flag = enum {
+    urls_from_file,
+    duration,
+    warmup,
+    rate,
+    connections,
+    streams,
+    method,
+    header,
+    content_type,
+    body,
+    body_file,
+    http2,
+    http_version,
+    insecure,
+    cacert,
+    pin,
+    worker_threads,
+    cpus,
+    output_format,
+    progress,
+    latency_correction,
+    no_tui,
+    help,
+    version,
+
+    const names = [_]struct { []const u8, Flag }{
+        .{ "--urls-from-file", .urls_from_file },
+        .{ "-z", .duration },
+        .{ "--warmup", .warmup },
+        .{ "-q", .rate },
+        .{ "-c", .connections },
+        .{ "-p", .streams },
+        .{ "-m", .method },
+        .{ "--method", .method },
+        .{ "-H", .header },
+        .{ "-T", .content_type },
+        .{ "-d", .body },
+        .{ "-D", .body_file },
+        .{ "--http2", .http2 },
+        .{ "--http-version", .http_version },
+        .{ "--insecure", .insecure },
+        .{ "--cacert", .cacert },
+        .{ "--pin", .pin },
+        .{ "--worker-threads", .worker_threads },
+        .{ "--cpus", .cpus },
+        .{ "--output-format", .output_format },
+        .{ "--progress", .progress },
+        .{ "--latency-correction", .latency_correction },
+        .{ "--no-tui", .no_tui },
+        .{ "--help", .help },
+        .{ "-h", .help },
+        .{ "--version", .version },
+        .{ "-V", .version },
+    };
+
+    pub fn named(text: []const u8) ?Flag {
+        for (names) |entry| {
+            if (std.mem.eql(u8, entry[0], text)) return entry[1];
+        }
+        return null;
+    }
+
+    pub fn takes_value(flag: Flag) bool {
+        return switch (flag) {
+            .urls_from_file, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
+            .cacert, .pin, .worker_threads, .cpus, .output_format => true,
+            .method, .header, .content_type, .body, .body_file => true,
+            .http2, .insecure, .progress, .latency_correction, .no_tui, .help, .version => false,
+        };
+    }
+};
+
+/// What a parse has seen so far, beside the options: each flag given, and each protocol named.
+pub const Seen = struct {
+    flags: std.EnumSet(Flag) = .initEmpty(),
+    http2: bool = false,
+    http_version: ?Protocol = null,
+};
+
+pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) ParseError!void {
+    switch (flag) {
+        .urls_from_file => options.urls_file = try value_module.non_empty(value),
+        .cacert => options.cacert = try value_module.non_empty(value),
+        .duration => options.seconds = try value_module.seconds_of(value, constants.seconds_max),
+        .warmup => options.warmup_seconds = try value_module.seconds_of(value, constants.warmup_seconds_max),
+        .rate => options.rate = try value_module.number(u64, value, constants.rate_max),
+        .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
+        .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
+        .worker_threads => options.worker_threads = try value_module.number(u32, value, constants.workers_max),
+        .http2 => seen.http2 = true,
+        .http_version => seen.http_version = try value_module.protocol_of(value),
+        .pin => try value_module.add_pin(options, value),
+        .method => options.method = try request.method_of(value),
+        .header => try request.add_header(options, value),
+        .content_type => try request.add_content_type(options, value),
+        // A body may be empty: `-d ""` is a POST with no content.
+        .body => options.body = value,
+        .body_file => options.body_file = try value_module.non_empty(value),
+        .cpus => try value_module.add_cores(options, value),
+        .output_format => options.output_format = try value_module.format_of(value),
+        .insecure => options.insecure = true,
+        .progress => options.progress = true,
+        .help => options.help = true,
+        .version => options.version = true,
+        // Accepted: paila always times from the plan, and has no live terminal UI.
+        .latency_correction, .no_tui => {},
+    }
+}
+
+/// The protocol that `--http2` and `--http-version` name together: h11 with neither.
+pub fn protocol_chosen(seen: *const Seen) ParseError!Protocol {
+    const version = seen.http_version orelse return if (seen.http2) .h2 else .h11;
+    if (seen.http2 and version != .h2) return error.ConflictingProtocols;
+    return version;
+}

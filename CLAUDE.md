@@ -90,7 +90,8 @@ test-<module>`.
 - `tools/` holds paila's configuration of pepegrillo's lint, complexity score and commit linter,
   and the protocol checks with their test-only server and its TLS identity. The program never
   links it.
-- `docs/` is the design set.
+- `docs/` is the design set. `docs/media/` holds the walkthrough's GIFs and MP4, which the README
+  shows and `tools/walkthrough/` writes. The lint skips it.
 - `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
   several test servers on one port, `h3_full.sh`, which loads h3 with requests that fill a
   datagram, and `no_uring.c`, which runs the program on epoll for callgrind. No check runs them.

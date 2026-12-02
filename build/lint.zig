@@ -90,6 +90,9 @@ const canary_markdown =
     \\
 ;
 
+/// The folder of the walkthrough's media, which the rules skip.
+const media_directory = "media";
+
 pub const Options = struct {
     /// Every directory the complexity score reads, beside build.zig itself.
     source_directories: []const []const u8,
@@ -117,6 +120,9 @@ pub fn add(b: *std.Build, options: Options) *std.Build.Step {
     complexity_canary_run.step.dependOn(&complexity_run.step);
 
     const tree_run = b.addRunArtifact(options.rules);
+    // docs/media holds the walkthrough's GIFs and MP4, which no rule reads, and the driver
+    // refuses a file past its size as unreadable.
+    tree_run.addArgs(&.{ "--skip-directory", media_directory });
     for (options.rule_directories) |directory| tree_run.addDirectoryArg(b.path(directory));
     for (options.rule_files) |file| tree_run.addFileArg(b.path(file));
     tree_run.step.dependOn(&complexity_canary_run.step);

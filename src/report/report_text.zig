@@ -32,6 +32,7 @@ pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
     try statuses(result, writer);
     try writer.writeAll("\n  errors     ");
     try errors(result, writer);
+    try connected(result, writer);
     try writer.writeAll("\n\n  workers    CPU ");
     for (result.worker_cpu_ns, 0..) |cpu_ns, index| {
         if (index > 0) try writer.writeAll(", ");
@@ -103,6 +104,20 @@ fn rates(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll(" requests, ");
     try format.count(writer, result.warmup.answered);
     try writer.writeAll(" answered, in no number below\n");
+}
+
+/// The connections that the clients opened, and the timeout, when the run had one (decision 26).
+fn connected(result: *const Result, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("\n  connected  ");
+    try format.count(writer, result.opened_at_start);
+    try writer.writeAll(" at the start, ");
+    try format.count(writer, result.opened_after_start);
+    try writer.writeAll(" after it");
+    if (result.timeout_ns) |timeout_ns| {
+        try writer.writeAll("; a timeout of ");
+        try format.duration(writer, timeout_ns);
+        try writer.writeAll(" from each send");
+    }
 }
 
 /// The rate of the plan, in the words of its pattern (decision 25).

@@ -119,6 +119,8 @@ Change this section when a step adds or renames a command.
   24), and check 2 of design §14. Over TLS and h3 the server holds
   the test-only identity of `tools/testdata/tls/`, and the script runs the checks of the trust.
   Over h3 on Linux it also reads the kernel's UDP and ECN counters around two runs (decision 20).
+  Over h11 in cleartext it runs against `tools/closing_server.py`, which closes each connection
+  after 50 responses (decision 26).
   It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each
   protocol. Each check runs after the one before it, and under `zig build test` after each
   other step, since check 2 holds a run to times. Measure a mutation of `src/worker` or

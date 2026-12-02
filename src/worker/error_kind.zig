@@ -15,6 +15,7 @@ pub const ErrorKind = enum {
     queue_full,
     no_response,
     preamble_failed,
+    timeout,
 
     pub const count = @typeInfo(ErrorKind).@"enum".fields.len;
 
@@ -30,6 +31,7 @@ pub const ErrorKind = enum {
             .queue_full => "queue full",
             .no_response => "no response",
             .preamble_failed => "preamble failed",
+            .timeout => "timeout",
         };
     }
 

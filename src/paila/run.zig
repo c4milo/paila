@@ -54,6 +54,7 @@ pub fn run(
             .count = pattern.requests(options.rate, options.warmup_seconds + options.seconds),
             .warmup_ns = options.warmup_seconds * constants.ns_per_s,
             .pattern = pattern,
+            .timeout_ns = options.timeout_ns,
             .protocol = protocol,
             .streams = options.streams,
             .paths = parsed.paths,

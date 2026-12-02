@@ -152,6 +152,39 @@ fn preamble_ended(worker: anytype, answered: bool) void {
 
 /// Ends each request still in flight, with no event: the drain's end, or the preamble's. Returns
 /// how many it ended.
+/// Ends each request of the plan whose timeout has passed (decision 26), at most once each
+/// scan period. A request counts from its send instant, or from its planned instant while it
+/// waits to be sent. It ends `failed`, with the cause `timeout`, and frees its stream.
+pub fn expire(worker: anytype) void {
+    const timeout_ns = worker.options.timeout_ns orelse return;
+    if (worker.now_ns < worker.timeout_scan_ns) return;
+    worker.timeout_scan_ns = worker.now_ns + @max(timeout_ns / constants.timeout_scan_divisor, constants.timeout_scan_ns_min);
+    for (worker.memory.connections) |*connection| {
+        for (&connection.slots) |*slot| {
+            if (past_timeout(worker.now_ns, slot, timeout_ns)) expire_one(worker, connection, slot);
+        }
+    }
+}
+
+/// Whether the request of `slot` has had no response for `timeout_ns`: from its send instant,
+/// or from its planned instant while it waits to be sent.
+fn past_timeout(now_ns: u64, slot: anytype, timeout_ns: u64) bool {
+    if (slot.state == .free or slot.preamble) return false;
+    const from_ns = if (slot.state == .sent) slot.sent_ns else slot.planned_ns;
+    return now_ns -| from_ns >= timeout_ns;
+}
+
+fn expire_one(worker: anytype, connection: anytype, slot: anytype) void {
+    connection.client.cancel(slot.id, worker.now_ns);
+    slot.state = .free;
+    connection.dirty = true;
+    worker.tally.count_end(slot.planned_ns, .failed);
+    worker.tally.count_error_at(slot.planned_ns, .timeout);
+    // The stream passes to the oldest request of the queue, as when a response ends.
+    const next = worker.pacer.finished(connection.index, .failed) orelse return;
+    dispatch(worker, next);
+}
+
 pub fn cancel_all(worker: anytype) u32 {
     var cancelled: u32 = 0;
     for (worker.memory.connections) |*connection| {

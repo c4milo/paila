@@ -39,6 +39,9 @@ pub const Options = struct {
     ramp_to: ?u64 = null,
     connections: u32 = 0,
     streams: u16 = 1,
+    /// `-t`: the time from a request's send at which the tool cancels it, or null for none
+    /// (decision 26).
+    timeout_ns: ?u64 = null,
     protocol: Protocol = .h11,
     /// What each request carries (decision 24). `-m`: the method, GET with no flag, and POST
     /// with a body and no flag. `-H` and `-T`: the headers, each name in lowercase in
@@ -117,6 +120,7 @@ pub const ParseError = error{
     PatternsConflict,
     SeedNeedsRandom,
     RampAndWarmup,
+    BurstsTooFast,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
@@ -152,6 +156,7 @@ pub fn message(err: ParseError) []const u8 {
         error.PatternsConflict => "give one of bursts, --arrivals random and --ramp-to",
         error.SeedNeedsRandom => "--seed is the seed of --arrivals random",
         error.RampAndWarmup => "a ramp starts at its first rate, so give no --warmup beside it",
+        error.BurstsTooFast => "the bursts send more than 10,000,000 requests a second",
     };
 }
 
@@ -210,6 +215,7 @@ fn require_pattern(options: *const Options) ParseError!void {
     if (patterns > 1) return error.PatternsConflict;
     if (options.seed != null and !options.random) return error.SeedNeedsRandom;
     if (options.ramp_to != null and options.warmup_seconds > 0) return error.RampAndWarmup;
+    if (bursts and @as(u128, options.burst_count) * constants.ns_per_s > @as(u128, constants.rate_max) * options.burst_period_ns) return error.BurstsTooFast;
 }
 
 /// The checks that read more than one flag.
@@ -288,8 +294,8 @@ test "design §10: each limit takes its last valid value and refuses the next" {
     try testing.expectEqual(constants.rate_max, (try parse(&(.{ "-q", "10000000", "-z", "1s", "-c", "1" } ++ tail), &refusal)).rate);
     try expect_refusal(error.OutOfRange, "-q", &(.{ "-q", "10000001", "-z", "1s", "-c", "1" } ++ tail));
     try expect_refusal(error.OutOfRange, "-q", &(.{ "-q", "0", "-z", "1s", "-c", "1" } ++ tail));
-    try testing.expectEqual(constants.seconds_max, (try parse(&(.{ "-q", "1", "-z", "3600s", "-c", "1" } ++ tail), &refusal)).seconds);
-    try expect_refusal(error.OutOfRange, "-z", &(.{ "-q", "1", "-z", "3601s", "-c", "1" } ++ tail));
+    try testing.expectEqual(constants.seconds_max, (try parse(&(.{ "-q", "1", "-z", "86400s", "-c", "1" } ++ tail), &refusal)).seconds);
+    try expect_refusal(error.OutOfRange, "-z", &(.{ "-q", "1", "-z", "86401s", "-c", "1" } ++ tail));
     try testing.expectEqual(constants.connections_max, (try parse(&(.{ "-q", "1", "-z", "1s", "-c", "1024" } ++ tail), &refusal)).connections);
     try expect_refusal(error.OutOfRange, "-c", &(.{ "-q", "1", "-z", "1s", "-c", "1025" } ++ tail));
     try testing.expectEqual(constants.streams_max, (try parse(&(.{ "-q", "1", "-z", "1s", "-c", "1", "--http2", "-p", "16" } ++ tail), &refusal)).streams);
@@ -352,6 +358,19 @@ test "decision 9: --insecure needs a pin, and a pin is 64 hex digits, eight at m
     try expect_refusal(error.TooManyPins, "--pin", &(base ++ eight ++ .{ "--pin", pin_text }));
 }
 
+test "decision 26: -t takes a duration from 1 ms to an hour, and null with no flag" {
+    var refusal: Refusal = .{};
+    const plain = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "http://h/" }, &refusal);
+    try testing.expectEqual(null, plain.timeout_ns);
+    const timed = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-t", "250ms", "http://h/" }, &refusal);
+    try testing.expectEqual(250 * constants.ns_per_ms, timed.timeout_ns.?);
+    const long = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "--timeout", "1h", "http://h/" }, &refusal);
+    try testing.expectEqual(constants.timeout_ns_max, long.timeout_ns.?);
+    try expect_refusal(error.OutOfRange, "-t", &.{ "-t", "999us" });
+    try expect_refusal(error.OutOfRange, "-t", &.{ "-t", "61m" });
+    try expect_refusal(error.InvalidValue, "-t", &.{ "-t", "5" });
+}
+
 test "decision 25: one pattern at most, each with the flags it needs" {
     var refusal: Refusal = .{};
     const base = [_][]const u8{ "-z", "2s", "-c", "1", "http://h/" };
@@ -381,6 +400,10 @@ test "decision 25: one pattern at most, each with the flags it needs" {
     try expect_refusal(error.InvalidValue, "--arrivals", &.{ "--arrivals", "poisson" });
     try expect_refusal(error.OutOfRange, "--burst-delay", &.{ "--burst-delay", "99us" });
     try expect_refusal(error.OutOfRange, "--burst-rate", &.{ "--burst-rate", "100001" });
+    // 1,000 each 100 µs is 10,000,000 a second, the most; 1,001 is more.
+    const fastest = try parse(&(.{ "--burst-delay", "100us", "--burst-rate", "1000" } ++ base), &refusal);
+    try testing.expectEqual(constants.rate_max, fastest.rate);
+    try expect_refusal(error.BurstsTooFast, "", &(.{ "--burst-delay", "100us", "--burst-rate", "1001" } ++ base));
 }
 
 test "decision 24: -m, -H, -T, -d and -D say what each request carries" {

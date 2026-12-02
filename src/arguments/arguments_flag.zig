@@ -23,6 +23,7 @@ pub const Flag = enum {
     rate,
     connections,
     streams,
+    timeout,
     method,
     header,
     content_type,
@@ -54,6 +55,8 @@ pub const Flag = enum {
         .{ "-q", .rate },
         .{ "-c", .connections },
         .{ "-p", .streams },
+        .{ "-t", .timeout },
+        .{ "--timeout", .timeout },
         .{ "-m", .method },
         .{ "--method", .method },
         .{ "-H", .header },
@@ -89,7 +92,7 @@ pub const Flag = enum {
             .urls_from_file, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
             .cacert, .pin, .worker_threads, .cpus, .output_format => true,
             .method, .header, .content_type, .body, .body_file => true,
-            .burst_delay, .burst_rate, .arrivals, .seed, .ramp_to => true,
+            .burst_delay, .burst_rate, .arrivals, .seed, .ramp_to, .timeout => true,
             .http2, .insecure, .progress, .latency_correction, .no_tui, .help, .version => false,
         };
     }
@@ -120,6 +123,7 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .arrivals => options.random = try value_module.random_of(value),
         .seed => options.seed = try value_module.seed_of(value),
         .ramp_to => options.ramp_to = try value_module.number(u64, value, constants.rate_max),
+        .timeout => options.timeout_ns = try value_module.duration_ns_of(value, constants.timeout_ns_min, constants.timeout_ns_max),
         .method => options.method = try request.method_of(value),
         .header => try request.add_header(options, value),
         .content_type => try request.add_content_type(options, value),

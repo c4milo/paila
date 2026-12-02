@@ -102,6 +102,8 @@ pub const Options = struct {
     warmup_ns: u64 = 0,
     /// Where the planned instants are (decision 25).
     pattern: plan.Pattern = .even,
+    /// The time from a request's send at which the worker cancels it, or null (decision 26).
+    timeout_ns: ?u64 = null,
     protocol: Protocol,
     /// The requests one connection holds at once.
     streams: u16,
@@ -187,6 +189,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             /// colibri calls it inside a turn when the connection's handshake is complete.
             pub fn on_connected(connection: *Connection, _: *Client, _: client.Connected) void {
                 connection.connected = true;
+                // Decision 26: each connection that the client opened, at the start or after it.
+                const tally = &connection.worker.tally;
+                if (connection.worker.phase == .preamble) tally.opened_at_start += 1 else tally.opened_after_start += 1;
             }
         };
 
@@ -227,6 +232,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         preamble_start_ns: u64,
         start_ns: u64,
         drain_end_ns: u64,
+        /// The instant of the next look for a request past its timeout (decision 26).
+        timeout_scan_ns: u64,
         stop_end_ns: u64,
         cpu_start_ns: u64,
         /// The instant the worker's preamble ended, which the main thread reads. 0 until then.
@@ -270,6 +277,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             worker.preamble_start_ns = 0;
             worker.start_ns = 0;
             worker.drain_end_ns = 0;
+            worker.timeout_scan_ns = 0;
             worker.stop_end_ns = 0;
             worker.cpu_start_ns = 0;
             worker.ready_ns = .init(0);

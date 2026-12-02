@@ -10,6 +10,6 @@ pub const queue_requests_max: u32 = 262_144;
 /// The connections one worker's window counts.
 pub const connections_max: u32 = 1_024;
 
-/// The requests of one plan: `rate_max * seconds_max` of the command line, 10,000,000 requests a
-/// second for an hour.
-pub const requests_max: u64 = 36_000_000_000;
+/// The requests of one plan: `rate_max * (seconds_max + warmup_seconds_max)` of the command
+/// line, 10,000,000 requests a second for a day and ten minutes.
+pub const requests_max: u64 = 870_000_000_000;

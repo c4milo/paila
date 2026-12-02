@@ -148,6 +148,23 @@ placed_run() {
   python3 "$check" placed "$scratch/placed.json" 200 "$core" "$held"
 }
 
+# A server that closes each connection after 50 responses (decision 26), over h11: the clients
+# open their connections again, and the output counts them.
+reconnect_run() {
+  local closing_pid closing_port
+  python3 "$here/closing_server.py" >"$scratch/closing.log" 2>&1 &
+  closing_pid=$!
+  for _ in $(seq "$ready_tries"); do
+    closing_port="$(sed -n 's/^listening on port \([0-9]*\)$/\1/p' "$scratch/closing.log")"
+    if [ -n "$closing_port" ]; then break; fi
+    sleep 0.1
+  done
+  run -q 400 -z 1s -c 2 --output-format json "$origin:$closing_port/ok" >"$scratch/reconnect.json"
+  kill "$closing_pid" 2>/dev/null || true
+  wait "$closing_pid" 2>/dev/null || true
+  python3 "$check" reconnected "$scratch/reconnect.json" 400 2
+}
+
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT
 # with the header, the content type and the body of the check, and 400 to another.
 posted_runs() {
@@ -191,6 +208,7 @@ pattern_runs() {
 # The runs that no trust changes, which the check makes in cleartext alone.
 cleartext_runs() {
   if [ "$spoken" = h11 ]; then placed_run; fi
+  if [ "$spoken" = h11 ]; then reconnect_run; fi
   # One URL from a file, with the flags that colibri's bench/run_latency.sh passes.
   printf '%s:%s/ok\n\n%s:%s/ok\n' "$origin" "$port" "$origin" "$port" >"$scratch/urls.txt"
   window 4
@@ -335,6 +353,13 @@ start_server 50 1000
 window 2
 run -q 2000 -z 3s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/stall.json"
 python3 "$check" stall "$scratch/stall.json" 6000 "$connections"
+stop_server
+
+# A timeout of 100 ms against a server that stops for 300 ms each second (decision 26).
+start_server 300 1000
+window 2
+run -q 1000 -z 2s -t 100ms "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/timeout.json"
+python3 "$check" timed-out "$scratch/timeout.json" 2000 0.1
 stop_server
 
 if [ "$over_tls" = 0 ]; then

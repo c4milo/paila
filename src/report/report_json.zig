@@ -95,6 +95,9 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print("    \"rate\": {d},\n    \"seconds\": {d},\n", .{ result.rate, result.seconds });
     try writer.print("    \"connections\": {d},\n    \"streams\": {d},\n", .{ result.connections, result.streams });
     try pattern(result, writer);
+    try writer.writeAll("    \"timeout\": ");
+    if (result.timeout_ns) |timeout_ns| try format.seconds(writer, timeout_ns) else try writer.writeAll("null");
+    try writer.print(",\n    \"connectionsOpened\": {{ \"atStart\": {d}, \"afterStart\": {d} }},\n", .{ result.opened_at_start, result.opened_after_start });
     try writer.writeAll("    \"method\": ");
     try format.json_string(writer, result.method);
     try writer.print(",\n    \"headers\": {d},\n    \"bodyBytes\": {d},\n", .{ result.request_headers, result.body_bytes });

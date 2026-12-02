@@ -40,6 +40,11 @@ pub const wait_ns_min: u64 = 2_000;
 /// The longest wait of one tick, so a worker reads its phase's deadline at least this often.
 pub const tick_wait_ns_max: u64 = 100 * ns_per_ms;
 
+/// How often the worker looks for a request past its timeout (decision 26): a tenth of the
+/// timeout, and 1 ms at the least. So a request ends between its timeout and a tenth past it.
+pub const timeout_scan_divisor: u64 = 10;
+pub const timeout_scan_ns_min: u64 = ns_per_ms;
+
 /// The events one tick returns.
 pub const events_per_tick_max: u32 = 256;
 

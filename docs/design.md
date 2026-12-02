@@ -309,7 +309,8 @@ paila [flags] [<url>]
 | `-T <type>` | The header `content-type`. It counts among the 16. |
 | `-d <body>` | The body of each request, as given. |
 | `-D <file>` | The body of each request, from a file of 1 MiB at most. Not with `-d`. |
-| `-z <n>s` | The seconds of the plan. |
+| `-z <n>s` | The seconds of the plan, a day at most. |
+| `-t <time>`, `--timeout <time>` | A request ends `failed`, with the cause `timeout`, this long after its send, from `1ms` to `1h` (decision 26). None by default. |
 | `--burst-delay <time>` | The time between two bursts, from `100us` to `1h`. With `--burst-rate`, and with no `-q` (decision 25). |
 | `--burst-rate <n>` | The requests of one burst, 100,000 at most. |
 | `--arrivals <even \| random>` | `even` by default. `random` draws each gap from `--seed`. |
@@ -404,6 +405,8 @@ units, and `bench/report_latency.py` reads them unchanged:
     "connections": 8,
     "streams": 64,
     "pattern": { "name": "even" },
+    "timeout": null,
+    "connectionsOpened": { "atStart": 8, "afterStart": 0 },
     "method": "GET",
     "headers": 0,
     "bodyBytes": 0,
@@ -470,8 +473,8 @@ exact bytes of one fixed result: each time has nine digits after the point.
   oha leaves its deadline aborts out of the rate; this tool aborts nothing at the deadline
   (decision 10).
 - `errorDistribution` names each cause once: colibri's results `refused`, `reset`, `closed`,
-  `malformed`, `invalid` and `too_large`, then `queue full`, `no response` and
-  `preamble failed`.
+  `malformed`, `invalid` and `too_large`, then `queue full`, `no response`, `preamble failed`
+  and `timeout`.
 - `fromSendPercentiles` counts from each send instant, as a tool with no plan does. A run
   whose latency is far above it waited before its sends (check 2).
 - `limit` is `tool`, `server` or `none` ([§9](#9-the-limit-the-tool-or-the-server)), and
@@ -481,6 +484,9 @@ exact bytes of one fixed result: each time has nine digits after the point.
 - `pattern` names the plan's pattern, with what sets it: `burstRequests` and `burstPeriod`,
   `rateStart` and `rateEnd`, or `seed` (decision 25). `rate` is the first rate of a ramp, and
   the rate that bursts make.
+- `timeout` is the timeout of `-t` in seconds, or `null`. `connectionsOpened` counts the
+  connections that the clients opened in the preamble, and after it when a server closed one
+  (decision 26).
 - `method`, `headers` and `bodyBytes` say what each request carried: its method, the count of
   its headers of the command line, and the bytes of its body (decision 24).
 - `warmup` holds the seconds of `--warmup` and how their requests ended. No other member
@@ -529,6 +535,8 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
   p99.9.
 - `offered` names the pattern: `bursts of 100 each 250 ms`, `100 to 900 req/s in a line`, or
   `1,000 req/s at random instants of seed 7`.
+- `connected` counts the connections opened at the start and after it, and names the
+  timeout of `-t` when the run has one.
 - A run whose request is no plain GET has a `request` line under the first: its method, its
   headers of the command line and the bytes of its body.
 - With `--warmup`, a `warm-up` line follows `reached`: its seconds, its requests and those
@@ -565,7 +573,9 @@ owner accepted the values below on 2026-12-01.
 | `connections_max` | 1,024 | `-c`. |
 | `streams_max` | 16 | `-p`: the requests one colibri client connection holds, and the depth of its h11 pipeline (question 2). |
 | `rate_max` | 10,000,000 | `-q`. |
-| `seconds_max` | 3,600 | `-z`. |
+| `seconds_max` | 86,400 | `-z`: a day. |
+| `timeout_ns_min`, `timeout_ns_max` | 1 ms, 1 h | `-t`. |
+| `timeout_scan_divisor` | 10 | A request ends within a tenth past its timeout. |
 | `urls_max` | 4,096 | The lines of the URL file. |
 | `url_bytes_max` | 2,048 | One URL. |
 | `pins_max` | 8 | The `--pin` arguments. |
@@ -574,6 +584,7 @@ owner accepted the values below on 2026-12-01.
 | `resolv_conf_bytes_max` | 16 KiB | The `resolv.conf` the tool reads. |
 | `resolver_ticks_max` | 600 | The ticks of 100 ms that one question of a lookup takes at most. |
 | `queue_requests_max` | 262,144 | One worker's queue: 4 MiB. |
+| `requests_max` | 870,000,000,000 | One plan: the most rate for a day and a warm-up. |
 | `response_body_bytes_max` | 16,384 | One response's body. |
 | `start_margin_ns` | 10 ms | From the last preamble's end to the start. |
 | `preamble_ns_max` | 10 s | The preamble, which is colibri's connect bound. |
@@ -974,6 +985,28 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     written as a rate. Against the h2 check: a worker that hears of no pattern; a ramp of one
     second; and a run that drops its seed, which was NOT CAUGHT at first. The check now reads
     the seed back from the output.
+  - **11e, a timeout, the connections opened, and a day (decision 26).** `-t` ends a request
+    that has no response a time after its send. The output counts the connections that the
+    clients opened, at the start and after it. `-z` takes a day, and bursts may not pass
+    10,000,000 requests a second.
+    **Check:** the unit tests of `arguments`, `worker` and `report`, and in each protocol check
+    a timeout of 100 ms against a server that stops for 300 ms each second: the requests that
+    the stall holds end `timeout`, and no response comes more than 150 ms after its send. Each
+    plain run opens its connections at the start and none after it. Over h11 in cleartext,
+    `tools/closing_server.py` closes each connection after 50 responses, and a run of 400
+    requests on 2 connections opens at least 6 more.
+    Met on 2026-12-02, in the container of step 5. With a timeout from the send, 8 requests
+    timed out over h2 and 24 to 26 over h11, where each end closes its connection; the
+    slowest answered request still waited 0.29 s from its plan in the queue. With a timeout
+    from the plan, about 80 time out, so the check holds the count to 50.
+    Mutations, each CAUGHT. Against the unit tests: `-t` under 1 ms; bursts past the most
+    rate; no day for `-z`; a report that names no timeout or swaps the connections at and
+    after the start; and a merge that drops the connections after the start, which was NOT
+    CAUGHT at first, until the merge's test counted them. Against the h11 check: no request
+    that ends at its timeout; a timeout from the plan, NOT CAUGHT at first, until the check
+    bounded the count; a request past its timeout that keeps its stream; a timeout counted as
+    no error; a scan each 100 ms; a connection opened again that counts as one of the start;
+    and a main thread that gives no timeout.
 
 ## 14. The checks the tool must pass
 
@@ -1057,3 +1090,7 @@ beat.
 10. **The `busy` signal (decision 13).** Ruled on 2026-12-02 with the review of the command
     line: the verdict reads the send lateness alone, by a share (decision 21). Step 6 showed
     that a worker's CPU share is near 1 well below the tool's top rate.
+11. **A connection closed after each request. Open.** oha's `--disable-keepalive` opens a new
+    connection for each request, which loads a server's handshakes. colibri 0.25.0's hosted
+    client gives a program no call that closes one connection, and refuses a `connection`
+    header, so the tool cannot ask for it (decision 26). It needs a colibri issue.

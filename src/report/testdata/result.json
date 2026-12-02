@@ -20,6 +20,8 @@
     "connections": 8,
     "streams": 16,
     "pattern": { "name": "even" },
+    "timeout": 2.000000000,
+    "connectionsOpened": { "atStart": 8, "afterStart": 3 },
     "method": "POST",
     "headers": 2,
     "bodyBytes": 1234,

@@ -13,6 +13,8 @@
     python3 tools/run_check.py placed <json> <requests> <core> <cores of each thread>
     python3 tools/run_check.py warmed <json> <requests> <requests of the warm-up>
     python3 tools/run_check.py posted <json> <requests> <status> <method>
+    python3 tools/run_check.py timed-out <json> <requests> <timeout in seconds>
+    python3 tools/run_check.py reconnected <json> <requests> <connections>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -50,6 +52,19 @@ BATCH_SEGMENTS_MIN = 2
 # The share by which a second of random instants may differ from the rate: a second of a
 # Poisson process at 1,000 req/s has a spread of about 32 requests, so 10% is about 3 of them.
 RANDOM_ROW_SPREAD = 0.1
+# How far past its timeout a response from the send may come: the scan's tenth, and the run's
+# own lateness (decision 26).
+TIMEOUT_SLACK = 1.5
+# The least latency from the plan of the slowest answered request in the run with a timeout:
+# the queue holds requests through the stall of 300 ms, and they are answered after it.
+SLOWEST_OF_TIMEOUT_RUN = 0.2
+# The most requests that time out in that run. Each of its 2 streams ends a request about each
+# 100 ms of a stall, in 2 or 3 stalls, and over h11 each end closes the connection, whose next
+# request then waits for a new one: 8 to 26 in the container. A timeout from the plan ends a
+# request of the queue at each scan, about 80.
+TIMEOUTS_MAX = 50
+# The responses of a connection of tools/closing_server.py.
+CLOSING_RESPONSES = 50
 # The causes a request may end for with no response (docs/design.md §11.1).
 CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "queue full", "no response"}
 
@@ -96,6 +111,9 @@ def plain(data, count, connections, protocol):
     own = data["paila"]
     if own["protocol"] != protocol:
         fail(f"the run spoke {own['protocol']}, and the check asked for {protocol}")
+    opened = own["connectionsOpened"]
+    if opened != {"atStart": connections, "afterStart": 0}:
+        fail(f"connectionsOpened is {opened} for {connections} connections that stay open")
     if own["preamble"]["requests"] != connections or own["connections"] != connections:
         fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
     if not 1 <= own["workers"] <= connections or len(own["workerCpu"]) != own["workers"]:
@@ -182,6 +200,35 @@ def same_plan(first, second):
     rows = [[row["planned"] for row in data["paila"]["perSecond"]] for data in (first, second)]
     if rows[0] != rows[1] or first["paila"]["pattern"] != second["paila"]["pattern"]:
         fail(f"two runs of one seed planned {rows[0]} and {rows[1]}")
+
+
+def timed_out(data, count, timeout):
+    """A run against a server that stops for 300 ms each second, with a timeout (decision 26):
+    the requests that the stall holds end `timeout`, and no response from a send is later than
+    the timeout and its scan."""
+    own = data["paila"]
+    invariant(own)
+    timeouts = data["errorDistribution"].get("timeout", 0)
+    if timeouts == 0 or own["requests"]["failed"] != timeouts or own["requests"]["planned"] != count:
+        fail(f"{timeouts} requests timed out, and the run ended {own['requests']}")
+    if own["timeout"] != timeout or own["fromSendPercentiles"]["max"] > TIMEOUT_SLACK * timeout:
+        fail(f"timeout is {own['timeout']}, and a response from its send took {own['fromSendPercentiles']['max']} s")
+    # A timeout counts from the send: a request that waited in the queue through a stall is
+    # answered after it, so its latency from the plan passes the timeout.
+    if data["summary"]["slowest"] <= SLOWEST_OF_TIMEOUT_RUN:
+        fail(f"no answered request waited past the timeout: the slowest took {data['summary']['slowest']} s")
+    # A stream ends at most one request each timeout through a stall.
+    if timeouts > TIMEOUTS_MAX:
+        fail(f"{timeouts} requests timed out: a timeout counts from the send, not from the plan")
+
+
+def reconnected(data, count, connections):
+    """A run against a server that closes each connection after 50 responses (decision 26): each
+    request is answered, on connections that the clients opened again."""
+    all_answered(data, count, 200)
+    opened = data["paila"]["connectionsOpened"]
+    if opened["atStart"] != connections or opened["afterStart"] < count // CLOSING_RESPONSES - connections:
+        fail(f"connectionsOpened is {opened} for {count} requests over {connections} connections")
 
 
 def recorded(own):
@@ -354,6 +401,9 @@ def main():
         return patterned(data, sys.argv[3], [int(part) for part in sys.argv[4].split(",")])
     if mode == "same-plan":
         return same_plan(data, json.loads(pathlib.Path(sys.argv[3]).read_text()))
+    # The mode of decision 26 takes a timeout in seconds.
+    if mode == "timed-out":
+        return timed_out(data, int(sys.argv[3]), float(sys.argv[4]))
     count, last = int(sys.argv[3]), int(sys.argv[4])
     if mode == "plain":
         plain(data, count, last, sys.argv[5])
@@ -371,6 +421,8 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode == "reconnected":
+        reconnected(data, count, last)
     elif mode == "posted":
         posted(data, count, last, sys.argv[5])
     elif mode == "warmed":

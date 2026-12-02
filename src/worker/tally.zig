@@ -67,6 +67,10 @@ pub const Tally = struct {
     measure_from_ns: u64,
     /// The requests handed to the kernel.
     sent: u64,
+    /// The connections that the clients opened in the preamble, and after it, when a server
+    /// closed one (decision 26).
+    opened_at_start: u64,
+    opened_after_start: u64,
     /// The instant the last response ended, or 0 with none.
     last_end_ns: u64,
     /// The preamble: its requests, those with no response, and its time.
@@ -92,6 +96,8 @@ pub const Tally = struct {
         tally.errors = @splat(0);
         tally.counts = .{};
         tally.sent = 0;
+        tally.opened_at_start = 0;
+        tally.opened_after_start = 0;
         tally.last_end_ns = 0;
         tally.preamble_requests = 0;
         tally.preamble_failed = 0;
@@ -170,6 +176,8 @@ pub const Tally = struct {
             @field(tally.counts, field.name) += @field(other.counts, field.name);
         }
         tally.sent += other.sent;
+        tally.opened_at_start += other.opened_at_start;
+        tally.opened_after_start += other.opened_after_start;
         tally.last_end_ns = @max(tally.last_end_ns, other.last_end_ns);
         tally.preamble_requests += other.preamble_requests;
         tally.preamble_failed += other.preamble_failed;
@@ -305,7 +313,13 @@ test "decision 23: the merge adds each row, and keeps its greatest latency and l
     first_rows[1] = .{ .planned = 2, .answered = 2, .latency_sum_ns = 300, .latency_max_ns = 200, .lateness_max_ns = 9 };
     second_rows[1] = .{ .planned = 3, .answered = 1, .failed = 2, .queued = 1, .latency_sum_ns = 50, .latency_max_ns = 50, .lateness_max_ns = 40 };
     second.warmup = .{ .planned = 7, .answered = 7 };
+    first.opened_at_start = 2;
+    second.opened_at_start = 3;
+    second.opened_after_start = 5;
     first.merge(&second);
+    // Decision 26: the connections of both workers add up.
+    try testing.expectEqual(5, first.opened_at_start);
+    try testing.expectEqual(5, first.opened_after_start);
     const merged: Row = .{ .planned = 5, .answered = 3, .failed = 2, .queued = 1, .latency_sum_ns = 350, .latency_max_ns = 200, .lateness_max_ns = 40 };
     try testing.expectEqual(merged, first_rows[1]);
     try testing.expectEqual(Row{}, first_rows[0]);

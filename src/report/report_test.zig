@@ -53,6 +53,9 @@ fn fixed_result() report.Result {
         .connections = 8,
         .streams = 16,
         .pattern = .even,
+        .timeout_ns = 2_000_000_000,
+        .opened_at_start = 8,
+        .opened_after_start = 3,
         .method = "POST",
         .request_headers = 2,
         .body_bytes = 1_234,
@@ -135,6 +138,8 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     result.statuses = &.{.{ .status = 200, .count = 997 }};
     result.workers_asked = null;
     result.limit = .none;
+    // No timeout: the connected line names none.
+    result.timeout_ns = null;
     // A plain GET: no request line.
     result.method = "GET";
     result.request_headers = 0;
@@ -165,6 +170,8 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     try testing.expect(std.mem.find(u8, text, "  errors     none\n") != null);
     try testing.expect(std.mem.find(u8, text, "  warm-up  ") == null);
     try testing.expect(std.mem.find(u8, text, "  request  ") == null);
+    try testing.expect(std.mem.find(u8, text, "  connected  8 at the start, 3 after it\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"timeout\": null,\n    \"connectionsOpened\": { \"atStart\": 8, \"afterStart\": 3 },\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"method\": \"GET\",\n    \"headers\": 0,\n    \"bodyBytes\": 0,\n") != null);
     try testing.expect(std.mem.find(u8, text, "  queue      0 requests waited\n") != null);
     try testing.expect(std.mem.find(u8, text, "  limit      none: 0.0% of the requests waited for a stream, and 0.0% of the tool's own sends left late\n") != null);

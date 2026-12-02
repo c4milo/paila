@@ -695,3 +695,34 @@ The alternatives refused:
 Cost: one more pattern for each check to read, and a draw of SplitMix64 and a logarithm for each
 random request.
 
+## Decision 26
+
+**A timeout from the send, a count of connections, and a day.** The owner asked for them on
+2026-12-02, with the review of the command line.
+
+1. **`-t <time>`** ends a request that has no response this long after its send: `failed`, with
+   the cause `timeout`. A request that waits to be sent counts from its planned instant. The
+   worker looks for such requests each tenth of the timeout, so a request ends at most a tenth
+   past it. Its stream passes to the oldest request of the queue. With no `-t`, a request waits
+   for the drain's end, 5 s after the plan, as before.
+2. **`connectionsOpened`** counts the connections that the clients opened in the preamble, and
+   after it. A server that closes connections, as nginx does after `keepalive_requests`, makes
+   the clients open them again, and each handshake costs the server. The output now shows it.
+3. **`-z` takes a day**, which a soak needs, where it took an hour.
+4. **Bursts may not pass 10,000,000 requests a second**, the most of `-q`. A burst of 100,000
+   each 100 µs planned more requests than a plan holds, and an assertion halted the run.
+
+The alternatives refused:
+
+- **A timeout from the planned instant.** A request that waits behind a stall then ends before
+  it is sent, and the run measures the tool's queue. A timeout is the client's patience with a
+  response, and a client starts to wait when it sends.
+- **A connection closed after each request**, as oha's `--disable-keepalive`. colibri's client
+  opens a connection on demand, and gives a program no call that closes one, and it refuses a
+  `connection` header. It waits for a colibri call (design §16, question 11).
+- **A rate under 1 request a second.** Bursts of 1 make it: `--burst-delay 2s --burst-rate 1` is
+  0.5 req/s, evenly spaced.
+
+Cost: a scan of each stream of the worker each tenth of the timeout, and a row of 72 bytes for
+each second of a run, 6 MiB a worker for a day.
+

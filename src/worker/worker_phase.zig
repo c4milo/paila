@@ -70,11 +70,17 @@ pub fn deadline_ns(worker: anytype) u64 {
     return switch (worker.phase) {
         .preamble => worker.preamble_start_ns + constants.preamble_ns_max,
         .waiting => worker.now_ns + constants.start_poll_ns,
-        .plan => worker.pacer.next_planned_ns() orelse worker.now_ns,
-        .drain => worker.drain_end_ns,
+        .plan => @min(worker.pacer.next_planned_ns() orelse worker.now_ns, timeout_scan_ns(worker)),
+        .drain => @min(worker.drain_end_ns, timeout_scan_ns(worker)),
         .stopping => worker.stop_end_ns,
         .done => worker.now_ns,
     };
+}
+
+/// The instant of the next look for a request past its timeout, or none with no timeout.
+fn timeout_scan_ns(worker: anytype) u64 {
+    if (worker.options.timeout_ns == null) return std.math.maxInt(u64);
+    return worker.timeout_scan_ns;
 }
 
 /// The phase's own work in one cycle, after the completions and before the turns.
@@ -82,8 +88,14 @@ pub fn step(worker: anytype) void {
     switch (worker.phase) {
         .preamble => preamble(worker),
         .waiting => waiting(worker),
-        .plan => planning(worker),
-        .drain => draining(worker),
+        .plan => {
+            exchange.expire(worker);
+            planning(worker);
+        },
+        .drain => {
+            exchange.expire(worker);
+            draining(worker);
+        },
         .stopping => stopping(worker),
         .done => {},
     }

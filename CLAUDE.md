@@ -12,7 +12,9 @@ to how paila uses them.
   named limits and the numbered build plan. Cite sections by number ("design §7").
 - `docs/decisions.md`: numbered decisions, each with what it beat. An entry marked **owner** waits
   for a ruling.
-- pepegrillo's `docs/performance/`, before a change that claims a speed.
+- pepegrillo's `docs/performance/`, before a change that claims a speed, and then
+  `docs/performance.md`, paila's appendix to it: the instruments, the admission rule, what a
+  request costs, the baselines and the pitfalls.
 
 If you are about to do something a document refused, say so and stop. Do not reverse it in code.
 
@@ -87,6 +89,8 @@ test-<module>`.
   and the protocol checks with their test-only server and its TLS identity. The program never
   links it.
 - `docs/` is the design set.
+- `bench/` holds the filter of docs/performance.md: `filter.sh`, and `no_uring.c`, which runs
+  the program on epoll for callgrind. No check runs them.
 
 ## Ask before
 

@@ -2,7 +2,6 @@
 //! (`worker.zig`).
 const std = @import("std");
 const assert = std.debug.assert;
-const colibri = @import("colibri");
 const stdx = @import("stdx");
 const constants = @import("constants.zig");
 const adapter = @import("worker_adapter.zig");
@@ -93,11 +92,10 @@ fn turn_connections(worker: anytype) void {
 }
 
 fn turn(worker: anytype, connection: anytype) void {
-    const Worker = @TypeOf(worker.*);
-    var operations: [Worker.operations_per_turn_max]colibri.Operation = undefined;
+    const operations = &worker.turn_operations;
     connection.dirty = false;
     connection.wake_ns = null;
-    const turned = connection.client.turn(worker.now_ns, &operations);
+    const turned = connection.client.turn(worker.now_ns, operations);
     for (operations[0..turned.operations]) |*operation| adapter.submit(worker, connection, operation);
     switch (turned.wait) {
         .now => connection.dirty = true,

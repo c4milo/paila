@@ -14,8 +14,10 @@ const cognitive_complexity_max = "15";
 
 /// Every rule the canary must see reported: every rule tools/lint.zig registers.
 const canary_rules = [_][]const u8{
-    "heap",        "determinism",   "unbounded-loop",   "relative-import", "markdown",
-    "file-length", "magic-numbers", "static-alignment", "global-state",
+    "heap",               "determinism",    "unbounded-loop",   "relative-import",      "markdown",
+    "file-length",        "magic-numbers",  "static-alignment", "global-state",         "defer-order",
+    "unreleased-acquire", "undefined-fill", "denied-words",     "kept-options-pointer", "type-function-suffix",
+    "slow-std",
 };
 
 /// The most lines a hand-written file may hold (tools/lint.zig, file-length).
@@ -36,8 +38,28 @@ const canary_source =
     \\    var buffer: [4096]u8 = undefined;
     \\    _ = &buffer;
     \\}
+    \\const Options = struct { size: u32 };
+    \\const Kept = struct { options: *const Options };
+    \\pub fn init(kept: *Kept, options: *const Options) void {
+    \\    kept.options = options;
+    \\}
+    \\pub fn ListOf(comptime T: type) type {
+    \\    return []T;
+    \\}
+    \\pub fn copied(target: []u8, source: []const u8) void {
+    \\    std.mem.copyForwards(u8, target, source);
+    \\}
+    \\pub fn opened() !void {
+    \\    const socket = try other.open_socket();
+    \\    try other.send(socket);
+    \\}
+    \\pub fn ordered() !void {
+    \\    try other.step();
+    \\    defer release_all();
+    \\}
     \\
-++ "//\n" ** file_length_lines_max;
+    // The marker of unfinished work, spelled in two halves so this file holds no such word.
+++ "// " ++ "TO" ++ "DO: the denied-words rule refuses this line.\n" ++ "//\n" ** file_length_lines_max;
 
 /// A function that scores one over `cognitive_complexity_max`: five nested `if`s score
 /// 1 + 2 + 3 + 4 + 5, and the sixth scores 1.
@@ -102,12 +124,15 @@ pub fn add(b: *std.Build, options: Options) *std.Build.Step {
     const tree = b.addWriteFiles();
     _ = tree.add("src/canary/canary.zig", canary_source);
     _ = tree.add("docs/canary.md", canary_markdown);
+    // A script one line over the limit: file-length reads the scripts of `tools/` too.
+    _ = tree.add("tools/canary.py", "#\n" ** (file_length_lines_max + 1));
     const canary_run = b.addRunArtifact(options.rules);
     canary_run.addDirectoryArg(tree.getDirectory());
     canary_run.expectExitCode(1);
     for (canary_rules) |rule| {
         canary_run.addCheck(.{ .expect_stdout_match = b.fmt("[{s}]", .{rule}) });
     }
+    canary_run.addCheck(.{ .expect_stdout_match = "canary.py:501:1: error: [file-length]" });
     canary_run.step.dependOn(&tree_run.step);
 
     const lint_step = b.step("lint", "Score cognitive complexity, then run the rules of tools/lint.zig");

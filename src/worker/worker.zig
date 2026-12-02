@@ -226,6 +226,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         pacer: plan.Pacer,
         tally: Tally,
         local: Counters.Local,
+        /// The operations of one client's turn. The turns run one after another, so one array
+        /// serves each: in mapped memory, a safe build fills no array on each turn.
+        turn_operations: [operations_per_turn_max]colibri.Operation,
         counters: Counters,
         phase: Phase,
         /// The reading of the loop's clock in this cycle.

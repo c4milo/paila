@@ -130,9 +130,12 @@ Change this section when a step adds or renames a command.
   build alone, with the machine written beside it. The report names its build and its machine,
   and a build with no `-Drelease` says so on stderr first (decision 22).
 - Lint: `zig build lint` scores cognitive complexity over `build.zig`, `build`, `src` and
-  `tools`, then runs the rules of `tools/lint.zig`: heap, determinism, unbounded-loop,
-  relative-import, markdown, file-length, magic-numbers, static-alignment and global-state. A
-  canary tree in `build/lint.zig` proves that each rule runs.
+  `tools`, then runs the rules of `tools/lint.zig`, each one pepegrillo's: heap, determinism,
+  unbounded-loop, relative-import, markdown, file-length, magic-numbers, static-alignment,
+  global-state, defer-order, unreleased-acquire, undefined-fill, denied-words,
+  kept-options-pointer, type-function-suffix and slow-std. file-length reads the Python, shell
+  and walkthrough page of `tools/` too. A canary tree in `build/lint.zig` proves that each rule
+  runs.
 - Format: `zig build fmt`, or `zig fmt build.zig build src tools` to rewrite.
 - Report: `python3 tools/report_json_check.py src/report/testdata/result.json` reads the JSON
   of the report's fixed result as colibri's `bench/report_latency.py` reads oha's. `zig build

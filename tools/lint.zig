@@ -79,10 +79,70 @@ const markdown = rules.markdown.Rule(.{
     .trailing_whitespace = true,
 });
 
-/// file-length: a hand-written file holds 500 lines at most, its tests included.
+/// file-length: a hand-written file holds 500 lines at most, its tests included. The scripts of
+/// `tools/` keep the limit too: the checks in Python and the walkthrough's page.
 const file_length = rules.file_length.Rule(.{
-    .scope = .{ .extensions = &.{ ".zig", ".sh" }, .include_directories = &.{ "src", "tools", "build" } },
+    .scope = .{
+        .extensions = &.{ ".zig", ".sh", ".py", ".js", ".css", ".html" },
+        .include_directories = &.{ "src", "tools", "build" },
+    },
     .message_suffix = "; split the file",
+});
+
+/// defer-order: a cleanup is registered before a statement that can fail, or what the block took
+/// above it is never released.
+const defer_order = rules.defer_order.Rule(.{
+    .scope = .{ .extensions = zig_files, .include_directories = &.{ "src", "tools" } },
+});
+
+/// unreleased-acquire: a socket that a block opens is closed on each path that leaves it.
+const unreleased_acquire = rules.unreleased_acquire.Rule(.{
+    .scope = .{ .extensions = zig_files, .include_directories = &.{ "src", "tools" } },
+    .acquire_prefixes = &.{"open_socket"},
+});
+
+/// undefined-fill: a safe build fills a local array set to `undefined` on each call, so an array
+/// on a path that runs for each request costs a fill each time. A file's tests begin at its
+/// `const testing = std.testing;`.
+const undefined_fill = rules.undefined_fill.Rule(.{
+    .scope = .{ .extensions = zig_files, .include_directories = &.{"src"}, .exclude_stem_segment = "_test" },
+    .stop_at_testing_import = true,
+    // Each runs once a run: the start reads the command line, and the report writes each count.
+    .allowed = &.{
+        .{ .path = "src/paila/paila.zig", .variable = "out_buffer" },
+        .{ .path = "src/paila/paila.zig", .variable = "err_buffer" },
+        .{ .path = "src/paila/paila.zig", .variable = "given" },
+        .{ .path = "src/report/report_format.zig", .variable = "digits" },
+    },
+});
+
+/// denied-words: no marker of unfinished work, in the code, the scripts or the documents.
+const denied_words = rules.denied_words.Rule(.{
+    .scope = .{
+        .extensions = &.{ ".zig", ".md", ".sh", ".py", ".js" },
+        // This file names the words to deny them.
+        .exclude_paths = &.{"tools/lint.zig"},
+    },
+    .words = &.{ "TODO", "FIXME", "XXX", "HACK" },
+    .word_label = "unresolved marker",
+});
+
+/// kept-options-pointer: an `init` copies what it keeps of a `*const` options parameter, so the
+/// caller's options may go out of scope after it.
+const kept_options_pointer = rules.kept_options_pointer.Rule(.{
+    .scope = .{ .extensions = zig_files, .include_directories = &.{"src"} },
+});
+
+/// type-function-suffix: a public function that returns a type is named for its thing, never
+/// `...Of`.
+const type_function_suffix = rules.type_function_suffix.Rule(.{
+    .scope = .{ .extensions = zig_files, .include_directories = &.{ "src", "tools" } },
+});
+
+/// slow-std: no `std.mem.copyForwards` or `std.mem.copyBackwards`, which copy one byte a step in
+/// Zig 0.16; `@memmove` in their place.
+const slow_std = rules.slow_std.Rule(.{
+    .scope = .{ .extensions = zig_files, .include_directories = &.{ "src", "tools" } },
 });
 
 /// magic-numbers: a number over 1 has a name. A `constants.zig` is where the names are, and a
@@ -117,6 +177,13 @@ const registered = .{
     magic_numbers,
     static_alignment,
     global_state,
+    defer_order,
+    unreleased_acquire,
+    undefined_fill,
+    denied_words,
+    kept_options_pointer,
+    type_function_suffix,
+    slow_std,
 };
 
 const Linter = lint.Linter(registered);
@@ -129,8 +196,10 @@ const testing = std.testing;
 
 test "the registered rules are the rules CLAUDE.md names" {
     const expected = [_][]const u8{
-        "heap",        "determinism",   "unbounded-loop",   "relative-import", "markdown",
-        "file-length", "magic-numbers", "static-alignment", "global-state",
+        "heap",               "determinism",    "unbounded-loop",   "relative-import",      "markdown",
+        "file-length",        "magic-numbers",  "static-alignment", "global-state",         "defer-order",
+        "unreleased-acquire", "undefined-fill", "denied-words",     "kept-options-pointer", "type-function-suffix",
+        "slow-std",
     };
     try testing.expectEqual(expected.len, Linter.count);
     inline for (registered, 0..) |rule, index| {

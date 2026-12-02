@@ -27,6 +27,7 @@ SCRIPTS = [
     "scenes_stall.js",
     "scenes_features.js",
     "scenes_busy.js",
+    "scenes_grpc.js",
     "scenes_answer.js",
     "main.js",
 ]

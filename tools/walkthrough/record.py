@@ -116,6 +116,18 @@ RUNS = {
         "output": "text",
         "status": "200",
     },
+    "grpc_ok": {
+        "commands": ['paila -r 2k -d 2s -c 4 --grpc --body "a gRPC message" http://127.0.0.1:{plain}/grpc'],
+        "output": "text",
+        "status": "200",
+        "expect": r"^\s+grpc\s+0 OK\b",
+    },
+    "grpc_unavailable": {
+        "commands": ["paila -r 2k -d 2s -c 4 --grpc http://127.0.0.1:{plain}/grpc-unavailable"],
+        "output": "text",
+        "status": "200",
+        "expect": r"^\s+grpc\s+14 UNAVAILABLE\b",
+    },
     "placed": {
         "commands": [f"paila -r 1k -d 2s -c 4 --cpus {{cores}} --format json {URL}"],
         "output": "json",

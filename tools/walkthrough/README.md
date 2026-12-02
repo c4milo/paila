@@ -1,6 +1,6 @@
 # Walkthrough
 
-A video of paila's command line, about three minutes long, 1920 by 1080 at 30 frames a second.
+A video of paila's command line, about three minutes and a quarter long, 1920 by 1080 at 30 frames a second.
 Each number, each line of output and each chart in it comes from a real run that the recorder
 makes. [HyperFrames](https://github.com/heygen-com/hyperframes) 0.10.7 renders it.
 
@@ -86,13 +86,15 @@ record on a quiet machine.
    `/post`.
 7. h11, h2, h2 over TLS, and h3: each against the route that answers its version alone, with
    `--http-version`.
-8. Where the workers run: `--cpus`, and the JSON's `environment`.
-9. A worker that never sleeps: two runs at 400 req/s against a server held to core 0, the
-   workers on two other cores, one by default and one with `--busy-poll` (decision 28), side by
-   side with their lateness, their latency and their CPU.
-10. When no answer comes: `-t 100ms` against a server that stops for 300 ms each second, with
-   its `errors` and `connected` lines. Then three runs and their exit status: a value past its
-   limits, a port with no server, and a server that answers once.
+8. gRPC calls: `--grpc` against the test server's `/grpc`, which answers grpc-status 0 in its
+   trailers, and `/grpc-unavailable`, which answers 14 in its head alone (decision 31).
+9. Where the workers run: `--cpus`, and the JSON's `environment`.
+10. A worker that never sleeps: two runs at 400 req/s against a server held to core 0, the
+    workers on two other cores, one by default and one with `--busy-poll` (decision 28), side
+    by side with their lateness, their latency and their CPU.
+11. When no answer comes: `-t 100ms` against a server that stops for 300 ms each second, with
+    its `errors` and `connected` lines. Then three runs and their exit status: a value past its
+    limits, a port with no server, and a server that answers once.
 
 The closing card shows `paila --help` in two windows.
 
@@ -102,7 +104,7 @@ The closing card shows `paila --help` in two windows.
 - A caption is a line of `chapters.py`.
 - A note on a line of the report finds its line by its text with the escape codes left out, as
   `│ latency` or `LIMIT ·`, in `composition/scenes_story.js`, `scenes_stall.js`,
-  `scenes_features.js`, `scenes_busy.js` and `scenes_answer.js`.
+  `scenes_features.js`, `scenes_busy.js`, `scenes_grpc.js` and `scenes_answer.js`.
 
 Then record and render again. The page draws each frame from the time alone, so HyperFrames may
 render the frames in any order.
@@ -115,5 +117,5 @@ render the frames in any order.
   fonts from Google Fonts.
 
 HyperFrames runs with its telemetry off (`HYPERFRAMES_NO_TELEMETRY` and `DO_NOT_TRACK`) and
-installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render of the 185 s video on 4 cores took
-about 9.5 minutes.
+installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render of the 199 s video on 4 cores took
+about 10 minutes.

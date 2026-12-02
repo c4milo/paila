@@ -153,7 +153,7 @@ SCENES.request = {
     this.terminal = new Terminal(root, REPORT_BOX, { title: "paila — method, headers and body", ...REPORT_FONT });
     this.script = commandSteps(run.command, [...run.stderr, ...run.output], 0.5, { wait: 0.8 });
     this.notes = [
-      [/^\s+request\s/, "accent", "request", "The method, the count of headers from the command line, and the bytes of the body.", this.marks.request],
+      [/^\s+request\s/, "accent", "request", "The method, the count of headers, and the bytes of the body.", this.marks.request],
       [/^\s+status\s/, "green", "status", "Each request got 200: the server read the header, the type and the body.", this.marks.status],
     ].map((note) => [...note, new Note(root)]);
   },

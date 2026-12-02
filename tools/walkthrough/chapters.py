@@ -96,8 +96,19 @@ CHAPTERS = [
         ],
     },
     {
-        "id": "placed",
+        "id": "grpc",
         "number": "08",
+        "title": "gRPC calls",
+        "duration": 14.0,
+        "marks": {"lights": 6.5, "light": 1.4},
+        "captions": [
+            [0.0, "`--grpc` sends each request as a gRPC call over h2. `--body` is its message, and paila frames it."],
+            [6.5, "A gRPC server answers 200 and puts the call's status in `grpc-status`. paila counts each one."],
+        ],
+    },
+    {
+        "id": "placed",
+        "number": "09",
         "title": "Where the workers run",
         "duration": 11.0,
         "marks": {"record": 3.2, "cores": 4.0},
@@ -108,7 +119,7 @@ CHAPTERS = [
     },
     {
         "id": "busy",
-        "number": "09",
+        "number": "10",
         "title": "A worker that never sleeps",
         "duration": 16.0,
         "marks": {"lights": 5.2, "light": 2.9},
@@ -121,7 +132,7 @@ CHAPTERS = [
     },
     {
         "id": "answer",
-        "number": "10",
+        "number": "11",
         "title": "When no answer comes",
         "duration": 20.0,
         "marks": {"notes": 4.4, "note": 2.3, "cases": 9.6, "case": 1.4, "exits": 15.4},

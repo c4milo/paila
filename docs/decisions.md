@@ -540,11 +540,12 @@ worker ran 0.9 of the plan's time. It named the server when one request waited. 
 The rule now:
 
 1. `tool` when a tenth or more of the tool's own sends left 100 µs late or more. Its own sends
-   are those that found a free stream at their planned instant.
-2. Else `server` when a tenth or more of the planned requests found no free stream at their
-   planned instant: they waited in the queue, or the full queue refused them. A request that
-   waited and then had no response by the drain's end counts once (fixed on 2026-12-02: the
-   rule first added the unanswered requests too, so such a request counted twice).
+   are those that found a free stream on an open connection at their planned instant.
+2. Else `server` when a tenth or more of the planned requests found no free stream or no open
+   connection at their planned instant: they waited in the queue, the full queue refused them,
+   or their connection had to connect again first. A request that waited and then had no
+   response by the drain's end counts once (fixed on 2026-12-02: the rule first added the
+   unanswered requests too, so such a request counted twice).
 3. Else `none`.
 4. The output writes each count, each share and each limit. When the tool was not the limit and
    the p99.9 of its own lateness passes 100 µs, a `tail` line says that the latency past p99
@@ -564,6 +565,15 @@ The alternatives refused:
 
 Cost: a run whose tool is late for 5% of its sends says `none`. The shares are in the output
 for a reader who wants a stricter rule.
+
+Amended on 2026-12-02: the connection is part of the stream. A timeout ends an h11 request by
+closing its connection, and a server may close a connection after some responses. The next
+request then found a free stream on a closed connection, and left only after the client
+connected again. The rule counted that wait as the tool's own lateness: a run against a server
+that answered nothing said `the tool: 100.0%`. The worker now counts each report of a
+connection, and a send that follows a report made after its request was taken waited for the
+server. The `connected` line says how many requests waited so, and `limitSignals.waited` holds
+them.
 
 ## Decision 22
 

@@ -117,13 +117,19 @@ fn queue_wait(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll(" that left the queue");
 }
 
-/// The connections that the clients opened, and the timeout, when the run had one (decision 26).
+/// The connections that the clients opened, the requests that waited for one to connect again
+/// (decision 21), and the timeout, when the run had one (decision 26).
 fn connected(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll("\n  connected  ");
     try format.count(writer, result.opened_at_start);
     try writer.writeAll(" at the start, ");
     try format.count(writer, result.opened_after_start);
     try writer.writeAll(" after it");
+    if (result.signals.reconnected > 0) {
+        try writer.writeAll("; ");
+        try format.count(writer, result.signals.reconnected);
+        try writer.writeAll(" requests waited for a new one");
+    }
     if (result.timeout_ns) |timeout_ns| {
         try writer.writeAll("; a timeout of ");
         try format.duration(writer, timeout_ns);
@@ -202,7 +208,7 @@ fn limit(result: *const Result, writer: *Writer) Writer.Error!void {
         .server => {
             try writer.writeAll("the server: ");
             try share(writer, verdict.waited_per_mille(signals));
-            try writer.writeAll(" of the requests waited for a stream, and ");
+            try writer.writeAll(" of the requests waited for a stream or a connection, and ");
             try share(writer, verdict.constants.server_waited_per_mille_max);
             try writer.writeAll(" names the server (the tool: ");
             try share(writer, late);
@@ -211,7 +217,7 @@ fn limit(result: *const Result, writer: *Writer) Writer.Error!void {
         .none => {
             try writer.writeAll("none: ");
             try share(writer, verdict.waited_per_mille(signals));
-            try writer.writeAll(" of the requests waited for a stream, and ");
+            try writer.writeAll(" of the requests waited for a stream or a connection, and ");
             try share(writer, late);
             try writer.writeAll(" of the tool's own sends left late");
         },

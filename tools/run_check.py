@@ -227,9 +227,15 @@ def reconnected(data, count, connections):
     """A run against a server that closes each connection after 50 responses (decision 26): each
     request is answered, on connections that the clients opened again."""
     all_answered(data, count, 200)
-    opened = data["paila"]["connectionsOpened"]
+    own = data["paila"]
+    opened = own["connectionsOpened"]
     if opened["atStart"] != connections or opened["afterStart"] < count // CLOSING_RESPONSES - connections:
         fail(f"connectionsOpened is {opened} for {count} requests over {connections} connections")
+    # A request that found its connection closed waited for the server, not for the tool
+    # (decision 21): the verdict counts it with the waits.
+    signals = own["limitSignals"]
+    if signals["waited"] <= own["requests"]["queued"] + own["requests"]["refused"]:
+        fail(f"no request waited for a new connection: {signals}, {own['requests']}")
 
 
 def unanswered(data, count):
@@ -239,6 +245,11 @@ def unanswered(data, count):
     invariant(own)
     if own["requests"]["answered"] != 0 or data["errorDistribution"].get("timeout", 0) != count:
         fail(f"the run ended {own['requests']} with {data['errorDistribution']}")
+    # Each timeout closes its connection, so each later send waits for a new one or in the queue:
+    # only the first request of each connection is the tool's own send (decision 21).
+    signals = own["limitSignals"]
+    if signals["sentNotQueued"] > own["connectionsOpened"]["atStart"] or signals["waited"] < count // 2:
+        fail(f"the tool's own sends include waits for a connection: {signals}")
 
 
 def recorded(own):
@@ -249,6 +260,11 @@ def recorded(own):
     named = "tool" if signals["lateShare"] >= signals["lateShareMax"] else "server" if signals["waitedShare"] >= signals["waitedShareMax"] else "none"
     if own["limit"] != named:
         fail(f"limit is {own['limit']}, and its signals name {named}: {signals}")
+    # A request waits for a new connection only where a client opened one after the start
+    # (decision 21): with none, the waits are the queue's and the refusals.
+    requests = own["requests"]
+    if own["connectionsOpened"]["afterStart"] == 0 and signals["waited"] != requests["queued"] + requests["refused"]:
+        fail(f"no connection opened after the start, and waited is {signals['waited']}: {requests}")
     environment = own["environment"]
     if environment["build"] not in ("Debug", "ReleaseSafe") or environment["cores"] < 1 or environment["started"] < 1_735_689_600:
         fail(f"environment is {environment}")

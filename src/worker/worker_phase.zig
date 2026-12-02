@@ -24,6 +24,7 @@ pub fn open(worker: anytype) !void {
         connection.worker = worker;
         connection.index = @intCast(index);
         connection.connected = false;
+        connection.connects = 0;
         connection.dirty = false;
         connection.wake_ns = null;
         connection.stopped = false;

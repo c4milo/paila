@@ -245,7 +245,7 @@ end:
 | latency | answered request |
 | from send | answered request: the response's end minus the send instant |
 | send lateness | sent request |
-| send lateness, not queued | sent request that found a free stream at its planned instant |
+| send lateness, not queued | sent request that found a free stream on an open connection at its planned instant |
 | queue wait | request that waited in the queue |
 
 - **Layout.** Log-linear, with 3 significant digits from 1 µs to 60 s. Values up to 2,047 µs
@@ -270,12 +270,14 @@ counts on the command line, each under its named limit.
 The output says which side set what the run measured, and writes what the rule read
 (decision 21). The rule reads two shares:
 
-- `late`: of the requests that found a free stream at their planned instant, the share that
-  left `tool_lateness_ns_max`, 100 µs, late or more. No wait for a stream is in that lateness,
-  so it is the worker's own. `late` holds from `tool_late_share_max`, 0.1.
-- `waited`: of the planned requests, the share that found no free stream at their planned
-  instant: they waited in the queue, or the full queue refused them. A request that waited and
-  then had no response counts once. `waited` holds from `server_waited_share_max`, 0.1.
+- `late`: of the requests that found a free stream on an open connection at their planned
+  instant, the share that left `tool_lateness_ns_max`, 100 µs, late or more. No wait for a
+  stream or a connection is in that lateness, so it is the worker's own. `late` holds from
+  `tool_late_share_max`, 0.1.
+- `waited`: of the planned requests, the share that found no free stream or no open connection
+  at their planned instant: they waited in the queue, the full queue refused them, or their
+  connection had to connect again after a timeout or the server's close. A request that waited
+  and then had no response counts once. `waited` holds from `server_waited_share_max`, 0.1.
 
 | `late` | `waited` | The line says |
 | --- | --- | --- |
@@ -533,7 +535,7 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
   errors     none
 
   workers    CPU 0.51, 0.54 of the plan's time, on cores 2, 3
-  limit      none: 0.6% of the requests waited for a stream, and 1.0% of the tool's own sends left late
+  limit      none: 0.6% of the requests waited for a stream or a connection, and 1.0% of the tool's own sends left late
   tail       the tool's own lateness is 1.39 ms at p99.9, so the latency past p99 holds it
 
   machine    Linux 6.18.44 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores

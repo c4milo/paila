@@ -153,6 +153,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             state: State,
             preamble: bool,
             queued: bool,
+            /// The connection's `connects` when the client took the request. A send after a
+            /// later report waited for the connection to connect again (decision 21).
+            connects: u32,
             planned_ns: u64,
             sent_ns: u64,
             id: client.RequestId,
@@ -168,6 +171,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             index: u16,
             /// The client reported its connection, and no connect followed.
             connected: bool,
+            /// How many times the client reported its connection. It wraps.
+            connects: u32,
             /// The client needs a turn in this cycle.
             dirty: bool,
             /// The instant the client's last turn asked for its next, or null for none.
@@ -189,6 +194,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             /// colibri calls it inside a turn when the connection's handshake is complete.
             pub fn on_connected(connection: *Connection, _: *Client, _: client.Connected) void {
                 connection.connected = true;
+                connection.connects +%= 1;
                 // Decision 26: each connection that the client opened, at the start or after it.
                 const tally = &connection.worker.tally;
                 if (connection.worker.phase == .preamble) tally.opened_at_start += 1 else tally.opened_after_start += 1;

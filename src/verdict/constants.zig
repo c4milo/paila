@@ -9,9 +9,9 @@ pub const tool_lateness_ns_max: u64 = 100_000;
 /// worker that does not keep its plan.
 pub const tool_late_per_mille_max: u64 = 100;
 
-/// The share of the planned requests, in parts of a thousand, that waited for a stream, at or
-/// past which the server was the limit: 0.1 (decision 21). A few requests that wait behind one
-/// slow response are noise too.
+/// The share of the planned requests, in parts of a thousand, that waited for a stream or a
+/// connection, at or past which the server was the limit: 0.1 (decision 21). A few requests that
+/// wait behind one slow response are noise too.
 pub const server_waited_per_mille_max: u64 = 100;
 
 /// The parts that both shares count in.

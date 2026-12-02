@@ -59,6 +59,7 @@ pub fn hand(worker: anytype, connection: anytype, send: *const plan.Send, preamb
     slot.state = .taken;
     slot.preamble = preamble;
     slot.queued = send.queued;
+    slot.connects = connection.connects;
     slot.planned_ns = send.planned_ns;
     slot.sent_ns = 0;
     const options = &worker.options;
@@ -92,14 +93,15 @@ pub fn stamp_sends(worker: anytype) void {
             if (slot.state != .submitted) continue;
             slot.state = .sent;
             slot.sent_ns = worker.now_ns;
-            if (!slot.preamble) count_send(worker, slot);
+            if (!slot.preamble) count_send(worker, slot, slot.connects != connection.connects);
         }
     }
 }
 
 /// Counts the send of `slot`'s request: its lateness in its row, and in the histograms when the
-/// request is past the warm-up (decision 23).
-fn count_send(worker: anytype, slot: anytype) void {
+/// request is past the warm-up (decision 23). A request that waited for its connection to
+/// connect again waited for the server, so its lateness is not the tool's own (decision 21).
+fn count_send(worker: anytype, slot: anytype, reconnected: bool) void {
     const lateness_ns = worker.now_ns - slot.planned_ns;
     worker.local.count_sent(lateness_ns);
     const row = worker.tally.row(slot.planned_ns);
@@ -107,7 +109,10 @@ fn count_send(worker: anytype, slot: anytype) void {
     if (!worker.tally.measured(slot.planned_ns)) return;
     worker.tally.sent += 1;
     worker.tally.send_lateness.record(lateness_ns);
-    if (!slot.queued) worker.tally.send_lateness_not_queued.record(lateness_ns);
+    if (slot.queued) return;
+    if (reconnected) {
+        worker.tally.reconnected += 1;
+    } else worker.tally.send_lateness_not_queued.record(lateness_ns);
 }
 
 /// An exchange ended: colibri calls the connection's handler inside a turn.
@@ -152,8 +157,6 @@ fn preamble_ended(worker: anytype, failure: ?ErrorKind) void {
     worker.tally.count_error(.preamble_failed);
 }
 
-/// Ends each request still in flight, with no event: the drain's end, or the preamble's. Returns
-/// how many it ended.
 /// Ends each request of the plan whose timeout has passed (decision 26), at most once each
 /// scan period. A request counts from its send instant, or from its planned instant while it
 /// waits to be sent. It ends `failed`, with the cause `timeout`, and frees its stream.
@@ -187,6 +190,8 @@ fn expire_one(worker: anytype, connection: anytype, slot: anytype) void {
     dispatch(worker, next);
 }
 
+/// Ends each request still in flight, with no event: the drain's end, or the preamble's. Returns
+/// how many it ended.
 pub fn cancel_all(worker: anytype) u32 {
     var cancelled: u32 = 0;
     for (worker.memory.connections) |*connection| {

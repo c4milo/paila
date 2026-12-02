@@ -938,18 +938,28 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
     server's limit over h3 and not the tool's. This machine has no oha with h3 to compare.
 - **Step 9, `--progress`.** **Check:** the counters agree with the final report, and check 5 on
   the judge.
-- **Step 10, the judge.** A colibri branch whose `bench/run_latency.sh` runs the tool in place of
-  oha, through `bench.yml`'s `latency` input. **Check:** checks 3, 4 and 5 below.
+- **Step 10, the judge.** A colibri branch whose `bench/run_latency.sh` runs the tool beside
+  oha, in turns, through `bench.yml`'s `latency` input. **Check:** checks 3, 4 and 5 below.
 
 No step needs what colibri v0.25.0 lacks: the tool speaks h11, h2 and h3. The bench's shape of
 64 streams on a connection waits for question 2.
 
-What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
+What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its commit `bac3087`:
 
-- `--worker-threads` may stay 4. The tool runs 2 workers on its 2 cores and says so.
-- `--insecure` gains what question 3 rules, such as one `--pin` argument.
-- The script builds the tool from a pinned commit. A private repository needs a token in the
-  workflow (question 1).
+- `bench/run_latency_paila.sh` builds the tool at a pinned commit, from github.com, which is
+  public, so the workflow needs no token (question 1).
+- At each rate oha loads a server, and then the tool loads it at the same rate, over the same
+  URLs, for the same seconds, on the same 2 cores, with `--cpus 2,3`. It loads colibri, chi and
+  axum, as check 3 names them. Over h2, h2-tls and h3 it holds 32 connections of 16 streams,
+  where oha holds 8 of 64: 512 requests at once each.
+- Over h2-tls and h3 the URLs name an address, so the tool trusts the test identity's key with
+  `--pin-only --pin` (question 3).
+- The tool's JSON keeps oha's members, so `bench/report_latency.py` reads each of its loads as a
+  row `<server>@paila`. That report judged a load tool by its CPU share, which the tool's polls
+  fill (decision 28). It now reads the tool's own `limit` for those rows.
+- Check 4 asks for each worker's CPU share under 0.9, which decision 28 makes no measure of the
+  tool's limit. The step judges the ceiling by the send lateness and the tool's own `limit`, and
+  reports the CPU share beside them.
 
 - **Step 11, the review of the command line.** The owner asked for a review on 2026-12-02, and
   for each of its 14 findings. Each part below is one commit.

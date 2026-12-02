@@ -1,14 +1,19 @@
 //! A test-only server for check 2 of docs/design.md §14: it answers `GET /ok` with 200 and
 //! `ok\n`, and stops for a time once a period. `GET /h11`, `GET /h2` and `GET /h3` answer the
-//! same to a request over that version alone, and 505 to another. It serves h11 and h2 in cleartext on colibri's own loop,
-//! binds a port that the system chooses, and prints `listening on port <port>`.
+//! same to a request over that version alone, and 505 to another. It serves h11 and h2 in
+//! cleartext on colibri's own loop, and prints `listening on port <port>`.
 //!
-//!   stall_server [--tls] [<stall ms> [<period ms>]]
+//!   stall_server [--tls] [--port <port>] [<stall ms> [<period ms>]]
 //!
-//! With `--tls` it serves h11 and h2 over TLS, as ALPN selects, and h3 on the UDP socket of the
-//! same port, under the test-only identity of `tools/testdata/tls/`. With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
-//! inside a route, so no connection is read or answered while it lasts. This program is
-//! developer tooling: paila never links it, so it may read a clock.
+//! - With `--tls` it serves h11 and h2 over TLS, as ALPN selects, and h3 on the UDP socket of the
+//!   same port, under the test-only identity of `tools/testdata/tls/`.
+//! - With `--port` it binds that port, and else one that the system chooses. colibri's listener
+//!   shares its port, so several servers on one port serve one load on a core each
+//!   (docs/performance.md).
+//! - With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
+//!   inside a route, so no connection is read or answered while it lasts.
+//!
+//! This program is developer tooling: paila never links it, so it may read a clock.
 const std = @import("std");
 const colibri = @import("colibri");
 const stdx = @import("stdx");
@@ -69,15 +74,40 @@ var router: Router align(@alignOf(Router)) = undefined;
 var http_server: Server align(@alignOf(Server)) = undefined;
 var app: App align(@alignOf(App)) = undefined;
 
+/// What the command line asks for.
+const Asked = struct {
+    with_tls: bool,
+    port: u16,
+    stall_ms: u32,
+    period_ms: u32,
+
+    /// Reads `[--tls] [--port <port>] [<stall ms> [<period ms>]]`.
+    fn read(arguments: *std.process.Args.Iterator) !Asked {
+        var asked: Asked = .{ .with_tls = false, .port = 0, .stall_ms = 0, .period_ms = period_ms_default };
+        var next = arguments.next();
+        if (next != null and std.mem.eql(u8, next.?, "--tls")) {
+            asked.with_tls = true;
+            next = arguments.next();
+        }
+        if (next != null and std.mem.eql(u8, next.?, "--port")) {
+            asked.port = try std.fmt.parseInt(u16, arguments.next() orelse return error.PortMissing, 10);
+            next = arguments.next();
+        }
+        if (next) |text| asked.stall_ms = try std.fmt.parseInt(u32, text, 10);
+        if (arguments.next()) |text| asked.period_ms = try std.fmt.parseInt(u32, text, 10);
+        if (asked.period_ms == 0 or asked.stall_ms >= asked.period_ms) return error.StallNotShorterThanPeriod;
+        return asked;
+    }
+};
+
 pub fn main(init: std.process.Init) !void {
     var arguments = std.process.Args.Iterator.init(init.minimal.args);
     _ = arguments.next();
-    var first = arguments.next();
-    const with_tls = if (first) |text| std.mem.eql(u8, text, "--tls") else false;
-    if (with_tls) first = arguments.next();
-    const stall_ms = if (first) |text| try std.fmt.parseInt(u32, text, 10) else 0;
-    const period_ms = if (arguments.next()) |text| try std.fmt.parseInt(u32, text, 10) else period_ms_default;
-    if (period_ms == 0 or stall_ms >= period_ms) return error.StallNotShorterThanPeriod;
+    const asked = try Asked.read(&arguments);
+    const with_tls = asked.with_tls;
+    const port = asked.port;
+    const stall_ms = asked.stall_ms;
+    const period_ms = asked.period_ms;
     app = .{
         .io = init.io,
         .start_ns = std.Io.Clock.awake.now(init.io).toNanoseconds(),
@@ -90,7 +120,7 @@ pub fn main(init: std.process.Init) !void {
     _ = stdx.platform.set_data_independent_timing(cpu_features, true);
     try http_server.init(&.{
         .host = "127.0.0.1",
-        .port = 0,
+        .port = port,
         .identity = if (with_tls) .{ .chain = identity_chain_pem, .key = identity_key_pem } else null,
         .unix_seconds = @intCast(std.Io.Clock.real.now(init.io).toSeconds()),
         .engine = .{ .tls_buffer = if (with_tls) &tls_buffer else &.{}, .cpu_features = cpu_features },

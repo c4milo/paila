@@ -89,8 +89,9 @@ test-<module>`.
   and the protocol checks with their test-only server and its TLS identity. The program never
   links it.
 - `docs/` is the design set.
-- `bench/` holds the filter of docs/performance.md: `filter.sh`, and `no_uring.c`, which runs
-  the program on epoll for callgrind. No check runs them.
+- `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
+  several test servers on one port, and `no_uring.c`, which runs the program on epoll for
+  callgrind. No check runs them.
 
 ## Ask before
 

@@ -71,10 +71,63 @@ oha 1.16.0, on the container, against `stall_server`. Steps 5 to 8 of
 | Load | oha keeps pace to | The tool keeps pace to |
 | --- | ---: | ---: |
 | h11, one request a connection | 60,000 req/s, and 97,880 of 100,000 | 160,000 req/s, where the server's core fills |
-| h11, a pipeline of 16 | no pipeline | 500,000 req/s |
-| h2 in cleartext | 160,000 req/s, and 198,128 of 200,000 | 500,000 req/s |
-| h2 over TLS | 160,000 req/s, and 229,399 of 240,000 | 320,000 req/s |
+| h11, a pipeline of 16 | no pipeline | 500,000 req/s, with the server's core at 0.93 |
+| h2 in cleartext | 160,000 req/s, and 198,128 of 200,000 | 500,000 req/s against one server, and 600,000 to 800,000 against two |
+| h2 over TLS | 160,000 req/s, and 229,399 of 240,000 | 320,000 req/s, with the server's core at 0.95 |
 | h3 | not built with h3 here | 160,000 req/s, where the server's core fills |
+
+## The tool's ceiling
+
+One test server fills its core before the tool fills its two: from 240,000 req/s over h2 the
+server's core is at 0.95. So a run against one server finds the server's limit. colibri's listener
+shares its port, so `bench/ceiling.sh` runs two servers on one port, on cores 0 and 1, with the
+tool on cores 2 and 3. Over h2 in cleartext, on 32 connections of 16 streams, on the container:
+
+| Rate, req/s | Reached | Requests that waited | Lateness p50, not queued | Lateness p99, not queued | Servers' cores |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 99,998 | 0% | 23 µs | 205 µs | 0.98 |
+| 200,000 | 199,987 | 0% | 102 µs | 436 µs | 1.38 |
+| 400,000 | 399,970 | 1% | 203 µs | 644 µs | 1.60 |
+| 600,000 | 599,938 | 17% | 223 µs | 663 µs | 1.57 |
+| 800,000 | 799,879 | 28% | 294 µs | 509 µs | 1.55 |
+| 1,000,000 | 907,329 | all | 304 µs | 586 µs | 1.40 |
+| 1,200,000 | 856,078 | all | 209 µs | 306 µs | 1.41 |
+
+- **The most the tool sends** is 850,000 to 910,000 req/s on 32 connections, and 1,016,398 on 64
+  with 2,000,000 offered. The servers have room then: 1.4 to 1.5 of their 2 cores. So this limit
+  is the tool's.
+- **The tool keeps its rate** to 800,000 req/s, where it is at its edge: in a second run 64% of
+  the requests waited, and the latency p50 was 2.1 ms. At 600,000 req/s 17% waited. Past
+  800,000 the queue fills.
+- **Its sends are on time at lower rates alone.** The lateness of the requests that did not wait
+  is the tool's own. Its p50 passes 100 µs at 200,000 req/s on 32 connections. On 8 connections it
+  is 33 µs at 200,000 req/s and 58 µs at 400,000, with a p99 of 108 µs and 189 µs. A cycle turns
+  each connection's client, so more connections make a longer cycle, and a request waits for the
+  cycle's end.
+- The target of a p99.9 under 100 µs is met at no rate on the container, whose own noise is
+  larger. The judge decides it.
+
+### One server on one core
+
+The layout of the judge, on the container: one server on core 1, and the tool's two workers on
+cores 2 and 3, one each. Over h2 in cleartext:
+
+| Rate, req/s | Shape | Reached | Requests that waited | Lateness p50, not queued | Latency p50 | Latency p99 | Server's core |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 8 × 16 | 99,998 | 0.6% | 23 µs | 66 µs | 711 µs | 0.79 |
+| 200,000 | 8 × 16 | 199,996 | 1.1% | 26 µs | 89 µs | 741 µs | 0.95 |
+| 400,000 | 8 × 16 | 399,984 | 17% | 44 µs | 187 µs | 16.8 ms | 0.95 |
+| 600,000 | 8 × 16 | 599,965 | 61% | 58 µs | 294 µs | 160 ms | 0.95 |
+| 800,000 | 8 × 16 | 672,480 | all | 315 µs | 406 ms | 737 ms | 0.93 |
+| 200,000 | 32 × 16 | 199,971 | 0.9% | 30 µs | 282 µs | 2.14 ms | 0.95 |
+| 400,000 | 32 × 16 | 399,962 | 4.6% | 131 µs | 471 µs | 3.47 ms | 0.95 |
+| 600,000 | 32 × 16 | 590,592 | 48% | 176 µs | 827 µs | 63.1 ms | 0.92 |
+| 800,000 | 32 × 16 | 797,250 | 77% | 206 µs | 13.3 ms | 99.7 ms | 0.94 |
+
+- The server's core is at 0.95 from 200,000 req/s. From there the server sets each latency, and
+  past 400,000 req/s it sets the rate: the requests wait for a stream.
+- The tool keeps its rate to about 600,000 req/s in this layout, and few requests wait up to
+  400,000.
 
 ## Pitfalls
 
@@ -84,5 +137,6 @@ oha 1.16.0, on the container, against `stall_server`. Steps 5 to 8 of
 | 22,500 instructions a request filled a buffer that nothing read. | `slot.* = .{ ..., .body = undefined }` fills the 16 KiB body with 0xAA in a safe build. | On a hot path, assign the small fields one by one. |
 | A change of the worker's data moved no number. | Lists in place of scans over each connection, and the bodies out of the slots: the scans were never a cost. | Count before a change. This one was removed. |
 | Each worker's CPU share is near 1 well below the top rate. | A worker with a send to hand over does not block (decision 5). | Read the send lateness, and not the share, for the tool's limit ([design §16](design.md#16-rulings-and-open-questions) question 10). |
+| A run named a ceiling of 500,000 req/s over h2 that was the server's. | One test server fills its core at 240,000 req/s. | Find the tool's limit with `bench/ceiling.sh`, against servers that have room. |
 | The server's core is three times busier under the tool than under oha at one rate. | The tool sends each request at its planned instant, in a read of its own. oha sends in groups. | Compare a server's limit under one tool alone. |
 | A run failed check 2's times under `zig build test`. | A module compiled on the same cores. | The protocol checks run after each other step. |

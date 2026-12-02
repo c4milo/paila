@@ -649,8 +649,12 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   - The cost of a request falls as the rate rises. At 20,000 req/s a request takes four ticks
     and four turns of its client, as over h11. At 320,000 req/s it takes 0.2 to 0.3 ticks and
     1.4 to 1.8 turns: the requests of one cycle share a send, a receive and a turn.
+  - These runs find the server's limit, and not the tool's: one server's core is at 0.95 from
+    240,000 req/s. Against two servers on one port the tool keeps its rate to between 600,000
+    and 800,000 req/s, and sends 850,000 to 910,000 req/s at most
+    ([docs/performance.md](performance.md), "The tool's ceiling").
   - Each worker's CPU share is 0.98 or more from 240,000 req/s, and the tool still reaches
-    600,000. A worker with a send to hand over does not block (decision 5), so its share says
+    800,000. A worker with a send to hand over does not block (decision 5), so its share says
     that it never slept, and not that it was the limit (decision 13).
   - The server's core is at 0.83 at 100,000 req/s under the tool, and at 0.23 under oha. The
     tool sends each request at its planned instant, so each one comes in a read of its own. oha

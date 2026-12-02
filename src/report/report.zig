@@ -57,8 +57,8 @@ pub const Result = struct {
     timeout_ns: ?u64,
     opened_at_start: u64,
     opened_after_start: u64,
-    /// What each request carries (decision 24): its method, its headers of the command line,
-    /// and the bytes of its body.
+    /// What each request carries (decision 24): its method, its headers of the command line and
+    /// of `--grpc`, and the bytes of its body.
     method: []const u8,
     request_headers: u32,
     body_bytes: u64,

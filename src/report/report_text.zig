@@ -78,9 +78,11 @@ fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print(", {s}\n", .{result.backend});
     // A request that is no plain GET says what it carries (decision 24).
     if (!std.mem.eql(u8, result.method, "GET") or result.request_headers > 0 or result.body_bytes > 0) {
-        try writer.print("  request    {s}, {d} headers of the command line, a body of ", .{ result.method, result.request_headers });
-        try format.count(writer, result.body_bytes);
-        try writer.writeAll(" bytes\n");
+        try writer.print("  request    {s}, ", .{result.method});
+        try format.counted(writer, result.request_headers, "header", "headers");
+        try writer.writeAll(", a body of ");
+        try format.counted(writer, result.body_bytes, "byte", "bytes");
+        try writer.writeAll("\n");
     }
     try writer.writeAll("\n");
 }

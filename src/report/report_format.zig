@@ -31,6 +31,13 @@ pub fn count(writer: *Writer, value: u64) Writer.Error!void {
     }
 }
 
+/// A count with commas, a space, and its word: `one` for 1, and `many` for each other count.
+pub fn counted(writer: *Writer, value: u64, one: []const u8, many: []const u8) Writer.Error!void {
+    try count(writer, value);
+    try writer.writeByte(' ');
+    try writer.writeAll(if (value == 1) one else many);
+}
+
 /// `ns` with the unit that shows it in three significant digits: 850 ns, 4.20 µs, 19.0 µs,
 /// 310 µs, 2.10 ms, 1.50 s.
 pub fn duration(writer: *Writer, ns: u64) Writer.Error!void {
@@ -117,4 +124,13 @@ pub fn json_string(writer: *Writer, text: []const u8) Writer.Error!void {
 test "decision 22: a JSON string escapes a quote, a backslash and a control byte" {
     try expect_written("\"a\\\"b\\\\c\\u000ad\"", json_string, .{@as([]const u8, "a\"b\\c\nd")});
     try expect_written("\"\"", json_string, .{@as([]const u8, "")});
+}
+
+test "decision 24: a count takes its word: one for 1, and many for 0 and for each other count" {
+    var buffer: [64]u8 = undefined;
+    var writer: Writer = .fixed(&buffer);
+    try counted(&writer, 1, "header", "headers");
+    try counted(&writer, 0, "byte", "bytes");
+    try counted(&writer, 1_234, "byte", "bytes");
+    try std.testing.expectEqualStrings("1 header0 bytes1,234 bytes", writer.buffered());
 }

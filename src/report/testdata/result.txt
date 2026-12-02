@@ -1,5 +1,5 @@
 paila 0.1.0 (ReleaseSafe): h2, 8 connections of 16 streams, 2 workers (4 asked), io_uring
-  request    POST, 2 headers of the command line, a body of 1,234 bytes
+  request    POST, 2 headers, a body of 1,234 bytes
 
   offered    200 req/s for 5 s: 1,000 requests
   reached    191 req/s: 997 answered, 1 failed, 1 refused, 1 unanswered

@@ -562,7 +562,7 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
 - `connected` counts the connections opened at the start and after it, and names the
   timeout of `-t` when the run has one.
 - A run whose request is no plain GET has a `request` line under the first: its method, its
-  headers of the command line and the bytes of its body.
+  headers, of the command line and of `--grpc`, and the bytes of its body.
 - A run with `--grpc` has a `grpc` line under `status`: each gRPC status with a count, by its
   number and its name, as `0 OK: 1,490, 3 INVALID_ARGUMENT: 10`, and `none` for the responses
   with no status (decision 31).

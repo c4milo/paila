@@ -50,8 +50,11 @@ fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
         try paint.label(writer, "request");
         try paint.bold(writer, .white, result.method);
         try color_on(writer, .dim);
-        try writer.print(" · {d} headers of the command line · a body of ", .{result.request_headers});
-        try paint.counted(writer, result.body_bytes, " bytes" ++ paint.reset ++ "\n");
+        try writer.writeAll(" · ");
+        try format.counted(writer, result.request_headers, "header", "headers");
+        try writer.writeAll(" · a body of ");
+        try format.counted(writer, result.body_bytes, "byte", "bytes");
+        try writer.writeAll(paint.reset ++ "\n");
     }
     try writer.writeAll("\n");
 }

@@ -194,12 +194,13 @@ reconnect_run() {
   python3 "$check" unanswered "$scratch/silent.json" 50 0
 }
 
-# A low rate (decision 28): the sends leave on time, and only --busy-poll holds a core.
+# A low rate (decision 28): the sends leave on time, and only --busy-poll holds a core. The
+# polled run's warm-up counts in no CPU share (decision 23).
 woke_runs() {
   window 2
   run -r 200 -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/woke.json"
   python3 "$check" woke "$scratch/woke.json" 400 0
-  run -r 50 -d 1s -c 1 --busy-poll --format json "$origin:$port/ok" >"$scratch/polled.json"
+  run -r 50 -d 1s --warmup 1s -c 1 --busy-poll --format json "$origin:$port/ok" >"$scratch/polled.json"
   python3 "$check" woke "$scratch/polled.json" 50 1
 }
 

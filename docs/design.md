@@ -517,6 +517,9 @@ exact bytes of one fixed result: each time has nine digits after the point.
 - `warmup` holds the seconds of `--warmup` and how their requests ended. No other member
   holds them, but `perSecond`: `requests`, `summary`, each percentile and each histogram count
   the measured seconds alone, and `summary.total` starts at the first of them (decision 23).
+- `workerCpu` holds each worker's CPU time, from its first cycle in the measured seconds to the
+  drain's end, and that time as a share of the plan's time. A warm-up's CPU time counts in
+  neither, so a busy worker's share reads near 1 with a warm-up as without one.
 - `perSecond` has one row for each second of the plan, the warm-up's first. A row counts the
   requests that were planned in its second, whenever they ended. `latencyMean` is of its
   answered requests. `latenessMax` is the greatest send lateness of its requests.

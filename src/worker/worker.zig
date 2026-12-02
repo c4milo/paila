@@ -255,7 +255,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         /// The instant of the next look for a request past its timeout (decision 26).
         timeout_scan_ns: u64,
         stop_end_ns: u64,
+        /// The thread's CPU time at the first cycle of the measured seconds, once `cpu_counted`.
         cpu_start_ns: u64,
+        cpu_counted: bool,
         /// The instant the worker's preamble ended, which the main thread reads. 0 until then.
         ready_ns: std.atomic.Value(u64),
         /// The worker's thread has ended.
@@ -300,6 +302,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             worker.timeout_scan_ns = 0;
             worker.stop_end_ns = 0;
             worker.cpu_start_ns = 0;
+            worker.cpu_counted = false;
             worker.ready_ns = .init(0);
             worker.done = .init(false);
             worker.failure = null;

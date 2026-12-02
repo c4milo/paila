@@ -62,6 +62,9 @@ RANDOM_ROW_SPREAD = 0.1
 # ReleaseSafe build alone: `zig build h11-check -Drelease`.
 WOKE_LATENESS_P50_MAX = 0.000100
 BUSY_POLL_SHARE_MIN = 0.5
+# A worker's CPU share counts the measured seconds and the drain, and no warm-up. A worker that
+# busy-polls through a warm-up as long as its plan reads about 2 where the warm-up counts.
+BUSY_POLL_SHARE_MAX = 1.3
 
 
 def plain(data, count, connections, protocol):
@@ -184,6 +187,8 @@ def woke(data, count, busy_poll):
     shares = [worker["share"] for worker in own["workerCpu"]]
     if (min(shares) >= BUSY_POLL_SHARE_MIN) != busy_poll:
         fail(f"the workers' CPU shares are {shares}, and --busy-poll is {busy_poll}")
+    if max(shares) > BUSY_POLL_SHARE_MAX:
+        fail(f"the workers' CPU shares are {shares}, over {BUSY_POLL_SHARE_MAX} of the plan's time")
 
 
 # The escape that starts each color, the one that erases a line for the live progress line, and

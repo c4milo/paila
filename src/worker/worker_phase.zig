@@ -135,12 +135,12 @@ fn waiting(worker: anytype) void {
         .streams = options.streams,
     }, worker.memory.in_flight, worker.memory.entries);
     worker.tally.begin(start_ns, options.warmup_ns);
-    worker.cpu_start_ns = cpu_time.thread_ns();
     worker.phase = .plan;
     planning(worker);
 }
 
 fn planning(worker: anytype) void {
+    count_cpu_from_measured(worker);
     exchange.take_due(worker);
     if (worker.pacer.next_planned_ns() != null) return;
     // The plan has no more requests. The drain waits for the ones in flight and in the queue.
@@ -185,8 +185,19 @@ fn draining(worker: anytype) void {
         worker.pacer.abandon(&left);
     }
     close_tally(worker);
+    count_cpu_from_measured(worker);
     worker.tally.cpu_ns = cpu_time.thread_ns() - worker.cpu_start_ns;
     stop(worker);
+}
+
+/// Starts the count of the worker's CPU time at the first cycle of the measured seconds, so a
+/// warm-up's CPU time counts in no share of the plan's time (decision 23). The drain ends no
+/// earlier than the plan's last instant, so it starts the count where no cycle of the plan did.
+fn count_cpu_from_measured(worker: anytype) void {
+    if (worker.cpu_counted) return;
+    if (worker.now_ns < worker.tally.measure_from_ns) return;
+    worker.cpu_start_ns = cpu_time.thread_ns();
+    worker.cpu_counted = true;
 }
 
 /// Asks each client to close its connection.

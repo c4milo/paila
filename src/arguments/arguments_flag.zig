@@ -12,11 +12,10 @@ const Protocol = arguments.Protocol;
 
 /// The flags, and what each takes.
 pub const Flag = enum {
-    urls_from_file,
+    urls,
     duration,
     warmup,
-    burst_delay,
-    burst_rate,
+    bursts,
     arrivals,
     seed,
     ramp_to,
@@ -30,58 +29,54 @@ pub const Flag = enum {
     body,
     body_file,
     http_version,
-    insecure,
+    pin_only,
     cacert,
     pin,
-    worker_threads,
+    workers,
     cpus,
-    output_format,
+    format,
     color,
     busy_poll,
     progress,
-    no_tui,
     help,
     version,
 
+    /// paila's own names (decision 30): a short letter says its word, and `-X` and `-H` are
+    /// curl's.
     const names = [_]struct { []const u8, Flag }{
-        .{ "--urls-from-file", .urls_from_file },
-        .{ "-z", .duration },
+        .{ "--urls", .urls },
+        .{ "-d", .duration },
         .{ "--duration", .duration },
         .{ "--warmup", .warmup },
-        .{ "--burst-delay", .burst_delay },
-        .{ "--burst-rate", .burst_rate },
+        .{ "--bursts", .bursts },
         .{ "--arrivals", .arrivals },
         .{ "--seed", .seed },
         .{ "--ramp-to", .ramp_to },
-        .{ "-q", .rate },
+        .{ "-r", .rate },
         .{ "--rate", .rate },
         .{ "-c", .connections },
         .{ "--connections", .connections },
-        .{ "-p", .streams },
+        .{ "-s", .streams },
         .{ "--streams", .streams },
         .{ "-t", .timeout },
         .{ "--timeout", .timeout },
-        .{ "-m", .method },
+        .{ "-X", .method },
         .{ "--method", .method },
         .{ "-H", .header },
         .{ "--header", .header },
-        .{ "-T", .content_type },
         .{ "--content-type", .content_type },
-        .{ "-d", .body },
-        .{ "--data", .body },
-        .{ "-D", .body_file },
-        .{ "--data-file", .body_file },
+        .{ "--body", .body },
+        .{ "--body-file", .body_file },
         .{ "--http-version", .http_version },
-        .{ "--insecure", .insecure },
+        .{ "--pin-only", .pin_only },
         .{ "--cacert", .cacert },
         .{ "--pin", .pin },
-        .{ "--worker-threads", .worker_threads },
+        .{ "--workers", .workers },
         .{ "--cpus", .cpus },
-        .{ "--output-format", .output_format },
+        .{ "--format", .format },
         .{ "--color", .color },
         .{ "--busy-poll", .busy_poll },
         .{ "--progress", .progress },
-        .{ "--no-tui", .no_tui },
         .{ "--help", .help },
         .{ "-h", .help },
         .{ "--version", .version },
@@ -97,11 +92,11 @@ pub const Flag = enum {
 
     pub fn takes_value(flag: Flag) bool {
         return switch (flag) {
-            .urls_from_file, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
-            .cacert, .pin, .worker_threads, .cpus, .output_format, .color => true,
+            .urls, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
+            .cacert, .pin, .workers, .cpus, .format, .color, .progress => true,
             .method, .header, .content_type, .body, .body_file => true,
-            .burst_delay, .burst_rate, .arrivals, .seed, .ramp_to, .timeout => true,
-            .insecure, .busy_poll, .progress, .no_tui, .help, .version => false,
+            .bursts, .arrivals, .seed, .ramp_to, .timeout => true,
+            .pin_only, .busy_poll, .help, .version => false,
         };
     }
 };
@@ -114,18 +109,17 @@ pub const Seen = struct {
 
 pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) ParseError!void {
     switch (flag) {
-        .urls_from_file => options.urls_file = try value_module.non_empty(value),
+        .urls => options.urls_file = try value_module.non_empty(value),
         .cacert => options.cacert = try value_module.non_empty(value),
         .duration => options.seconds = try value_module.whole_seconds_of(value, constants.seconds_max),
         .warmup => options.warmup_seconds = try value_module.whole_seconds_of(value, constants.warmup_seconds_max),
         .rate => options.rate = try value_module.rate_of(value, constants.rate_max),
         .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
         .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
-        .worker_threads => options.worker_threads = try value_module.number(u32, value, constants.workers_max),
+        .workers => options.workers = try value_module.number(u32, value, constants.workers_max),
         .http_version => seen.http_version = try value_module.protocol_of(value),
         .pin => try value_module.add_pin(options, value),
-        .burst_delay => options.burst_period_ns = try value_module.duration_ns_of(value, constants.burst_period_ns_min, constants.burst_period_ns_max),
-        .burst_rate => options.burst_count = try value_module.number(u64, value, constants.burst_requests_max),
+        .bursts => try value_module.bursts_of(options, value),
         .arrivals => options.random = try value_module.random_of(value),
         .seed => options.seed = try value_module.seed_of(value),
         .ramp_to => options.ramp_to = try value_module.rate_of(value, constants.rate_max),
@@ -133,16 +127,15 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .method => options.method = try request.method_of(value),
         .header => try request.add_header(options, value),
         .content_type => try request.add_content_type(options, value),
-        // A body may be empty: `-d ""` is a POST with no content.
+        // A body may be empty: `--body ""` is a POST with no content.
         .body => options.body = value,
         .body_file => options.body_file = try value_module.non_empty(value),
         .cpus => try value_module.add_cores(options, value),
-        .output_format => options.output_format = try value_module.format_of(value),
+        .format => options.format = try value_module.format_of(value),
         .color => options.color = try value_module.color_of(value),
-        .insecure => options.insecure = true,
+        .progress => options.progress = try value_module.progress_of(value),
+        .pin_only => options.pin_only = true,
         .busy_poll => options.busy_poll = true,
-        .progress => options.progress = true,
-        .no_tui => options.no_tui = true,
         .help => options.help = true,
         .version => options.version = true,
     }
@@ -155,17 +148,32 @@ pub fn protocol_chosen(seen: *const Seen) Protocol {
 
 const testing = std.testing;
 
-test "decision 29: --color takes auto, always or never, and --no-tui is kept" {
+test "decision 30: --color takes auto, always or never, and --progress live or lines" {
     var refusal: arguments.Refusal = .{};
-    const least = [_][]const u8{ "-q", "1", "-z", "1s", "-c", "1", "http://127.0.0.1:8080/" };
+    const least = [_][]const u8{ "-r", "1", "-d", "1s", "-c", "1", "http://127.0.0.1:8080/" };
     const plain = try arguments.parse(&least, &refusal);
     try testing.expectEqual(arguments.Color.auto, plain.color);
-    try testing.expect(!plain.no_tui);
+    try testing.expectEqual(null, plain.progress);
     inline for (.{ .{ "always", arguments.Color.always }, .{ "never", arguments.Color.never }, .{ "auto", arguments.Color.auto } }) |entry| {
-        const options = try arguments.parse(&(least ++ .{ "--color", entry[0], "--no-tui" }), &refusal);
+        const options = try arguments.parse(&(least ++ .{ "--color", entry[0], "--progress", "lines" }), &refusal);
         try testing.expectEqual(entry[1], options.color);
-        try testing.expect(options.no_tui);
+        try testing.expectEqual(arguments.Progress.lines, options.progress.?);
     }
+    const live = try arguments.parse(&(least ++ .{ "--progress", "live" }), &refusal);
+    try testing.expectEqual(arguments.Progress.live, live.progress.?);
     try testing.expectError(error.InvalidValue, arguments.parse(&(least ++ .{ "--color", "yes" }), &refusal));
+    try testing.expectError(error.InvalidValue, arguments.parse(&(least ++ .{ "--progress", "on" }), &refusal));
+    try testing.expectError(error.MissingValue, arguments.parse(&(least ++ .{"--progress"}), &refusal));
     try testing.expectEqualStrings("auto, always or never", arguments.form(.color));
+    try testing.expectEqualStrings("live or lines", arguments.form(.progress));
+}
+
+test "decision 30: oha's names are gone" {
+    var refusal: arguments.Refusal = .{};
+    const least = [_][]const u8{ "-r", "1", "-d", "1s", "-c", "1", "http://127.0.0.1:8080/" };
+    const gone = [_][]const u8{ "-q", "-z", "-p", "-m", "-T", "-D", "--data", "--data-file", "--urls-from-file", "--burst-delay", "--burst-rate", "--insecure", "--worker-threads", "--output-format", "--no-tui" };
+    for (gone) |name| {
+        try testing.expectError(error.UnknownFlag, arguments.parse(&(least ++ .{ name, "1" }), &refusal));
+        try testing.expectEqualStrings(name, refusal.argument);
+    }
 }

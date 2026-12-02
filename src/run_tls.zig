@@ -1,5 +1,5 @@
 //! The TLS value of a run (docs/design.md §10, decision 9): none for `http`. For `https`, the
-//! pins alone under `--insecure`, and else the anchors of `--cacert` or of the system's trust
+//! pins alone under `--pin-only`, and else the anchors of `--cacert` or of the system's trust
 //! store, with the pins if any.
 const std = @import("std");
 const stdx = @import("stdx");
@@ -31,13 +31,13 @@ pub fn make(
     if (origin.scheme != .https) return true;
     const pins: []const trust.Pin = options.pinned();
     const named = origin.host_kind == .name;
-    if (options.insecure) {
+    if (options.pin_only) {
         tls.* = trust.pinned(crypto, pins, if (named) origin.host else null);
         return true;
     }
     if (!named) {
         // colibri's chain check matches a DNS name of the certificate, and no address.
-        try err.print("paila: {s}: an https URL whose host is an address needs --insecure --pin: a chain is checked against a name\n", .{origin.host});
+        try err.print("paila: {s}: an https URL whose host is an address needs --pin-only --pin: a chain is checked against a name\n", .{origin.host});
         return false;
     }
     const room = try memory.slice(u8, constants.trust_store_bytes_max);

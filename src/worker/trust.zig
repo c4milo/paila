@@ -36,7 +36,7 @@ pub fn web_pki(crypto: stdx.crypto.Context, trusted: []const Anchor, server_name
     };
 }
 
-/// The value of a run under `--insecure`: the server must hold a key that one of `pins` names,
+/// The value of a run under `--pin-only`: the server must hold a key that one of `pins` names,
 /// and no chain, date or name is judged. `server_name` is sent when the host is a name.
 pub fn pinned(crypto: stdx.crypto.Context, pins: []const Pin, server_name: ?[]const u8) Tls {
     std.debug.assert(pins.len > 0);

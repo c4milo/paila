@@ -6,14 +6,14 @@ pub const workers_max: u32 = 64;
 /// The connections of a run, `-c`.
 pub const connections_max: u32 = 1_024;
 
-/// The requests one connection holds at once, `-p`: what one client connection of colibri v0.25.0
+/// The requests one connection holds at once, `-s`: what one client connection of colibri v0.25.0
 /// holds (`client.constants.limits.requests_max`, docs/decisions.md decision 2).
 pub const streams_max: u16 = 16;
 
-/// The requests a second of a run, `-q`.
+/// The requests a second of a run, `-r`.
 pub const rate_max: u64 = 10_000_000;
 
-/// The seconds of a plan, `-z`: a day (decision 26). Each worker holds a row of 72 bytes for
+/// The seconds of a plan, `-d`: a day (decision 26). Each worker holds a row of 72 bytes for
 /// each second, 6 MiB for a day.
 pub const seconds_max: u32 = 86_400;
 
@@ -29,15 +29,15 @@ pub const core_max: u16 = 1_023;
 /// The most seconds of a warm-up (decision 23): ten minutes.
 pub const warmup_seconds_max: u32 = 600;
 
-/// The headers of `-H` and `-T` that a run holds, and the bytes of one's name (decision 24).
+/// The headers of `-H` and `--content-type` that a run holds, and the bytes of one's name (decision 24).
 pub const headers_max: u32 = 16;
 pub const header_name_bytes_max: u32 = 64;
 
 /// The bytes of a method (decision 24): the longest registered method has 16.
 pub const method_bytes_max: u32 = 32;
 
-/// The requests of one burst, and the least and the greatest time between two bursts (decision
-/// 25): 100 µs to an hour.
+/// The requests of one burst of `--bursts`, and the least and the greatest time between two
+/// bursts (decision 25): 100 µs to an hour.
 pub const burst_requests_max: u64 = 100_000;
 pub const burst_period_ns_min: u64 = 100 * ns_per_us;
 pub const burst_period_ns_max: u64 = ns_per_hour;

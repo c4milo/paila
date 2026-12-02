@@ -36,8 +36,8 @@ sleep 0.5
 before="$(counts)"
 ticks_before="$(ticks "$server_pid")"
 start="$(date +%s.%N)"
-taskset -c 2,3 "$paila" --http-version 3 --insecure --pin "$pin" -q 2000000 -z "${seconds}s" \
-  -c "$connections" -p "$streams" --worker-threads 2 --output-format json \
+taskset -c 2,3 "$paila" --http-version 3 --pin-only --pin "$pin" -r 2000000 -d "${seconds}s" \
+  -c "$connections" -s "$streams" --workers 2 --format json \
   "https://127.0.0.1:$port/$path" >"$work/run.json" 2>/dev/null
 after="$(counts)"
 ticks_after="$(ticks "$server_pid")"

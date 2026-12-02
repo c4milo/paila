@@ -110,7 +110,7 @@ function rateOf(text) {
   return Number(match[1]) * { "": 1, k: 1e3, M: 1e6 }[match[2]];
 }
 
-// A value of a flag in a command, such as the rate of `-q 2000`, or null.
+// A value of a flag in a command, such as the rate of `-r 2000`, or null.
 function flagValue(command, flag) {
   const parts = command.split(/\s+/);
   const at = parts.indexOf(flag);

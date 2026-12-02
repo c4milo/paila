@@ -1,5 +1,5 @@
 //! One worker's window (docs/design.md §6): the requests it may have in flight at once, counted
-//! for each connection. A connection of h11 holds one request, and one of h2 or h3 holds `-p`
+//! for each connection. A connection of h11 holds one request, and one of h2 or h3 holds `-s`
 //! streams. The worker hands a connection no more than the window allows, so colibri holds no
 //! request that the tool does not count.
 const std = @import("std");

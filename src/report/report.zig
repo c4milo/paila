@@ -58,7 +58,7 @@ pub const Result = struct {
     method: []const u8,
     request_headers: u32,
     body_bytes: u64,
-    /// The workers that `--worker-threads` asked for, or null with no flag, and the workers run.
+    /// The workers that `--workers` asked for, or null with no flag, and the workers run.
     workers_asked: ?u32,
     workers: u32,
     counts: Counts,

@@ -7,7 +7,7 @@ A command runs with `paila` and `stall_server` on the PATH, from the root of the
 the text on screen is the command that ran. A step that is shell, such as one that ends with
 `; echo "exit $?"`, runs under `sh -c`. A text run runs on a pseudo-terminal through
 tools/tty_run.py, as a person's terminal runs it, so paila writes its report in color (decision
-29), and a run with `--progress` draws its live line. Each server stops when the session ends.
+29), and a run with `--progress live` draws its live line. Each server stops when the session ends.
 
 The recorder checks what it keeps: INV-1 for each JSON result, the plan of each pattern against
 the rows of its run, the status of each route that the video names, and each line a step expects.
@@ -61,93 +61,93 @@ URL = "http://127.0.0.1:{plain}/ok"
 RUNS = {
     "version": {"commands": ["paila --version"], "output": "text"},
     "help": {"commands": ["paila --help"], "output": "text"},
-    "first": {"commands": [f"paila -q 10k -z 3s -c 4 -p 4 --http-version 2 --progress {URL}"], "output": "text", "progress": True},
-    "stall_text": {"commands": ["paila -q 2k -z 4s --warmup 1s -c 2 http://127.0.0.1:{stall}/ok"], "output": "text"},
+    "first": {"commands": [f"paila -r 10k -d 3s -c 4 -s 4 --http-version 2 --progress live {URL}"], "output": "text", "progress": True},
+    "stall_text": {"commands": ["paila -r 2k -d 4s --warmup 1s -c 2 http://127.0.0.1:{stall}/ok"], "output": "text"},
     "stall_json": {
-        "commands": ["paila -q 2k -z 4s --warmup 1s -c 2 --output-format json http://127.0.0.1:{stall}/ok"],
+        "commands": ["paila -r 2k -d 4s --warmup 1s -c 2 --format json http://127.0.0.1:{stall}/ok"],
         "output": "json",
         "histograms": True,
     },
     "limit_none": {
-        "commands": [f"paila -q 10k -z 2s -c 4 -p 4 --http-version 2 --output-format json {URL}"] * 3,
+        "commands": [f"paila -r 10k -d 2s -c 4 -s 4 --http-version 2 --format json {URL}"] * 3,
         "output": "json",
         "limit": "none",
     },
     "limit_server": {
-        "commands": ["paila -q 2k -z 2s -c 2 --output-format json http://127.0.0.1:{long}/ok"] * 2,
+        "commands": ["paila -r 2k -d 2s -c 2 --format json http://127.0.0.1:{long}/ok"] * 2,
         "output": "json",
         "limit": "server",
     },
     "limit_tool": {
         "commands": [
-            f"paila -q {rate} -z 2s -c 32 -p 16 --http-version 2 --worker-threads 1 --output-format json {URL}"
+            f"paila -r {rate} -d 2s -c 32 -s 16 --http-version 2 --workers 1 --format json {URL}"
             for rate in ("100k", "200k", "400k")
         ],
         "output": "json",
         "limit": "tool",
     },
-    "pattern_even": {"commands": [f"paila -q 40 -z 2s -c 4 --output-format json {URL}"], "output": "json"},
+    "pattern_even": {"commands": [f"paila -r 40 -d 2s -c 4 --format json {URL}"], "output": "json"},
     "pattern_bursts": {
-        "commands": [f"paila --burst-delay 250ms --burst-rate 10 -z 2s -c 4 --output-format json {URL}"],
+        "commands": [f"paila --bursts 10/250ms -d 2s -c 4 --format json {URL}"],
         "output": "json",
     },
-    "pattern_ramp": {"commands": [f"paila -q 10 --ramp-to 70 -z 2s -c 4 --output-format json {URL}"], "output": "json"},
+    "pattern_ramp": {"commands": [f"paila -r 10 --ramp-to 70 -d 2s -c 4 --format json {URL}"], "output": "json"},
     "pattern_random": {
-        "commands": [f"paila -q 40 --arrivals random --seed {RANDOM_SEED} -z 2s -c 4 --output-format json {URL}"],
+        "commands": [f"paila -r 40 --arrivals random --seed {RANDOM_SEED} -d 2s -c 4 --format json {URL}"],
         "output": "json",
     },
     "request": {
         "commands": [
-            'paila -q 2k -z 1s -c 2 --header "X-Paila: a check" --content-type text/plain '
-            '--data "the body of the check" http://127.0.0.1:{plain}/post'
+            'paila -r 2k -d 1s -c 2 --header "X-Paila: a check" --content-type text/plain '
+            '--body "the body of the check" http://127.0.0.1:{plain}/post'
         ],
         "output": "text",
         "status": "200",
     },
-    "h11": {"commands": ["paila -q 2k -z 2s -c 4 http://127.0.0.1:{plain}/h11"], "output": "text", "status": "200"},
-    "h2": {"commands": ["paila -q 2k -z 2s -c 4 -p 4 --http-version 2 http://127.0.0.1:{plain}/h2"], "output": "text", "status": "200"},
+    "h11": {"commands": ["paila -r 2k -d 2s -c 4 http://127.0.0.1:{plain}/h11"], "output": "text", "status": "200"},
+    "h2": {"commands": ["paila -r 2k -d 2s -c 4 -s 4 --http-version 2 http://127.0.0.1:{plain}/h2"], "output": "text", "status": "200"},
     "h2_tls": {
-        "commands": [f"paila -q 2k -z 2s -c 4 -p 4 --http-version 2 --cacert {IDENTITY} https://localhost:{{tls}}/h2"],
+        "commands": [f"paila -r 2k -d 2s -c 4 -s 4 --http-version 2 --cacert {IDENTITY} https://localhost:{{tls}}/h2"],
         "output": "text",
         "status": "200",
     },
     "h3": {
-        "commands": [f"paila -q 2k -z 2s -c 4 -p 4 --http-version 3 --cacert {IDENTITY} https://localhost:{{tls}}/h3"],
+        "commands": [f"paila -r 2k -d 2s -c 4 -s 4 --http-version 3 --cacert {IDENTITY} https://localhost:{{tls}}/h3"],
         "output": "text",
         "status": "200",
     },
     "placed": {
-        "commands": [f"paila -q 1k -z 2s -c 4 --cpus {{cores}} --output-format json {URL}"],
+        "commands": [f"paila -r 1k -d 2s -c 4 --cpus {{cores}} --format json {URL}"],
         "output": "json",
         "excerpt": ["backend", "workers", "workerCpu", "environment"],
     },
     "timeout": {
-        "commands": ["paila -q 1k -z 2s -t 100ms -c 2 http://127.0.0.1:{long}/ok"],
+        "commands": ["paila -r 1k -d 2s -t 100ms -c 2 http://127.0.0.1:{long}/ok"],
         "output": "text",
         "expect": r"^\s+errors\s+.*timeout",
     },
     "busy_default": {
-        "commands": ["paila -q 400 -z 3s -c 2 --cpus {cores} http://127.0.0.1:{pinned}/ok"],
+        "commands": ["paila -r 400 -d 3s -c 2 --cpus {cores} http://127.0.0.1:{pinned}/ok"],
         "output": "text",
     },
     "busy_poll": {
-        "commands": ["paila -q 400 -z 3s -c 2 --cpus {cores} --busy-poll http://127.0.0.1:{pinned}/ok"],
+        "commands": ["paila -r 400 -d 3s -c 2 --cpus {cores} --busy-poll http://127.0.0.1:{pinned}/ok"],
         "output": "text",
     },
     "refused_value": {
-        "commands": [f'paila -q 2k -z 10s -c 2000 {URL}; echo "exit $?"'],
+        "commands": [f'paila -r 2k -d 10s -c 2000 {URL}; echo "exit $?"'],
         "output": "text",
         "shell": True,
         "expect": r"^exit 2$",
     },
     "no_server": {
-        "commands": ['paila -q 100 -z 1s -c 2 http://127.0.0.1:{gone}/ok; echo "exit $?"'],
+        "commands": ['paila -r 100 -d 1s -c 2 http://127.0.0.1:{gone}/ok; echo "exit $?"'],
         "output": "text",
         "shell": True,
         "expect": r"^exit 1$",
     },
     "no_response": {
-        "commands": ['paila -q 50 -z 1s -t 100ms -c 1 http://127.0.0.1:{silent}/ok; echo "exit $?"'],
+        "commands": ['paila -r 50 -d 1s -t 100ms -c 1 http://127.0.0.1:{silent}/ok; echo "exit $?"'],
         "output": "text",
         "shell": True,
         "expect": r"^exit 3$",

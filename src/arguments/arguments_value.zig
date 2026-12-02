@@ -1,5 +1,5 @@
-//! The value of each flag (docs/design.md §10): a number inside its limit, a duration, a
-//! protocol, a format, a pin and a list of cores. Each function is pure.
+//! The value of each flag (docs/design.md §10): a number inside its limit, a duration, bursts,
+//! a protocol, a format, a pin and a list of cores. Each function is pure.
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
@@ -8,7 +8,7 @@ const arguments = @import("arguments.zig");
 const ParseError = arguments.ParseError;
 const Options = arguments.Options;
 const Protocol = arguments.Protocol;
-const OutputFormat = arguments.OutputFormat;
+const Format = arguments.Format;
 
 pub fn non_empty(value: []const u8) ParseError![]const u8 {
     if (value.len == 0) return error.InvalidValue;
@@ -114,6 +114,24 @@ pub fn seed_of(value: []const u8) ParseError!u64 {
     return digits_of(value);
 }
 
+/// `--bursts <n>/<time>` (decision 30): `n` requests at one instant, each `time`. Sets the
+/// requests of a burst and the time between two.
+pub fn bursts_of(options: *Options, value: []const u8) ParseError!void {
+    const slash = std.mem.indexOfScalar(u8, value, '/') orelse return error.InvalidValue;
+    const count = try number(u64, value[0..slash], constants.burst_requests_max);
+    const period_ns = try duration_ns_of(value[slash + 1 ..], constants.burst_period_ns_min, constants.burst_period_ns_max);
+    assert(count > 0 and period_ns > 0);
+    options.burst_count = count;
+    options.burst_period_ns = period_ns;
+}
+
+/// `--progress <live | lines>` (decision 30).
+pub fn progress_of(value: []const u8) ParseError!arguments.Progress {
+    if (std.mem.eql(u8, value, "live")) return .live;
+    if (std.mem.eql(u8, value, "lines")) return .lines;
+    return error.InvalidValue;
+}
+
 /// `--arrivals <even | random>`: whether the planned instants are drawn at random.
 pub fn random_of(value: []const u8) ParseError!bool {
     if (std.mem.eql(u8, value, "even")) return false;
@@ -128,7 +146,7 @@ pub fn protocol_of(value: []const u8) ParseError!Protocol {
     return error.InvalidValue;
 }
 
-pub fn format_of(value: []const u8) ParseError!OutputFormat {
+pub fn format_of(value: []const u8) ParseError!Format {
     if (std.mem.eql(u8, value, "text")) return .text;
     if (std.mem.eql(u8, value, "json")) return .json;
     return error.InvalidValue;
@@ -240,6 +258,26 @@ test "decision 27: a plan's time is whole seconds, with a unit or none" {
     try testing.expectError(error.OutOfRange, whole_seconds_of("86401", constants.seconds_max));
     for ([_][]const u8{ "", "s", "1.5s", "5x", "-5" }) |bad| {
         try testing.expectError(error.InvalidValue, whole_seconds_of(bad, constants.seconds_max));
+    }
+}
+
+test "decision 30: --bursts takes requests and a time, each inside its limits" {
+    var options: Options = .{};
+    try bursts_of(&options, "100/250ms");
+    try testing.expectEqual(100, options.burst_count);
+    try testing.expectEqual(250 * constants.ns_per_ms, options.burst_period_ns);
+    try bursts_of(&options, "100000/1h");
+    try testing.expectEqual(constants.burst_requests_max, options.burst_count);
+    try testing.expectEqual(constants.burst_period_ns_max, options.burst_period_ns);
+    try bursts_of(&options, "1/100us");
+    try testing.expectEqual(constants.burst_period_ns_min, options.burst_period_ns);
+    for ([_][]const u8{ "", "100", "/1s", "100/", "100/5", "1.5/1s", "100 /1s", "100/1s/2" }) |bad| {
+        options = .{};
+        try testing.expectError(error.InvalidValue, bursts_of(&options, bad));
+        try testing.expectEqual(0, options.burst_count);
+    }
+    for ([_][]const u8{ "0/1s", "100001/1s", "1/99us", "1/61m" }) |far| {
+        try testing.expectError(error.OutOfRange, bursts_of(&options, far));
     }
 }
 

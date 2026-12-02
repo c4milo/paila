@@ -21,11 +21,11 @@ admission rule, the baselines, the costs and the pitfalls that paila paid for.
 
 ```sh
 zig build -Drelease stall-server install
-bench/filter.sh zig-out/bin/paila zig-out/bin/stall_server 100000 32 4 h2 "--http-version 2 -p 16"
+bench/filter.sh zig-out/bin/paila zig-out/bin/stall_server 100000 32 4 h2 "--http-version 2 -s 16"
 
 zig build -Drelease -Dcpu=x86_64_v3 --prefix /tmp/paila-v3
 zig cc -O2 -o /tmp/no_uring bench/no_uring.c
-/tmp/no_uring valgrind --tool=callgrind /tmp/paila-v3/bin/paila -q 1000 -z 4s -c 16 <url>
+/tmp/no_uring valgrind --tool=callgrind /tmp/paila-v3/bin/paila -r 1000 -d 4s -c 16 <url>
 ```
 
 ## The admission rule

@@ -75,7 +75,7 @@ test "decision 22: the CPU's model is the first model name of /proc/cpuinfo" {
 }
 
 test "decision 22: the environment names the build, the system and the cores" {
-    const held = try read(std.testing.io, &.{ "-q", "1" }, 7, &.{});
+    const held = try read(std.testing.io, &.{ "-r", "1" }, 7, &.{});
     try std.testing.expectEqualStrings(@tagName(builtin.mode), held.build);
     try std.testing.expect(held.system.len > 0 and held.cores >= 1);
     try std.testing.expectEqual(null, held.worker_cores);

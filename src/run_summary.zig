@@ -71,7 +71,7 @@ pub fn write(
         .method = options.method_named(),
         .request_headers = options.headers_count,
         .body_bytes = context.parts.body.len,
-        .workers_asked = options.worker_threads,
+        .workers_asked = options.workers,
         .workers = @intCast(workers.len),
         .counts = .{
             .planned = counts.planned,
@@ -111,7 +111,7 @@ pub fn write(
         .signals = signals,
         .environment = environment_of(context, workers.len),
     };
-    switch (options.output_format) {
+    switch (options.format) {
         .json => try report.write_json(&result, context.out),
         // A terminal gets the report in color, laid out for it (decision 29).
         .text => if (context.forms.paint_out) try report.write_terminal(&result, context.out) else try report.write_text(&result, context.out),

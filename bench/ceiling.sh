@@ -31,7 +31,7 @@ ticks() {
 before="$(ticks)"
 start="$(date +%s.%N)"
 # shellcheck disable=SC2086 # The flags are words.
-taskset -c 2,3 "$paila" -q "$rate" -z "${seconds}s" -c "$connections" $flags --output-format json \
+taskset -c 2,3 "$paila" -r "$rate" -d "${seconds}s" -c "$connections" $flags --format json \
   "http://127.0.0.1:$port/ok" >"$work/out.json" 2>/dev/null
 end="$(date +%s.%N)"
 after="$(ticks)"

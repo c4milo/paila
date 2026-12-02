@@ -29,7 +29,7 @@ CHAPTERS = [
         "marks": {"notes": 8.2, "note": 1.6},
         "captions": [
             [0.0, "Start the test server. Then give paila a rate, a time and the connections."],
-            [3.4, "In a terminal, `--progress` draws one live line. `--no-tui` prints one plain line a second."],
+            [3.4, "In a terminal, `--progress live` draws one live line. `--progress lines` prints one plain line a second."],
             [8.2, "In a terminal the report is in color: what came back, and four times for each request."],
             [16.2, "The verdict's badge names the side that was the limit, and two bars show its shares."],
         ],
@@ -43,7 +43,7 @@ CHAPTERS = [
         "captions": [
             [0.0, "This server stops for {stall} once each second. `--warmup 1s` runs one second first."],
             [7.6, "From the plan, the p99 holds the stall. From the send, the stall does not show."],
-            [11.5, "The same command with `--output-format json`. Each row of `perSecond` is one planned second."],
+            [11.5, "The same command with `--format json`. Each row of `perSecond` is one planned second."],
             [15.0, "Each row holds one stall. The requests planned in it wait for its end."],
             [18.5, "The latency histogram. The requests planned in a stall make the shelf on the right."],
             [25.0, "From the plan beside from the send: the gap is the wait before each send."],
@@ -80,7 +80,7 @@ CHAPTERS = [
         "duration": 10.0,
         "marks": {"request": 4.0, "status": 6.0},
         "captions": [
-            [0.0, "`--header`, `--content-type` and `--data`, or `-H`, `-T` and `-d`, set what each request carries."],
+            [0.0, "`-X`, `--header`, `--content-type` and `--body` set what each request carries."],
             [5.0, "The test route answers 200 only to this header, this type and this body."],
         ],
     },

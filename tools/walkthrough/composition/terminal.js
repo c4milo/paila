@@ -1,7 +1,7 @@
 // A terminal window that types each command of a script and shows its real output, drawn from
 // the time alone. paila's own colors come from the escape codes it wrote, in xterm's 256 colors
 // (decision 29); the composition adds no color to its output. A script is a list of steps:
-//   { command: "paila -q 2000 ...", at: 1.0, typing: 1.6 }   typed from `at`
+//   { command: "paila -r 2000 ...", at: 1.0, typing: 1.6 }   typed from `at`
 //   { output: ["line", ...], at: 2.8, step: 0.04 }            one line each `step` from `at`
 //   { live: ["frame", ...], at: 3.0, step: 0.1 }               one line redrawn each `step`
 // A line longer than the window wraps at a space, with a hanging indent. A highlight lights the

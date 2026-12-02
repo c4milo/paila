@@ -15,9 +15,9 @@ recall. A recalled fact was not checked in this work.
 | [4](#decision-4) | The plan is a function of the start, the rate and the index | adopted, ruled 2026-12-01 |
 | [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01 |
 | [6](#decision-6) | A worker blocks when it is idle | ruled 2026-12-01, amended by 28 |
-| [7](#decision-7) | One worker a core at most | ruled 2026-12-01 |
+| [7](#decision-7) | One worker a core at most | ruled 2026-12-01, amended 2026-12-02 |
 | [8](#decision-8) | Each connection answers one request before the start | ruled 2026-12-01 |
-| [9](#decision-9) | The system's trust store by default, and pins under `--insecure` | ruled 2026-12-01 |
+| [9](#decision-9) | The system's trust store by default, and pins under `--insecure`, now `--pin-only` | ruled 2026-12-01, amended 2026-12-02 |
 | [10](#decision-10) | The tool waits for the requests in flight when the plan ends | ruled 2026-12-01 |
 | [11](#decision-11) | A bounded queue for each worker, oldest first | adopted, ruled 2026-12-01 |
 | [12](#decision-12) | A log-linear histogram of fixed size | adopted, ruled 2026-12-01 |
@@ -26,18 +26,19 @@ recall. A recalled fact was not checked in this work.
 | [15](#decision-15) | The JSON keeps oha's members and adds one object | adopted, ruled 2026-12-01 |
 | [16](#decision-16) | A response body is bounded in version one | adopted, ruled 2026-12-01 |
 | [17](#decision-17) | A worker keeps its progress counters always | adopted, ruled 2026-12-01 |
-| [18](#decision-18) | `-p` over h11 is the depth of a pipeline | adopted, 2026-12-02 |
+| [18](#decision-18) | `-p`, now `-s`, over h11 is the depth of a pipeline | adopted, 2026-12-02, amended 2026-12-02 |
 | [19](#decision-19) | cocuyo resolves a URL's host name | ruled 2026-12-01 |
 | [20](#decision-20) | The UDP sockets of h3 do what colibri's own client does | ruled 2026-12-02 |
 | [21](#decision-21) | The verdict names a side from a tenth of the requests, and writes what it read | ruled 2026-12-02, amended 2026-12-02 |
 | [22](#decision-22) | The output records how a number was made, and `--cpus` places the workers | ruled 2026-12-02 |
 | [23](#decision-23) | A warm-up, a row for each second, and the histograms' counters | ruled 2026-12-02 |
 | [24](#decision-24) | Each request carries the method, the headers and the body of the command line | ruled 2026-12-02 |
-| [25](#decision-25) | A plan has one of four patterns of planned instants | ruled 2026-12-02 |
+| [25](#decision-25) | A plan has one of four patterns of planned instants | ruled 2026-12-02, amended 2026-12-02 |
 | [26](#decision-26) | A timeout from the send, a count of connections, and a day | ruled 2026-12-02 |
-| [27](#decision-27) | Values that a person types, and messages that say what to do | ruled 2026-12-02 |
+| [27](#decision-27) | Values that a person types, and messages that say what to do | ruled 2026-12-02, amended 2026-12-02 |
 | [28](#decision-28) | A worker wakes before each planned instant, and `--busy-poll` never sleeps | ruled 2026-12-02 |
-| [29](#decision-29) | A terminal gets the report in color, laid out for a person, and a live progress line | ruled 2026-12-02 |
+| [29](#decision-29) | A terminal gets the report in color, laid out for a person, and a live progress line | ruled 2026-12-02, amended 2026-12-02 |
+| [30](#decision-30) | paila's flags have names of their own | ruled 2026-12-02 |
 
 ## Decision 1
 
@@ -236,6 +237,8 @@ meaning, and lets a person run 4 workers on 2 cores to measure it.
 
 Cost: the flag does not mean what it means for oha, and the output must say so each time.
 
+Amended on 2026-12-02 by decision 30: the flag is `--workers`.
+
 ## Decision 8
 
 **Each connection answers one request before the start.** The owner ruled on 2026-12-01 that the
@@ -290,6 +293,8 @@ The alternatives refused:
 Cost: `--insecure` is not oha's, the script gains one argument, and a person who wants no
 verification at all cannot have it. The tool reads a file of the system and one name from its
 resolver, both before the plan starts.
+
+Amended on 2026-12-02 by decision 30: the flag is `--pin-only`.
 
 ## Decision 10
 
@@ -457,6 +462,8 @@ The alternatives refused:
   connection at once.
 
 Cost: an h11 client holds 16 slots where it held one.
+
+Amended on 2026-12-02 by decision 30: the flag is `-s`.
 
 ## Decision 19
 
@@ -722,6 +729,9 @@ The alternatives refused:
 Cost: one more pattern for each check to read, and a draw of SplitMix64 and a logarithm for each
 random request.
 
+Amended on 2026-12-02 by decision 30: one flag, `--bursts <n>/<time>`, takes both numbers of a
+burst, and paila keeps no flag for a script of oha's.
+
 ## Decision 26
 
 **A timeout from the send, a count of connections, and a day.** The owner asked for them on
@@ -783,6 +793,9 @@ The alternatives refused:
   and a run that trusts any key measures a server that it did not name.
 
 Cost: the arguments module gains a file of messages, and the help text gains its groups.
+
+Amended on 2026-12-02 by decision 30: the short letters are paila's own. `-r`, `-d`, `-s`, `-X`,
+`--content-type`, `--body` and `--body-file` stand where its item 4 named oha's and curl's letters.
 
 ## Decision 28
 
@@ -879,3 +892,36 @@ The alternatives refused:
 
 Cost: a second writer of the text, which a test holds to its own bytes, and one more decade count
 for each response.
+
+Amended on 2026-12-02 by decision 30: `--progress live` is the live line, and `--progress lines`
+takes the place of `--no-tui`.
+
+## Decision 30
+
+**paila's flags have names of their own.** The owner ruled on 2026-12-02 that paila need not keep
+oha's flags, and chose this set from two. Before, `-q`, `-z`, `-p`, `-m`, `-T`, `-d` and `-D`
+were oha's letters, and a person had to know oha to read a command line of paila's.
+
+1. **A short letter says its word.** `-r` is the rate, `-d` the duration, `-c` the connections,
+   `-s` the streams and `-t` the timeout. `-X` and `-H` are curl's, which a person who writes
+   HTTP requests knows. Each other flag has a long name alone.
+2. **The body is `--body` and `--body-file`**, the word that colibri's API uses, and the header
+   is `--content-type`.
+3. **One flag for each thing.** `--bursts <n>/<time>` takes the two numbers of one burst, as
+   `100/250ms`, where `--burst-rate` and `--burst-delay` took one each. `--progress <live |
+   lines>` takes the form of the progress, where `--no-tui` changed what `--progress` did.
+4. **Names that say what happens.** `--pin-only` trusts the pinned keys alone, where
+   `--insecure` said what it was not. `--urls`, `--workers` and `--format` drop the words that
+   said nothing: `-from-file`, `-threads` and `output-`.
+
+The JSON keeps oha's members (decision 15), so colibri's `bench/report_latency.py` reads it
+unchanged. Its `arguments` member holds the command line as the person typed it.
+
+The alternative refused:
+
+- **Rename oha's words alone**, and keep the letters that people type today. A script of oha's
+  then runs on paila with fewer edits. But `-q` and `-z` say nothing to a person who has not read
+  oha's help, and `-d` meant the body, where curl's users read it too.
+
+Cost: each script and document that names a flag changes with it. The step records of design §13
+keep the names they ran with.

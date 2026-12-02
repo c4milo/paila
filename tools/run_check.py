@@ -214,7 +214,7 @@ def recorded(own):
     environment = own["environment"]
     if environment["build"] not in ("Debug", "ReleaseSafe") or environment["cores"] < 1 or environment["started"] < 1_735_689_600:
         fail(f"environment is {environment}")
-    if "-q" not in environment["arguments"] or "-z" not in environment["arguments"]:
+    if "-r" not in environment["arguments"] or "-d" not in environment["arguments"]:
         fail(f"environment.arguments is not the command line: {environment['arguments']}")
     # The build's line on stderr, which the script kept beside the JSON when it kept one.
     kept = pathlib.Path(os.environ.get("PAILA_STDERR", ""))

@@ -1,5 +1,5 @@
 //! What each request carries beside its URL (docs/design.md §10, decision 24): the method of
-//! `-m`, the headers of `-H` and `-T`, and the body of `-d`. Each function is pure.
+//! `-X`, the headers of `-H` and `--content-type`, and the body of `--body`. Each function is pure.
 const std = @import("std");
 const assert = std.debug.assert;
 const constants = @import("constants.zig");
@@ -18,7 +18,7 @@ const reserved_names = [_][]const u8{
 /// The method colibri's client refuses: a tunnel is no request and response (RFC 9110 §9.3.6).
 const tunnel_method = "CONNECT";
 
-/// `-m <method>`: a token (RFC 9110 §9.1), as the request line writes it.
+/// `-X <method>`: a token (RFC 9110 §9.1), as the request line writes it.
 pub fn method_of(value: []const u8) ParseError![]const u8 {
     if (value.len == 0 or value.len > constants.method_bytes_max) return error.InvalidMethod;
     for (value) |byte| {
@@ -35,7 +35,7 @@ pub fn add_header(options: *Options, text: []const u8) ParseError!void {
     try add_named(options, text[0..colon], std.mem.trim(u8, text[colon + 1 ..], " \t"));
 }
 
-/// `-T <type>`: the header `content-type`.
+/// `--content-type <type>`: the header `content-type`.
 pub fn add_content_type(options: *Options, value: []const u8) ParseError!void {
     if (value.len == 0) return error.InvalidHeader;
     try add_named(options, "content-type", value);

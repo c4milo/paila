@@ -48,7 +48,7 @@ to [session.json](session.json). Then it renders that file into `<dir>/walkthrou
   and its live line itself (decision 29), and the run keeps its stdout and stderr as one stream.
   A JSON run keeps its JSON, and the histograms only where a chart reads them. The run of
   `--cpus` also keeps the lines of the JSON as paila wrote them.
-- The run with `--progress` keeps each frame of its live line apart from its report: paila
+- The run with `--progress live` keeps each frame of its live line apart from its report: paila
   draws each frame after `\r` and the escape that erases the line. The video plays the frames
   ten a second, as paila drew them.
 - The composition draws paila's escape codes in xterm's 256 colors, and adds no color to
@@ -70,19 +70,19 @@ record on a quiet machine.
 ## The chapters
 
 1. The plan: `start + i / rate`, a stall of the server, and the latency from the plan beside
-   the latency from the send. The instants come from `-q` of the stall run and the stall from
+   the latency from the send. The instants come from `-r` of the stall run and the stall from
    the server's command.
-2. A first run: the live line of `--progress`, then the report in color, with a note on each
+2. A first run: the live line of `--progress live`, then the report in color, with a note on each
    part.
 3. A server that stalls: the text report of a run against `stall_server 50 1000` with
-   `--warmup 1s`. Then the same command with `--output-format json`, drawn as its `perSecond`
+   `--warmup 1s`. Then the same command with `--format json`, drawn as its `perSecond`
    rows, its latency histogram beside the histogram from the send, and the latency at each
    percentile from the plan and from the send.
 4. Which side was the limit: three runs whose verdicts are `none`, `server` and `tool`, with the
    two shares of decision 21 and their limits.
 5. Four patterns of arrival: the planned instants of even, bursts, ramp and random, and the
    requests each run planned in each second.
-6. Method, headers and body: `--header`, `--content-type` and `--data` against the route
+6. Method, headers and body: `--header`, `--content-type` and `--body` against the route
    `/post`.
 7. h11, h2, h2 over TLS, and h3: each against the route that answers its version alone, with
    `--http-version`.

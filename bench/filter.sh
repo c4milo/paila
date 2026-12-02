@@ -26,7 +26,7 @@ ticks() { awk '{print $14+$15}' "/proc/$1/stat"; }
 before="$(ticks "$server_pid")"
 start="$(date +%s.%N)"
 # shellcheck disable=SC2086
-taskset -c 2,3 "$paila" -q "$rate" -z "${seconds}s" -c "$connections" $flags --output-format json \
+taskset -c 2,3 "$paila" -r "$rate" -d "${seconds}s" -c "$connections" $flags --format json \
   "${URL_PREFIX:-http://127.0.0.1}:$port/ok" >"$work/out.json" 2>"$work/err.txt"
 end="$(date +%s.%N)"
 after="$(ticks "$server_pid")"

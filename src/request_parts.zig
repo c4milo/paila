@@ -1,6 +1,7 @@
 //! What each request carries beside its URL (docs/decisions.md, decision 24): the headers of
-//! `-H` and `-T` as colibri's client takes them, and the body of `-d` or of `-D`'s file. The
-//! main thread makes them once, in memory that stays in place while the run lasts.
+//! `-H` and `--content-type` as colibri's client takes them, and the body of `--body` or of
+//! `--body-file`'s file. The main thread makes them once, in memory that stays in place while
+//! the run lasts.
 const std = @import("std");
 const arguments = @import("arguments");
 const worker = @import("worker");
@@ -35,7 +36,7 @@ pub fn make(io: std.Io, options: *const arguments.Options, err: *Writer) !?Parts
 
 test "decision 24: the headers are the options', and the body is the one of -d" {
     var refusal: arguments.Refusal = .{};
-    const options = try arguments.parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-H", "X-A: 1", "-T", "a/b", "-d", "payload", "http://h/" }, &refusal);
+    const options = try arguments.parse(&.{ "-r", "1", "-d", "1s", "-c", "1", "-H", "X-A: 1", "--content-type", "a/b", "--body", "payload", "http://h/" }, &refusal);
     var buffer: [64]u8 = undefined;
     var err: Writer = .fixed(&buffer);
     const parts = (try make(std.testing.io, &options, &err)).?;
@@ -44,7 +45,7 @@ test "decision 24: the headers are the options', and the body is the one of -d" 
     try std.testing.expectEqualStrings("1", parts.headers[0].value);
     try std.testing.expectEqualStrings("content-type", parts.headers[1].name);
     try std.testing.expectEqualStrings("payload", parts.body);
-    const plain = try arguments.parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "http://h/" }, &refusal);
+    const plain = try arguments.parse(&.{ "-r", "1", "-d", "1s", "-c", "1", "http://h/" }, &refusal);
     const none = (try make(std.testing.io, &plain, &err)).?;
     try std.testing.expectEqual(0, none.headers.len);
     try std.testing.expectEqualStrings("", none.body);
@@ -52,7 +53,7 @@ test "decision 24: the headers are the options', and the body is the one of -d" 
 
 test "decision 24: a body's file that cannot be read stops the run with its name" {
     var refusal: arguments.Refusal = .{};
-    const options = try arguments.parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-D", "/no/such/body", "http://h/" }, &refusal);
+    const options = try arguments.parse(&.{ "-r", "1", "-d", "1s", "-c", "1", "--body-file", "/no/such/body", "http://h/" }, &refusal);
     var buffer: [128]u8 = undefined;
     var err: Writer = .fixed(&buffer);
     try std.testing.expectEqual(null, try make(std.testing.io, &options, &err));

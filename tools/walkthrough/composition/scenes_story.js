@@ -104,7 +104,7 @@ SCENES.title = {
 SCENES.plan = {
   build(root, { session, chapter }) {
     const command = session.runs.stall_text.command;
-    this.rateText = flagValue(command, "-q") || flagValue(command, "--rate") || "2000";
+    this.rateText = flagValue(command, "-r") || flagValue(command, "--rate") || "2000";
     this.rate = rateOf(this.rateText) || 2000;
     this.connections = Number(flagValue(command, "-c")) || 1;
     this.stall = stallMs(session.servers.stall.command) || 50;
@@ -113,7 +113,7 @@ SCENES.plan = {
     const gap = 1000 / this.rate;
     element(root, "div", "abs mono", "left:0;right:0;top:200px;text-align:center;font-size:44px;color:var(--ink)", 'planned(<span style="color:var(--plan)">i</span>) = start + <span style="color:var(--plan)">i</span> / rate');
     this.formula = root.lastChild;
-    element(root, "div", "abs", "left:0;right:0;top:272px;text-align:center;font:500 25px var(--font-text);color:var(--muted)", `<code style="font-family:var(--font-mono);color:var(--ink)">-q ${escapeHtml(this.rateText)}</code>: one planned instant each ${escapeHtml(duration(gap / 1000))}`);
+    element(root, "div", "abs", "left:0;right:0;top:272px;text-align:center;font:500 25px var(--font-text);color:var(--muted)", `<code style="font-family:var(--font-mono);color:var(--ink)">-r ${escapeHtml(this.rateText)}</code>: one planned instant each ${escapeHtml(duration(gap / 1000))}`);
     this.rateLine = root.lastChild;
   },
   update(t) {
@@ -211,7 +211,7 @@ const FIRST_NOTES = [
   [/LIMIT ·/, null, "limit", "The side that set the numbers: the tool, the server, or none."],
   [/^\s+(waited|late)\s/, null, "waited · late", "The two shares that the verdict read, each bar with a mark at its limit."],
 ];
-const LIVE_NOTE = [/req\/s ·/, "accent", "--progress", "One line, redrawn ten times a second: the plan's seconds, the rate, the answers, and the decade of the p99."];
+const LIVE_NOTE = [/req\/s ·/, "accent", "--progress live", "One line, redrawn ten times a second: the plan's seconds, the rate, the answers, and the decade of the p99."];
 
 SCENES.first = {
   build(root, { session, chapter }) {

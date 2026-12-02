@@ -60,7 +60,7 @@ Each term below has one meaning in this project, and the code uses the same word
 - **The preamble.** Before the start, each connection sends one request, as the plan's are
   (decision 24), and waits for its response. So each connection is open, and its TLS handshake is complete, before the plan runs. The
   preamble's requests enter no histogram.
-- **The window.** The requests that the tool may have in flight at once: `-p` for each
+- **The window.** The requests that the tool may have in flight at once: `-s` for each
   connection, 1 when absent. Over h2 and h3 they are streams. Over h11 they are a pipeline: the
   connection sends them one after another before the first response (RFC 9112 §9.3.2,
   decision 18).
@@ -119,10 +119,10 @@ colibri v0.25.0 lacks three things the request asks for.
 
 1. **A client connection holds 16 requests at once.** `client.constants.limits.requests_max` is
    16, a named limit that sizes `Slots.slots` and the QUIC connection's `streams`. A program sets
-   a pool's connections and its requests, and does not set this count. So `-p` is 16 at most.
-   The bench's 512 requests at once are `-c 32 -p 16` here, and not `-c 8 -p 64` (decision 2).
-2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So `--insecure` cannot mean
-   "verify nothing". The default trust needs nothing new: `tls.pem.anchors` reads a CA bundle,
+   a pool's connections and its requests, and does not set this count. So `-s` is 16 at most.
+   The bench's 512 requests at once are `-c 32 -s 16` here, and oha's `-c 8 -p 64` (decision 2).
+2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So the tool has no flag
+   that verifies nothing. The default trust needs nothing new: `tls.pem.anchors` reads a CA bundle,
    and a TLS value holds 256 anchors.
 3. **`colibri.Client` takes whole bodies.** A response longer than its buffer ends `too_large`.
    Version one bounds the body, which the bench's 3 bytes fit.
@@ -158,15 +158,15 @@ no module imports it.
 - The pattern of the planned instants is `even` by default, and one of three others on the
   command line (decision 25):
   - `even`: request `i` is planned `i / rate` after the start.
-  - `bursts`: `--burst-rate` requests at one instant, each `--burst-delay`. The rate is their
-    count over their period.
-  - `ramp`: the rate changes in a line from `-q` to `--ramp-to` over the plan's seconds.
+  - `bursts`: `--bursts <n>/<time>` plans `n` requests at one instant, each `time`. The rate
+    is their count over their period.
+  - `ramp`: the rate changes in a line from `-r` to `--ramp-to` over the plan's seconds.
     Request `i` is planned where the line's count reaches `i`.
   - `random`: the gaps between one worker's requests are drawn from `--seed`, exponential with
     a mean of `workers / rate`, so the arrivals are a Poisson process. A run with the same seed
     and the same workers plans the same instants.
   Each instant is a function of the command line, and no event of a run moves one.
-- The rate `-q` and the seconds `-z` give `count = rate * seconds` requests, or what the
+- The rate `-r` and the seconds `-d` give `count = rate * seconds` requests, or what the
   pattern plans in them.
 - Request `i` belongs to worker `i mod workers`. A worker's requests are then `workers / rate`
   apart, and the workers together send one request each `1 / rate`.
@@ -194,7 +194,7 @@ A worker owns its connections, their streams and one queue. Nothing moves betwee
 
 The tool keeps its own count of each connection's requests in flight, and hands a client no more
 than its window. So colibri's pool never holds a request that the tool does not count as sent.
-One case stays out of the tool's sight: a server whose stream limit is under `-p`. colibri then
+One case stays out of the tool's sight: a server whose stream limit is under `-s`. colibri then
 holds the request, the send instant reads early, and the latency stays correct.
 
 ## 7. A worker's cycle
@@ -311,42 +311,42 @@ paila [flags] [<url>]
 
 | Flag | Meaning |
 | --- | --- |
-| `--urls-from-file <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
-| `-m`, `--method <method>` | The method of each request: `GET`, or `POST` when the run has a body and no `-m`. A token, and not `CONNECT`. |
-| `-H`, `--header "<name>: <value>"` | A header of each request. It may repeat, 16 times at most. The tool refuses a header that the client writes itself, such as `host`. |
-| `-T`, `--content-type <type>` | The header `content-type`. It counts among the 16. |
-| `-d`, `--data <body>` | The body of each request, as given. |
-| `-D`, `--data-file <file>` | The body of each request, from a file of 1 MiB at most. Not with `-d`. |
-| `-z`, `--duration <time>` | The time of the plan: whole seconds, a day at most. |
-| `-t <time>`, `--timeout <time>` | A request ends `failed`, with the cause `timeout`, this long after its send, from `1ms` to `1h` (decision 26). None by default. |
-| `--burst-delay <time>` | The time between two bursts, from `100us` to `1h`. With `--burst-rate`, and with no `-q` (decision 25). |
-| `--burst-rate <n>` | The requests of one burst, 100,000 at most. |
+| `-r`, `--rate <rate>` | The requests a second, for all workers together: a whole number, with `k` or `M` for thousands or millions. Required, but with bursts. |
+| `-d`, `--duration <time>` | The time of the plan: whole seconds, a day at most. Required. |
+| `--warmup <time>` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
+| `--bursts <n>/<time>` | `n` requests at one instant, each `time`: `n` from 1 to 100,000, and `time` from `100us` to `1h`, as `100/250ms`. No `-r` beside it (decision 25). |
 | `--arrivals <even \| random>` | `even` by default. `random` draws each gap from `--seed`. |
 | `--seed <n>` | The seed of `--arrivals random`, 1 with none. |
-| `--ramp-to <rate>` | The rate at the plan's end: the rate changes in a line from `-q`. No `--warmup` beside it. |
-| `--warmup <time>` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
-| `-q`, `--rate <rate>` | The requests a second, for all workers together: a whole number, with `k` or `M` for thousands or millions. Required, but with bursts. |
+| `--ramp-to <rate>` | The rate at the plan's end: the rate changes in a line from `-r`. No `--warmup` beside it. |
 | `-c`, `--connections <n>` | The connections, 1,024 at most. Required. |
-| `-p`, `--streams <n>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
+| `-s`, `--streams <n>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
+| `-t`, `--timeout <time>` | A request ends `failed`, with the cause `timeout`, this long after its send, from `1ms` to `1h` (decision 26). None by default. |
 | `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
+| `--urls <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
+| `-X`, `--method <method>` | The method of each request: `GET`, or `POST` when the run has a body and no `-X`. A token, and not `CONNECT`. |
+| `-H`, `--header "<name>: <value>"` | A header of each request. It may repeat, 16 times at most. The tool refuses a header that the client writes itself, such as `host`. |
+| `--content-type <type>` | The header `content-type`. It counts among the 16. |
+| `--body <text>` | The body of each request, as given. |
+| `--body-file <file>` | The body of each request, from a file of 1 MiB at most. Not with `--body`. |
 | `--cacert <file>` | A PEM bundle of CA certificates, in place of the system's trust store. |
 | `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo, in hex. It may repeat. |
-| `--insecure` | Judge no chain, date or name, and trust the keys that `--pin` names. |
-| `--worker-threads <n>` | The workers asked for. The tool runs one worker a core at most. |
-| `--cpus <list>` | The core of each worker: numbers and ranges, as `2,3` or `2-5`. One worker runs on each, and `--worker-threads` may not stand beside it (decision 22). |
-| `--output-format <text \| json>` | `text` when absent. |
+| `--pin-only` | Judge no chain, date or name, and trust the keys that `--pin` names. |
+| `--workers <n>` | The workers asked for. The tool runs one worker a core at most. |
+| `--cpus <list>` | The core of each worker: numbers and ranges, as `2,3` or `2-5`. One worker runs on each, and `--workers` may not stand beside it (decision 22). |
+| `--format <text \| json>` | `text` when absent. |
 | `--busy-poll` | The workers never block in the kernel: each reads a response when it lands, and holds its core for the whole run. Pin them apart from the server with `--cpus` (decision 28). |
 | `--color <auto \| always \| never>` | `auto` when absent: a terminal gets the text in color, laid out for it, unless `NO_COLOR` is set or `TERM` is `dumb`. `always` and `never` decide alone (decision 29). |
-| `--progress` | One line a second to stderr, or one live line in a terminal in color (decision 29). |
-| `--no-tui` | `--progress` prints one line a second in a terminal too, as oha's flag keeps its terminal plain. |
-| `--help`, `--version` | Print and exit. |
+| `--progress <live \| lines>` | `live`: one line in color, redrawn in place, when stderr is a terminal that takes color, and one line a second elsewhere. `lines`: one line a second to stderr, in a terminal too (decisions 29 and 30). |
+| `-h`, `--help`, `-V`, `--version` | Print and exit. |
 
 - With no `--http-version`, the tool speaks h11. `--http-version 2` is h2: prior knowledge for
-  `http`, and ALPN `h2` for `https`. paila keeps one flag for each thing, and takes no flag of
-  oha's that only repeats one of its own (the owner's ruling of 2026-12-02).
+  `http`, and ALPN `h2` for `https`.
+- **Names (decision 30).** paila keeps one flag for each thing, with names of its own. A short
+  letter says its word: `-r` rate, `-d` duration, `-c` connections, `-s` streams and `-t`
+  timeout. `-X` and `-H` are curl's. The other flags are long names alone.
 - **Values (decision 27).** A rate is a whole number, or one with `k` or `M`: `40000`, `40k`,
   `1.5M`. A rate under 1 is refused, with the bursts that make it. A time is a number and `us`,
-  `ms`, `s`, `m` or `h`. `-z` and `--warmup` take whole seconds, and a bare number is seconds.
+  `ms`, `s`, `m` or `h`. `-d` and `--warmup` take whole seconds, and a bare number is seconds.
 - **Refusals (decision 27).** A refused value is printed with its flag, the sentence of its
   error, and the form that the flag takes with its limits: `-c 2000: the value is outside the
   flag's limits; it takes a whole number from 1 to 1,024`. A plan that does not start names the
@@ -361,10 +361,10 @@ paila [flags] [<url>]
   - A bundle holds `trust_store_bytes_max` bytes and 256 certificates at most, which is
     colibri's `tls.constants.limits.anchors_max`.
   - With `--pin` too, the chain must also carry a pinned key.
-  - With `--insecure`, by the pinned keys alone. `--insecure` with no `--pin` stops with a
+  - With `--pin-only`, by the pinned keys alone. `--pin-only` with no `--pin` stops with a
     message that says so.
   - A chain is checked against a DNS name of the certificate, and against no address. So an
-    `https` URL whose host is an address needs `--insecure --pin`, and the run stops otherwise.
+    `https` URL whose host is an address needs `--pin-only --pin`, and the run stops otherwise.
   - The run resumes no session, so a client keeps no ticket.
 - **The host (decision 19).** A URL's host is an IP address or a name. The tool resolves a name
   once, at the start, and each connection goes to the first address:
@@ -378,7 +378,7 @@ paila [flags] [<url>]
   body, and the preamble's request carries them too. A header's name is written in lowercase.
   colibri's client writes `host` or `:authority`, and `content-length`, itself.
 - **Workers.** The tool counts the cores that the process may run on. It runs
-  `min(--worker-threads, cores, connections)` workers, and the output gives both the count asked
+  `min(--workers, cores, connections)` workers, and the output gives both the count asked
   and the count run (decision 7).
 - **Placement (decision 22).** With no `--cpus` the system places each worker, on any core, the
   server's too when both run on one machine. With `--cpus` each worker's thread is held to its
@@ -394,7 +394,7 @@ paila [flags] [<url>]
 
 ### 11.1 JSON
 
-`--output-format json` writes one object to stdout. The first four members have oha's names and
+`--format json` writes one object to stdout. The first four members have oha's names and
 units, and `bench/report_latency.py` reads them unchanged:
 
 ```json
@@ -525,7 +525,7 @@ exact bytes of one fixed result: each time has nine digits after the point.
 
 ### 11.2 Text
 
-With no `--output-format json`, the tool prints this summary to stdout when the run ends. This
+With no `--format json`, the tool prints this summary to stdout when the run ends. This
 one is a run of 2026-12-01 in a container, against the test server of `tools/stall_server.zig`:
 
 ```text
@@ -571,7 +571,8 @@ and `src/report/testdata/result_terminal.txt` holds its bytes for the fixed resu
 
 ### 11.3 Progress
 
-`--progress` prints one line a second to stderr. These are the lines of the run above:
+`--progress lines` prints one line a second to stderr, and so does `--progress live` where stderr
+is no terminal. These are the lines of the run above:
 
 ```text
   1 s  sent 19,853  answered 19,851  19,853 req/s  lateness mean 36.6 µs, 99.9% under 10.0 ms
@@ -586,7 +587,7 @@ and `src/report/testdata/result_terminal.txt` holds its bytes for the fixed resu
   is the decade under which 99.9% of the second's requests left. The workers
   run no code for the option, so the option costs them nothing (check 5).
 - A counter only rises. The main thread resets nothing and writes nothing that a worker reads.
-- In a terminal in color, with no `--no-tui`, one line redraws in place each `live_redraw_ms`
+- Under `--progress live`, in a terminal in color, one line redraws in place each `live_redraw_ms`
   (decision 29): a spinner, the seconds of the plan with a bar, and the last second's rate,
   answers, and the decade under which 99% of its latencies fell. A worker counts each latency
   in its decade for it, beside each lateness. The line is erased when the run ends, so the
@@ -601,9 +602,9 @@ owner accepted the values below on 2026-12-01.
 | --- | ---: | --- |
 | `workers_max` | 64 | The worker threads. |
 | `connections_max` | 1,024 | `-c`. |
-| `streams_max` | 16 | `-p`: the requests one colibri client connection holds, and the depth of its h11 pipeline (question 2). |
-| `rate_max` | 10,000,000 | `-q`. |
-| `seconds_max` | 86,400 | `-z`: a day. |
+| `streams_max` | 16 | `-s`: the requests one colibri client connection holds, and the depth of its h11 pipeline (question 2). |
+| `rate_max` | 10,000,000 | `-r`. |
+| `seconds_max` | 86,400 | `-d`: a day. |
 | `timeout_ns_min`, `timeout_ns_max` | 1 ms, 1 h | `-t`. |
 | `timeout_scan_divisor` | 10 | A request ends within a tenth past its timeout. |
 | `urls_max` | 4,096 | The lines of the URL file. |
@@ -633,12 +634,12 @@ owner accepted the values below on 2026-12-01.
 | `server_waited_share_max` | 0.1 | The share of requests that waited at which the server was the limit. |
 | `core_max` | 1,023 | The greatest core that `--cpus` names. |
 | `warmup_seconds_max` | 600 | The seconds of a warm-up. |
-| `headers_max` | 16 | The headers of `-H` and `-T`. |
+| `headers_max` | 16 | The headers of `-H` and `--content-type`. |
 | `burst_requests_max` | 100,000 | The requests of one burst. |
 | `burst_period_ns_min`, `burst_period_ns_max` | 100 µs, 1 h | The time between two bursts. |
 | `header_name_bytes_max` | 64 | One header's name. |
 | `method_bytes_max` | 32 | The method. |
-| `body_bytes_max` | 1 MiB | The body that `-D` reads. |
+| `body_bytes_max` | 1 MiB | The body that `--body-file` reads. |
 
 ## 13. Build plan
 
@@ -1098,6 +1099,21 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     as `auto`, and a `--no-tui` not kept. Two were NOT CAUGHT at first, until a test read the
     live bar at 15 of 60 seconds and the heading's color of a Debug build. One more, a response
     counted in no decade, was written again so that it compiled.
+  - **11i, paila's own flag names (decision 30).** The owner ruled that paila need not keep
+    oha's flags. `-r`, `-d`, `-s`, `-X`, `--content-type`, `--body`, `--body-file`, `--urls`,
+    `--bursts <n>/<time>`, `--pin-only`, `--workers`, `--format` and `--progress <live \|
+    lines>` take the place of oha's names. The step records above keep the names they ran with.
+    **Check:** the unit tests of `arguments` and `paila`, and the five protocol checks, which
+    `tools/run_check.sh` now runs with the new names alone. A test holds each of oha's names to
+    `UnknownFlag`.
+    Met on 2026-12-02, in the container of step 5: each check passed over h11, h2, h11 over TLS,
+    h2 over TLS and h3.
+    Mutations, each CAUGHT. Against `test-arguments`: `--bursts` that reads its two numbers in
+    the other order, that takes a value with no slash, or that drops either limit; `--progress
+    lines` read as `live`, and any value read as `lines`; `-q` and `--insecure` kept beside the
+    new names; `-d` that names the body; `-s` and `-X` that name nothing; `--progress` that takes
+    no value; and an empty form for `--progress`. Against `test-paila`: `--progress lines` that
+    draws the live line. Against `h11-check`: `--progress lines` that prints nothing.
 
 ## 14. The checks the tool must pass
 
@@ -1161,8 +1177,8 @@ beat.
    at once on 32 connections. One part stays open: 64 streams on one connection need colibri's
    `requests_max` to be a count that a program sets. The colibri issue for it is drafted and not
    open.
-3. **`--insecure` (decision 9).** Ruled: `--insecure` judges no chain, date or name, and trusts
-   the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
+3. **`--insecure` (decision 9), now `--pin-only` (decision 30).** Ruled: the flag judges no
+   chain, date or name, and trusts the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
    operating system's trust store. The tool then resolves a host name once, at the start. The
    owner ruled on 2026-12-01 that cocuyo resolves it (decision 19).
 4. **Worker threads (decision 7).** Ruled: one worker a core at most, and the output says both

@@ -122,7 +122,7 @@ window() {
   else
     local each=$(($1 < streams ? $1 : streams))
     connections=$(($1 / each))
-    shape=(-c "$connections" -p "$each")
+    shape=(-c "$connections" -s "$each")
   fi
 }
 
@@ -151,7 +151,7 @@ placed_run() {
   local core held="" pid
   core="$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')"
   # The program itself in the background, and no function around it: `$!` is then its id.
-  "$paila" "${version[@]}" "${trust[@]}" -q 100 -z 2s -c "$placed_connections" --cpus "$core" --output-format json "$origin:$port/ok" >"$scratch/placed.json" &
+  "$paila" "${version[@]}" "${trust[@]}" -r 100 -d 2s -c "$placed_connections" --cpus "$core" --format json "$origin:$port/ok" >"$scratch/placed.json" &
   pid=$!
   sleep 1
   held="$(cat /proc/"$pid"/task/*/status 2>/dev/null | sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' | tr '\n' ' ')"
@@ -170,7 +170,7 @@ reconnect_run() {
     if [ -n "$closing_port" ]; then break; fi
     sleep 0.1
   done
-  run -q 400 -z 1s -c 2 --output-format json "$origin:$closing_port/ok" >"$scratch/reconnect.json"
+  run -r 400 -d 1s -c 2 --format json "$origin:$closing_port/ok" >"$scratch/reconnect.json"
   kill "$closing_pid" 2>/dev/null || true
   wait "$closing_pid" 2>/dev/null || true
   python3 "$check" reconnected "$scratch/reconnect.json" 400 2
@@ -184,7 +184,7 @@ reconnect_run() {
     if [ -n "$closing_port" ]; then break; fi
     sleep 0.1
   done
-  run -q 50 -z 1s -t 100ms -c 1 --output-format json "$origin:$closing_port/ok" >"$scratch/silent.json" || status=$?
+  run -r 50 -d 1s -t 100ms -c 1 --format json "$origin:$closing_port/ok" >"$scratch/silent.json" || status=$?
   kill "$closing_pid" 2>/dev/null || true
   wait "$closing_pid" 2>/dev/null || true
   if [ "$status" -ne 3 ]; then
@@ -197,57 +197,57 @@ reconnect_run() {
 # A low rate (decision 28): the sends leave on time, and only --busy-poll holds a core.
 woke_runs() {
   window 2
-  run -q 200 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/woke.json"
+  run -r 200 -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/woke.json"
   python3 "$check" woke "$scratch/woke.json" 400 0
-  run -q 50 -z 1s -c 1 --busy-poll --output-format json "$origin:$port/ok" >"$scratch/polled.json"
+  run -r 50 -d 1s -c 1 --busy-poll --format json "$origin:$port/ok" >"$scratch/polled.json"
   python3 "$check" woke "$scratch/polled.json" 50 1
 }
 
 # A terminal (decision 29): color and the live line, and each way to turn them off. Each run
 # names its environment, whatever the caller's holds.
 painted_runs() {
-  local url="$origin:$port/ok" flags=(-q 200 -z 1s -c 2 --progress)
+  local url="$origin:$port/ok" flags=(-r 200 -d 1s -c 2)
   local tty=(env -u NO_COLOR TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out")
-  "${tty[@]}" "$paila" "${flags[@]}" "$url"
+  "${tty[@]}" "$paila" "${flags[@]}" --progress live "$url"
   python3 "$check" painted "$scratch/tty.out" 1 1
-  NO_COLOR=1 TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  NO_COLOR=1 TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" --progress live "$url"
   python3 "$check" painted "$scratch/tty.out" 0 0
   # https://no-color.org: an empty NO_COLOR asks for nothing.
-  NO_COLOR= TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  NO_COLOR= TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" --progress live "$url"
   python3 "$check" painted "$scratch/tty.out" 1 1
-  env -u NO_COLOR TERM=dumb python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  env -u NO_COLOR TERM=dumb python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" --progress live "$url"
   python3 "$check" painted "$scratch/tty.out" 0 0
-  "${tty[@]}" "$paila" "${flags[@]}" --color never "$url"
+  "${tty[@]}" "$paila" "${flags[@]}" --progress live --color never "$url"
   python3 "$check" painted "$scratch/tty.out" 0 0
-  "${tty[@]}" "$paila" "${flags[@]}" --no-tui "$url"
+  "${tty[@]}" "$paila" "${flags[@]}" --progress lines "$url"
   python3 "$check" painted "$scratch/tty.out" 1 0
   # A pipe gets the plain text, and --color always colors it there, NO_COLOR or not.
-  env -u NO_COLOR "$paila" "${flags[@]}" "$url" >"$scratch/piped.out" 2>&1
+  env -u NO_COLOR "$paila" "${flags[@]}" --progress live "$url" >"$scratch/piped.out" 2>&1
   python3 "$check" painted "$scratch/piped.out" 0 0
-  NO_COLOR=1 "$paila" "${flags[@]}" --color always "$url" >"$scratch/piped.out" 2>&1
+  NO_COLOR=1 "$paila" "${flags[@]}" --progress live --color always "$url" >"$scratch/piped.out" 2>&1
   python3 "$check" painted "$scratch/piped.out" 1 0
 }
 
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT
 # with the header, the content type and the body of the check, and 400 to another.
 posted_runs() {
-  local carried=(-H "X-Paila: a check" -T text/plain) body="the body of the check"
+  local carried=(-H "X-Paila: a check" --content-type text/plain) body="the body of the check"
   window 2
-  run -q 200 -z 1s "${shape[@]}" "${carried[@]}" -d "$body" --output-format json "$origin:$port/post" >"$scratch/post.json"
+  run -r 200 -d 1s "${shape[@]}" "${carried[@]}" --body "$body" --format json "$origin:$port/post" >"$scratch/post.json"
   python3 "$check" posted "$scratch/post.json" 200 200 POST
   # The body from a file, under another method.
   printf '%s' "$body" >"$scratch/body.txt"
-  run -q 200 -z 1s "${shape[@]}" "${carried[@]}" -m PUT -D "$scratch/body.txt" --output-format json "$origin:$port/post" >"$scratch/put.json"
+  run -r 200 -d 1s "${shape[@]}" "${carried[@]}" -X PUT --body-file "$scratch/body.txt" --format json "$origin:$port/post" >"$scratch/put.json"
   python3 "$check" posted "$scratch/put.json" 200 200 PUT
   # Another body, and another header's value: the route answers 400 to each.
-  run -q 200 -z 1s "${shape[@]}" "${carried[@]}" -d "another body, 21 long" --output-format json "$origin:$port/post" >"$scratch/body.json"
+  run -r 200 -d 1s "${shape[@]}" "${carried[@]}" --body "another body, 21 long" --format json "$origin:$port/post" >"$scratch/body.json"
   python3 "$check" posted "$scratch/body.json" 200 400 POST
-  run -q 200 -z 1s "${shape[@]}" -H "x-paila: other" -T text/plain -d "$body" --output-format json "$origin:$port/post" >"$scratch/header.json"
+  run -r 200 -d 1s "${shape[@]}" -H "x-paila: other" --content-type text/plain --body "$body" --format json "$origin:$port/post" >"$scratch/header.json"
   python3 "$check" posted "$scratch/header.json" 200 400 POST
   # A header that the client writes itself, and a file past a body's bytes, stop the run.
-  refused 2 "the client writes this header itself" -H "Host: other" -q 200 -z 1s "${shape[@]}" "$origin:$port/ok"
+  refused 2 "the client writes this header itself" -H "Host: other" -r 200 -d 1s "${shape[@]}" "$origin:$port/ok"
   head -c $((body_bytes_max + 1)) /dev/zero >"$scratch/long.bin"
-  refused 2 "the file holds over $body_bytes_max bytes" "${trust[@]}" -D "$scratch/long.bin" -q 200 -z 1s "${shape[@]}" "$origin:$port/post"
+  refused 2 "the file holds over $body_bytes_max bytes" "${trust[@]}" --body-file "$scratch/long.bin" -r 200 -d 1s "${shape[@]}" "$origin:$port/post"
 }
 
 # The patterns of a plan's instants (decision 25). Each run's rows hold the requests that the
@@ -255,16 +255,16 @@ posted_runs() {
 pattern_runs() {
   window 8
   # A burst of 100 each 500 ms: 200 requests in each second.
-  run --burst-delay 500ms --burst-rate 100 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/bursts.json"
+  run --bursts 100/500ms -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/bursts.json"
   python3 "$check" patterned "$scratch/bursts.json" bursts 200,200
   # A line from 100 to 500 req/s over 2 s: 200 in the first second and 400 in the second.
-  run -q 100 --ramp-to 500 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/ramp.json"
+  run -r 100 --ramp-to 500 -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/ramp.json"
   python3 "$check" patterned "$scratch/ramp.json" ramp 200,400
   # Random instants at 1,000 req/s, twice with one seed: each second near 1,000, and both
   # runs alike.
-  run -q 1000 --arrivals random --seed 7 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/random.json"
+  run -r 1000 --arrivals random --seed 7 -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/random.json"
   python3 "$check" patterned "$scratch/random.json" random/7 1000,1000
-  run -q 1000 --arrivals random --seed 7 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/random_again.json"
+  run -r 1000 --arrivals random --seed 7 -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/random_again.json"
   python3 "$check" same-plan "$scratch/random.json" "$scratch/random_again.json"
 }
 
@@ -277,25 +277,25 @@ cleartext_runs() {
   # One URL from a file, with the flags of a load that a script runs.
   printf '%s:%s/ok\n\n%s:%s/ok\n' "$origin" "$port" "$origin" "$port" >"$scratch/urls.txt"
   window 4
-  run --no-tui --urls-from-file "$scratch/urls.txt" -z 1s -q 1000 \
-    --worker-threads 4 "${shape[@]}" --output-format json --progress >"$scratch/flags.json" 2>"$scratch/progress.txt"
+  run --progress lines --urls "$scratch/urls.txt" -d 1s -r 1000 \
+    --workers 4 "${shape[@]}" --format json >"$scratch/flags.json" 2>"$scratch/progress.txt"
   python3 "$check" plain "$scratch/flags.json" 1000 "$connections" "$spoken"
-  if ! grep -q "req/s  lateness mean" "$scratch/progress.txt"; then
-    echo "run_check.sh: --progress printed no line" >&2
+  if ! grep -r "req/s  lateness mean" "$scratch/progress.txt"; then
+    echo "run_check.sh: --progress lines printed no line" >&2
     cat "$scratch/progress.txt" >&2
     exit 1
   fi
   # A URL file longer than the tool reads: the tool stops, and cuts no file silently.
   { cat "$scratch/urls.txt"; head -c 9000000 /dev/zero | tr '\0' '\n'; } >"$scratch/long.txt"
   window 4
-  refused 2 "the file holds over" --urls-from-file "$scratch/long.txt" -q 100 -z 1s "${shape[@]}" --output-format json
+  refused 2 "the file holds over" --urls "$scratch/long.txt" -r 100 -d 1s "${shape[@]}" --format json
   # 64 requests at once, and as many workers asked as connections: one worker a core at most.
   window 64
-  run -q 640 -z 1s "${shape[@]}" --worker-threads "$connections" --output-format json "$origin:$port/ok" >"$scratch/workers.json"
+  run -r 640 -d 1s "${shape[@]}" --workers "$connections" --format json "$origin:$port/ok" >"$scratch/workers.json"
   python3 "$check" workers "$scratch/workers.json" 640 "$connections"
   # The text summary names each part, and says which side was the limit.
   window 2
-  run -q 500 -z 1s "${shape[@]}" "$origin:$port/ok" >"$scratch/plain.txt"
+  run -r 500 -d 1s "${shape[@]}" "$origin:$port/ok" >"$scratch/plain.txt"
   for word in "offered    500 req/s for 1 s: 500 requests" "  status     200: 500" "  errors     none" "  limit      "; do
     if ! grep -qF -- "$word" "$scratch/plain.txt"; then
       echo "run_check.sh: the text summary lacks: $word" >&2
@@ -306,19 +306,19 @@ cleartext_runs() {
   # Two URLs, one of a route and one of no route: the requests ask for them in turn, half each.
   printf '%s:%s/ok\n%s:%s/none\n' "$origin" "$port" "$origin" "$port" >"$scratch/two.txt"
   window 4
-  run --urls-from-file "$scratch/two.txt" -q 1000 -z 1s "${shape[@]}" --output-format json >"$scratch/two.json"
+  run --urls "$scratch/two.txt" -r 1000 -d 1s "${shape[@]}" --format json >"$scratch/two.json"
   python3 "$check" halves "$scratch/two.json" 1000 404
   # A rate far past one request at a time: the queue fills and refuses, and the drain ends with
   # requests left. Each one has its cause, and INV-1 holds.
   window 1
-  run -q 2000000 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/overload.json"
+  run -r 2000000 -d 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/overload.json"
   python3 "$check" overload "$scratch/overload.json" 2000000 1
   # A route the server does not have answers 404: each request ends answered, with that status.
   window 2
-  run -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/none" >"$scratch/missing.json"
+  run -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/none" >"$scratch/missing.json"
   python3 "$check" status "$scratch/missing.json" 200 404
   # The route of the other version answers 505: the server tells the two apart.
-  run -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/$other" >"$scratch/other.json"
+  run -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/$other" >"$scratch/other.json"
   python3 "$check" status "$scratch/other.json" 200 505
 }
 
@@ -328,24 +328,24 @@ trust_runs() {
   pin="$(cat "$identity.pin")"
   wrong_pin="00${pin:2}"
   window 2
-  # The server's key alone, under --insecure: no chain, date or name is judged, so an address
+  # The server's key alone, under --pin-only: no chain, date or name is judged, so an address
   # serves as the host.
-  "$paila" "${version[@]}" --insecure --pin "$pin" -q 200 -z 1s "${shape[@]}" --output-format json "https://127.0.0.1:$port/$spoken" >"$scratch/pinned.json"
+  "$paila" "${version[@]}" --pin-only --pin "$pin" -r 200 -d 1s "${shape[@]}" --format json "https://127.0.0.1:$port/$spoken" >"$scratch/pinned.json"
   python3 "$check" plain "$scratch/pinned.json" 200 "$connections" "$spoken"
-  refused 1 "no connection passed its preamble" --insecure --pin "$wrong_pin" -q 200 -z 1s "${shape[@]}" --output-format json "https://127.0.0.1:$port/ok"
+  refused 1 "no connection passed its preamble" --pin-only --pin "$wrong_pin" -r 200 -d 1s "${shape[@]}" --format json "https://127.0.0.1:$port/ok"
   # The anchors and a pin: the chain must also carry the pinned key.
-  run --pin "$pin" -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/both.json"
+  run --pin "$pin" -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/both.json"
   python3 "$check" plain "$scratch/both.json" 200 "$connections" "$spoken"
-  refused 1 "no connection passed its preamble" "${trust[@]}" --pin "$wrong_pin" -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
+  refused 1 "no connection passed its preamble" "${trust[@]}" --pin "$wrong_pin" -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/ok"
   # The system's trust store does not hold the test CA, and neither does a bundle of another.
   (
     unset SSL_CERT_FILE
-    refused 1 "no connection passed its preamble" -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
+    refused 1 "no connection passed its preamble" -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/ok"
   )
   # A chain check matches a name alone, a bundle must be one, and a named file must exist.
-  refused 2 "needs --insecure --pin" "${trust[@]}" -q 200 -z 1s "${shape[@]}" --output-format json "https://127.0.0.1:$port/ok"
-  refused 2 "no CA bundle in PEM" --cacert "$identity.key.pem" -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
-  refused 2 "cannot be read" --cacert "$scratch/none.pem" -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
+  refused 2 "needs --pin-only --pin" "${trust[@]}" -r 200 -d 1s "${shape[@]}" --format json "https://127.0.0.1:$port/ok"
+  refused 2 "no CA bundle in PEM" --cacert "$identity.key.pem" -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/ok"
+  refused 2 "cannot be read" --cacert "$scratch/none.pem" -r 200 -d 1s "${shape[@]}" --format json "$origin:$port/ok"
 }
 
 # The UDP datagrams that the kernel delivered and sent, and the IP packets that carried ECT(0).
@@ -362,7 +362,7 @@ datagram_runs() {
   if [ ! -r /proc/net/snmp ] || [ ! -r /proc/net/netstat ]; then return 0; fi
   local before after
   before="$(datagram_counts)"
-  run -q 1000 -z 1s -c "$datagram_connections" --output-format json "$origin:$port/ok" >"$scratch/datagrams.json"
+  run -r 1000 -d 1s -c "$datagram_connections" --format json "$origin:$port/ok" >"$scratch/datagrams.json"
   after="$(datagram_counts)"
   python3 "$check" datagrams "$scratch/datagrams.json" 1000 "$datagram_connections" "$before" "$after"
   # A rate far past the server's, with a path that fills most of a datagram: each turn of the
@@ -370,7 +370,7 @@ datagram_runs() {
   local path
   path="$(printf 'a1b2c3d4e5%.0s' $(seq "$long_path_parts"))"
   before="$(datagram_counts)"
-  run -q 2000000 -z 1s -c 1 -p "$streams_max" --output-format json "$origin:$port/$path" >"$scratch/batches.json"
+  run -r 2000000 -d 1s -c 1 -s "$streams_max" --format json "$origin:$port/$path" >"$scratch/batches.json"
   after="$(datagram_counts)"
   python3 "$check" batches "$scratch/batches.json" 2000000 404 "$before" "$after"
 }
@@ -379,19 +379,19 @@ datagram_runs() {
 # run shows which version it spoke.
 start_server
 window 8
-run -q 2000 -z 2s "${shape[@]}" --output-format json "$origin:$port/$spoken" >"$scratch/plain.json" 2>"$scratch/plain.txt"
+run -r 2000 -d 2s "${shape[@]}" --format json "$origin:$port/$spoken" >"$scratch/plain.json" 2>"$scratch/plain.txt"
 # The run's stderr holds the build's line when the build is no release (decision 22).
 PAILA_STDERR="$scratch/plain.txt" python3 "$check" plain "$scratch/plain.json" 4000 "$connections" "$spoken"
 # A warm-up of 1 s before 2 measured seconds (decision 23): its 1,000 requests count in their
 # row and in the warm-up alone.
 window 4
-run -q 1000 -z 2s --warmup 1s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/warmed.json"
+run -r 1000 -d 2s --warmup 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/warmed.json"
 python3 "$check" warmed "$scratch/warmed.json" 2000 1000
 posted_runs
 pattern_runs
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
-run -q 4000 -z 1s -c 4 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/wide.json"
+run -r 4000 -d 1s -c 4 -s "$streams_max" --format json "$origin:$port/ok" >"$scratch/wide.json"
 python3 "$check" plain "$scratch/wide.json" 4000 4 "$spoken"
 if [ "$spoken" = h3 ]; then datagram_runs; fi
 stop_server
@@ -400,13 +400,13 @@ if [ "$over_tls" = 0 ]; then
   # A port with no server: no connection passes its preamble, and the plan does not start.
   window 2
   # The message names the cause of each preamble's failure (decision 27).
-  refused 1 "so the plan did not start: refused: $connections" -q 100 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
+  refused 1 "so the plan did not start: refused: $connections" -r 100 -d 1s "${shape[@]}" --format json "$origin:$port/ok"
 
   # A server that ends in the middle of a run: each request after it fails or is refused, each
   # cause has a name, and INV-1 still holds.
   start_server
   window 4
-  run -q 1000 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/dies.json" &
+  run -r 1000 -d 2s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/dies.json" &
   paila_pid=$!
   sleep 0.7
   stop_server
@@ -417,14 +417,14 @@ fi
 # Check 2: a server that stops for 50 ms once a second, under 2,000 req/s with 2 requests at once.
 start_server 50 1000
 window 2
-run -q 2000 -z 3s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/stall.json"
+run -r 2000 -d 3s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/stall.json"
 python3 "$check" stall "$scratch/stall.json" 6000 "$connections"
 stop_server
 
 # A timeout of 100 ms against a server that stops for 300 ms each second (decision 26).
 start_server 300 1000
 window 2
-run -q 1000 -z 2s -t 100ms "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/timeout.json"
+run -r 1000 -d 2s -t 100ms "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/timeout.json"
 python3 "$check" timed-out "$scratch/timeout.json" 2000 0.1
 stop_server
 
@@ -434,7 +434,7 @@ if [ "$over_tls" = 0 ]; then
   # server's first stall sees four stalls, 64 requests: at 4,000 req/s that is 0.53% of them, and
   # three stalls are 0.4%. At 2,000 req/s four stalls passed 1% and the p99 held one.
   start_server 50 1000
-  run -q 4000 -z 3s -c 1 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/streams.json"
+  run -r 4000 -d 3s -c 1 -s "$streams_max" --format json "$origin:$port/ok" >"$scratch/streams.json"
   python3 "$check" streams "$scratch/streams.json" 12000 1
   stop_server
 fi

@@ -77,7 +77,7 @@ pub fn run(
     for (workers, threads) |made, *thread| thread.* = try std.Thread.spawn(.{}, Worker.run, .{made});
 
     const started = store_start(Worker, context, workers, &start, options.connections);
-    if (started and options.progress) progress.watch(Worker, context, workers, options.warmup_seconds + options.seconds);
+    if (started and options.progress != null) progress.watch(Worker, context, workers, options.warmup_seconds + options.seconds);
     for (threads) |thread| thread.join();
     for (workers, 0..) |made, index| {
         const failure = made.failure orelse continue;
@@ -121,7 +121,7 @@ pub fn pattern_of(options: *const arguments.Options) plan.Pattern {
 fn workers_of(options: *const arguments.Options) u32 {
     if (options.cpus_count > 0) return @min(options.cpus_count, options.connections);
     const cores: u32 = @intCast(@min(std.Thread.getCpuCount() catch 1, arguments.constants.workers_max));
-    return @min(@min(options.worker_threads orelse cores, cores), options.connections);
+    return @min(@min(options.workers orelse cores, cores), options.connections);
 }
 
 /// Maps one worker and its memory: its share of the connections, its loop, its window and its

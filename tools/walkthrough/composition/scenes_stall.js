@@ -1,5 +1,5 @@
 // The scene of a server that stalls: the text report of one run, then the JSON of the same
-// command with `--output-format json`, drawn as three charts.
+// command with `--format json`, drawn as three charts.
 "use strict";
 
 // The charts of the JSON run, in order: the mark each starts at, and its title.

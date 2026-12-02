@@ -7,7 +7,7 @@ const arguments = @import("arguments");
 pub const Forms = struct {
     /// The text report goes to stdout in color, laid out for a terminal.
     paint_out: bool = false,
-    /// `--progress` redraws one line in place on stderr, in color.
+    /// `--progress live` redraws one line in place on stderr, in color.
     live: bool = false,
 };
 
@@ -41,7 +41,7 @@ pub fn decide(options: *const arguments.Options, out_terminal: bool, err_termina
             .never => false,
             .auto => out_terminal and allowed,
         },
-        .live = options.progress and !options.no_tui and err_terminal and paint_err and !environment.dumb,
+        .live = options.progress == .live and err_terminal and paint_err and !environment.dumb,
     };
 }
 
@@ -49,7 +49,7 @@ const testing = std.testing;
 
 test "decision 29: auto colors a terminal, unless NO_COLOR or a dumb terminal says no" {
     const plain: Environment = .{ .no_color = false, .dumb = false };
-    var options: arguments.Options = .{ .progress = true };
+    var options: arguments.Options = .{ .progress = .live };
     try testing.expectEqual(Forms{ .paint_out = true, .live = true }, decide(&options, true, true, plain));
     try testing.expectEqual(Forms{ .paint_out = false, .live = true }, decide(&options, false, true, plain));
     try testing.expectEqual(Forms{ .paint_out = true, .live = false }, decide(&options, true, false, plain));
@@ -57,14 +57,14 @@ test "decision 29: auto colors a terminal, unless NO_COLOR or a dumb terminal sa
     try testing.expectEqual(Forms{}, decide(&options, true, true, .{ .no_color = false, .dumb = true }));
 }
 
-test "decision 29: always and never decide alone, and --no-tui keeps one line a second" {
+test "decision 29: always and never decide alone, and --progress lines keeps one line a second" {
     const plain: Environment = .{ .no_color = false, .dumb = false };
-    var options: arguments.Options = .{ .progress = true, .color = .always };
+    var options: arguments.Options = .{ .progress = .live, .color = .always };
     try testing.expectEqual(Forms{ .paint_out = true, .live = false }, decide(&options, false, false, .{ .no_color = true, .dumb = false }));
     try testing.expectEqual(Forms{ .paint_out = true, .live = true }, decide(&options, false, true, .{ .no_color = true, .dumb = false }));
     options.color = .never;
     try testing.expectEqual(Forms{}, decide(&options, true, true, plain));
-    options = .{ .progress = true, .no_tui = true };
+    options = .{ .progress = .lines };
     try testing.expectEqual(Forms{ .paint_out = true, .live = false }, decide(&options, true, true, plain));
     options = .{};
     try testing.expectEqual(Forms{ .paint_out = true, .live = false }, decide(&options, true, true, plain));

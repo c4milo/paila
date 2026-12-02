@@ -1,0 +1,184 @@
+# Load tools compared
+
+This folder answers one question: is paila faster and more accurate than the other HTTP load
+tools? It runs paila and six other tools in turns against `stall_server`, on one machine, with one
+layout, and writes one Markdown report. Each number of the report comes from that run.
+
+The tools:
+
+| Tool | Loop | Its command here | Its latency counts from |
+| --- | --- | --- | --- |
+| paila | open | `paila -r <rate> -d <s>s -c <n> --cpus 2,3 --format json` | the plan, one plan for all connections |
+| oha | open | `oha --no-tui -z <s>s -q <rate> --latency-correction -c <n> --output-format json` | the plan, one plan for all connections |
+| wrk2 | open | `wrk2 -t 2 -c <n> -d <s>s -R <rate> --latency` | the plan of each connection, at the rate divided by the connections |
+| k6 | open | `k6 run` of `k6_constant_rate.js`: the constant-arrival-rate executor, with `<n>` virtual users | the send |
+| vegeta | open | `vegeta attack -rate=<rate>/1s -duration=<s>s -connections=<n> -max-connections=<n>` | the instant a worker takes the request |
+| h2load | open | `h2load --h1 -c <n> -t 2 -D <s> --rps=<rate / n>` | the send |
+| wrk | closed | `wrk -t 2 -c <n> -d <s>s --latency` | the send |
+
+Each runs on `<n>` connections, 32 by default, over h11 in cleartext, with one request at a time
+on a connection. `stall_server` holds 128 connections at most.
+
+## The files
+
+- `compare.sh` runs each measure and calls the scripts below.
+- `run_timed.py` runs one tool and writes its wall time and its CPU time, user and system.
+- `pcap_latency.py` reads a capture of the loopback and gives the wire's latency of each request.
+- `tool_output.py` reads each tool's own output and writes the record of one run.
+- `report.py` writes the report from the records.
+- `k6_constant_rate.js` is k6's script.
+
+## The measures
+
+### Accuracy against the wire
+
+Each open-loop tool runs at each rate of `RATES` (1,000, 10,000 and 50,000 req/s), once against a
+server with no stall and once against `stall_server 50 1000`. The second server stops for 50 ms
+of each second, and it reads and answers nothing while it stops. tcpdump captures the server's port
+on the loopback.
+
+`pcap_latency.py` matches the requests and the responses of each TCP connection in order, since
+they alternate when a connection holds one request at a time. Each request then has:
+
+- **From the send:** the packet with the request's first byte, to the packet with the response's
+  last byte.
+- **From the plan:** the i-th request in the order of the sends is planned at the plan's start
+  plus i / rate, and its latency runs from that instant to the response's last byte. The plan's
+  start is the latest instant that puts no send before its planned instant. None of these tools
+  sends early, so that is the tool's own start, or later by the least lateness of all its sends.
+  paila's preamble, one request on each connection before the plan, counts in neither.
+- **From the plan of each connection:** the same for each connection apart, at the rate divided
+  by the connections. wrk2 plans this way, and h2load's `--rps` does too.
+
+The report holds each tool's p50, p99 and p99.9 to the wire's from the same kind of origin. A tool
+that counts from the send is held to the wire from the send. The table also gives the wire's p99.9
+from the other origin. For a tool that counts from the send, that column holds each wait before a
+send, which its own figure leaves out. A stall shows it most: the requests that a stall makes wait
+then hold its 50 ms.
+
+The first send as the plan's start was tried first and refused. In one run of paila at 1,000
+req/s, on a virtual machine of 4 Xeon cores, the first planned request left about 240 µs later
+than the others did. So every latency from the plan read that much too low, and the p50 read
+below zero.
+
+### CPU time a request
+
+Each tool's user and system time, divided by the requests it completed. `run_timed.py` takes the
+time from the kernel when the tool exits, so it holds each thread and each child of the tool. The
+runs of this measure have no capture: a capture copies each packet in the kernel, on the core that
+sends it, which adds to a tool's system time.
+
+A paila worker polls its loop for the last 200 µs before each planned instant (decision 28 of
+[docs/decisions.md](../../docs/decisions.md)). From 5,000 req/s a worker it never blocks, so its
+cores read busy, and its time a request at that rate is mostly the poll. The report says so beside
+the table.
+
+wrk runs once a round as fast as it can, on the same connections. It plans nothing, and it shows
+the least CPU time a request of a tool in C on epoll.
+
+### The highest rate held
+
+Each open-loop tool runs each rate of `CEILING_RATES`, from the lowest. A rate is held when the
+tool completes 99% of the requests that it offers, in the run's seconds or in its own time if that
+is longer. A tool that sends late and ends late so reaches a lower rate. A round stops raising a
+tool's rate at the first rate that it does not hold.
+
+The ladder does not stop when a tool's cores read full. A paila worker reads busy from 5,000
+req/s, by decision 28, while it keeps its rate far above that
+([docs/performance.md](../../docs/performance.md), "Pitfalls"). The report gives each tool's share
+of its cores at the first rate that it does not hold.
+
+One `stall_server` fills its core near 160,000 req/s over h11 (docs/performance.md,
+"Baselines"). Past that rate the limit is the server's, and the column of the server's cores says
+so. `SERVER_CORES=0,1` runs one server on each core named, on one port, as
+`bench/ceiling.sh` does. The default is core 0 alone.
+
+## The layout
+
+- The server runs on core 0 (`SERVER_CORES`).
+- tcpdump runs on core 1 (`CAPTURE_CORE`), in the accuracy runs alone.
+- Each tool runs on cores 2 and 3 (`TOOL_CORES`), under `taskset`. wrk, wrk2 and h2load run one
+  thread on each, and paila one worker on each, with `--cpus`. oha, k6 and vegeta take the cores
+  that `taskset` gives them.
+- Each run starts a new server, so each run's stall starts with it.
+- Each round runs the tools in turns, and starts from the next tool each round.
+
+## Run it here
+
+Build paila and the test server, then run the script from the repository's root:
+
+```sh
+zig build -Drelease install stall-server
+bench/compare/compare.sh /tmp/compare-out
+```
+
+The script needs bash, python3, `taskset` and `timeout`, and a machine of 4 cores at least. The
+accuracy measure needs tcpdump, run as root or through `sudo -n`. On Ubuntu, tcpdump's AppArmor
+profile writes no capture under a hidden folder of the home folder, so name an output folder
+elsewhere.
+
+A tool whose program it does not find is left out and named in the report. Each variable below
+names a program or a setting, with its default:
+
+| Variable | Default |
+| --- | --- |
+| `PAILA`, `STALL_SERVER` | `zig-out/bin/paila`, `zig-out/bin/stall_server` |
+| `OHA`, `WRK2`, `K6`, `VEGETA`, `H2LOAD`, `WRK`, `TCPDUMP` | the name of each, on the path |
+| `TOOLS` | `paila oha wrk2 k6 vegeta h2load wrk` |
+| `MEASURES` | `accuracy ceiling` |
+| `RATES` | `1000 10000 50000` |
+| `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
+| `CEILING_RATES` | `1000 10000 50000 100000 200000 300000 400000` |
+| `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
+| `SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `1`, `2,3` |
+| `KEEP_RAW` | `0`; `1` keeps each capture and each tool's file of requests |
+
+A short check that the scripts work, of about a minute:
+
+```sh
+TOOLS="paila wrk" RATES=1000 CEILING_RATES="1000 10000" RUN_SECONDS=3 \
+  bench/compare/compare.sh /tmp/compare-smoke
+```
+
+The output folder holds `report.md`, `machine.txt`, `settings.env`, `versions.txt`,
+`missing.txt`, and a folder of each run under `runs/`. A run's folder holds the tool's output, its
+`cpu.json`, its `run.json`, its `result.json` and, with a capture, its `wire.json`. `report.py
+<out-dir> <report.md>` writes the report again from them.
+
+## Run it on GitHub's runners
+
+The workflow `Compare`, `.github/workflows/compare.yml`, runs `compare.sh` on `ubuntu-24.04`, an
+x86-64 runner, and on `ubuntu-24.04-arm`, an arm64 one. A person starts it from the Actions tab,
+and its inputs set the rates, the stalls, the seconds, the connections, the rounds, the tools and
+the server's cores. Each job installs each tool at a pinned version, checked by its SHA-256 or by
+its commit, and keeps its output folder as the artifact `compare-<machine>`. Its report is also the
+job's summary. A tool whose install fails is left out of the job's report and named in it.
+
+GitHub's hosted runners are neither quiet nor the same machine from one run to the next. So a
+report gives each tool's order on that runner, and no document quotes its numbers as a tool's
+speed.
+
+## The limits
+
+- The wire's instants are those of tcpdump's tap on the loopback. A tool's own clock reads later on
+  a response and earlier on a send. So a tool that counts from the same origin should report a
+  little more than the wire, and never less.
+- The capture adds a copy of each packet in the kernel, and the instants of the capture core's
+  wakes. The accuracy runs are slower than the others for this reason.
+- tcpdump loses the packets of the kernel's last block when it stops, and the kernel hands a block
+  over after 1 s at most. So `compare.sh` waits 1.5 s after a run before it stops tcpdump. The
+  report names a run whose capture dropped packets.
+- The wire matches h11 alone, with one request at a time on a connection. It matches no pipeline,
+  no h2 and no h3.
+- A tool that drops a request, as k6 does when every virtual user is busy, sends fewer requests
+  than its plan. The i-th send is then not the i-th planned request, and the wire's latency from
+  the plan reads too high. The report names such a run.
+- vegeta counts from the instant a worker takes a request. That is after its pacer's own delay and
+  before the wait for a free connection, so neither origin of the wire is its own. The report holds
+  it to the wire from the plan.
+- wrk2 resets its latency 10 s after each thread starts, as its calibration. A run of 10 s or less
+  keeps every request. A longer run keeps the requests after the first 10 s alone, and the wire
+  keeps them all.
+- A run is one sample. Two runs of one build on the filter's machine differ by 2% to 4% in CPU
+  time a request, and by far more past the p50 (docs/performance.md, "The admission rule"). Use
+  `ROUNDS` of 3 or more, and read the range.

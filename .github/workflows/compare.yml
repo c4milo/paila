@@ -1,0 +1,192 @@
+# The comparison of bench/compare/ (bench/compare/README.md): paila and other HTTP load tools in
+# turns against stall_server over h11, on GitHub's x86-64 and arm64 runners. A person starts it.
+# Each job builds paila and stall_server with -Drelease, installs each tool at a pinned version,
+# checked by its SHA-256 or by its commit, runs bench/compare/compare.sh, and keeps the report and
+# the record of each run as an artifact. The work is compare.sh, which a person on Linux runs for
+# the same answer; this file only installs what it needs.
+name: Compare
+on:
+  workflow_dispatch:
+    inputs:
+      rates:
+        description: "The rates of the accuracy runs, in req/s, apart by spaces"
+        type: string
+        default: "1000 10000 50000"
+      stalls:
+        description: "The server's stalls of the accuracy runs: none, or <stall ms>/<period ms>"
+        type: string
+        default: "none 50/1000"
+      ceiling_rates:
+        description: "The rates of the ceiling, in req/s, from the lowest"
+        type: string
+        default: "1000 10000 50000 100000 200000 300000 400000"
+      seconds:
+        description: "The seconds of each run"
+        type: string
+        default: "10"
+      connections:
+        description: "The connections of each tool, 128 at most"
+        type: string
+        default: "32"
+      rounds:
+        description: "The rounds, each of which runs every tool in turns"
+        type: string
+        default: "3"
+      tools:
+        description: "The tools, apart by spaces"
+        type: string
+        default: "paila oha wrk2 k6 vegeta h2load wrk"
+      server_cores:
+        description: "The server's cores: one server on each, on one port"
+        type: string
+        default: "0"
+permissions:
+  contents: read
+env:
+  ZIG_VERSION: 0.16.0
+  # oha's release builds, plain programs: https://github.com/hatoo/oha/releases/tag/v1.17.0, with
+  # the SHA-256 that the release page lists beside each asset. oha publishes no file of sums.
+  OHA_VERSION: v1.17.0
+  # k6's release archives: https://github.com/grafana/k6/releases/tag/v2.4.0, with the sums of its
+  # k6-v2.4.0-checksums.txt.
+  K6_VERSION: v2.4.0
+  # vegeta's release archives: https://github.com/tsenart/vegeta/releases/tag/v12.13.0, with the
+  # sums of its vegeta_12.13.0_checksums.txt.
+  VEGETA_VERSION: 12.13.0
+  # wrk2 publishes no release. This is the last commit of its master, of 2019-09-24:
+  # https://github.com/giltene/wrk2/commit/44a94c17d8e6a0bac8559b53da76848e430cb7a7
+  WRK2_COMMIT: 44a94c17d8e6a0bac8559b53da76848e430cb7a7
+  # wrk2 carries LuaJIT 2.0.3, which builds no arm64. So both jobs build it on LuaJIT 2.1 at the
+  # commit that Ubuntu 24.04 packages as 2.1.0+git20231223.c525bcb:
+  # https://github.com/LuaJIT/LuaJIT/commit/c525bcb9024510cad9e170e12b6209aedb330f83
+  LUAJIT_COMMIT: c525bcb9024510cad9e170e12b6209aedb330f83
+jobs:
+  compare:
+    name: bench/compare/compare.sh (${{ matrix.machine }} Linux)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - machine: x86-64
+            runner: ubuntu-24.04
+            zig_platform: x86_64-linux
+            # The SHA-256 of each Zig tarball is from https://ziglang.org/download/index.json.
+            zig_sha256: 70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00
+            oha_asset: oha-linux-amd64
+            oha_sha256: 85c6eb98066b8c8bd513b2dd96fafd8f9863249ea653606bae1ca2e3a75c43d2
+            k6_name: k6-v2.4.0-linux-amd64
+            k6_sha256: 5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87
+            vegeta_asset: vegeta_12.13.0_linux_amd64.tar.gz
+            vegeta_sha256: e8759ce45c14e18374bdccd3ba6068197bc3a9f9b7e484db3837f701b9d12e61
+          - machine: arm64
+            runner: ubuntu-24.04-arm
+            zig_platform: aarch64-linux
+            zig_sha256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
+            oha_asset: oha-linux-arm64
+            oha_sha256: 0b360c858f6277a5fca691d38adbd2dbc8c344d049ddf1a12fee8a762351ea24
+            k6_name: k6-v2.4.0-linux-arm64
+            k6_sha256: 7bb415f59d81ad649a86f6da6b3e1bd2e4e64e84909deef13e9bca70608abccb
+            vegeta_asset: vegeta_12.13.0_linux_arm64.tar.gz
+            vegeta_sha256: 950381173a5575e25e8e086f36fc03bf65d61a2433329b48e41e1cb5e4133bba
+    runs-on: ${{ matrix.runner }}
+    # Three rounds of the default inputs take about 20 minutes each, by an estimate of the run
+    # count and not by a measurement.
+    timeout-minutes: 150
+    env:
+      RUNNER_LABEL: ${{ matrix.runner }}
+      TOOL_DIR: ${{ github.workspace }}/../tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        env:
+          ZIG_PLATFORM: ${{ matrix.zig_platform }}
+          ZIG_SHA256: ${{ matrix.zig_sha256 }}
+        run: |
+          curl -sSfL -o zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-${ZIG_PLATFORM}-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  zig.tar.xz" | sha256sum -c -
+          mkdir -p "${HOME}/zig" && tar -xJf zig.tar.xz -C "${HOME}/zig" --strip-components=1
+          rm zig.tar.xz
+          # Zig 0.16 on Linux writes a zip package's download into the global cache's tmp folder
+          # without making it first.
+          mkdir -p "${HOME}/.cache/zig/tmp"
+          echo "${HOME}/zig" >>"${GITHUB_PATH}"
+      - name: Build paila and stall_server
+        run: zig build -Drelease install stall-server
+      # h2load, wrk and tcpdump from Ubuntu, and OpenSSL's headers for wrk2.
+      - name: Install h2load, wrk and tcpdump
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nghttp2-client wrk tcpdump libssl-dev
+          mkdir -p "${TOOL_DIR}/bin"
+          echo "${TOOL_DIR}/bin" >>"${GITHUB_PATH}"
+      # A tool whose install fails is left out: compare.sh names it in the report.
+      - name: Install oha
+        continue-on-error: true
+        env:
+          OHA_ASSET: ${{ matrix.oha_asset }}
+          OHA_SHA256: ${{ matrix.oha_sha256 }}
+        run: |
+          curl -sSfL -o oha "https://github.com/hatoo/oha/releases/download/${OHA_VERSION}/${OHA_ASSET}"
+          echo "${OHA_SHA256}  oha" | sha256sum -c -
+          install -m 755 oha "${TOOL_DIR}/bin/oha" && rm oha
+      - name: Install k6
+        continue-on-error: true
+        env:
+          K6_NAME: ${{ matrix.k6_name }}
+          K6_SHA256: ${{ matrix.k6_sha256 }}
+        run: |
+          curl -sSfL -o k6.tar.gz "https://github.com/grafana/k6/releases/download/${K6_VERSION}/${K6_NAME}.tar.gz"
+          echo "${K6_SHA256}  k6.tar.gz" | sha256sum -c -
+          tar -xzf k6.tar.gz && install -m 755 "${K6_NAME}/k6" "${TOOL_DIR}/bin/k6"
+          rm -rf k6.tar.gz "${K6_NAME}"
+      - name: Install vegeta
+        continue-on-error: true
+        env:
+          VEGETA_ASSET: ${{ matrix.vegeta_asset }}
+          VEGETA_SHA256: ${{ matrix.vegeta_sha256 }}
+        run: |
+          curl -sSfL -o vegeta.tar.gz "https://github.com/tsenart/vegeta/releases/download/v${VEGETA_VERSION}/${VEGETA_ASSET}"
+          echo "${VEGETA_SHA256}  vegeta.tar.gz" | sha256sum -c -
+          mkdir vegeta-release && tar -xzf vegeta.tar.gz -C vegeta-release
+          install -m 755 vegeta-release/vegeta "${TOOL_DIR}/bin/vegeta"
+          rm -rf vegeta.tar.gz vegeta-release
+      # wrk2 at WRK2_COMMIT, on LuaJIT at LUAJIT_COMMIT. LuaJIT 2.1 no longer names luaL_reg, an
+      # old name of luaL_Reg, which wrk2's script.c declares its three tables with. git checks each
+      # commit's content by its hash.
+      - name: Build wrk2
+        continue-on-error: true
+        run: |
+          cd "${RUNNER_TEMP}"
+          git init -q wrk2 && git -C wrk2 fetch -q --depth 1 https://github.com/giltene/wrk2.git "${WRK2_COMMIT}"
+          git -C wrk2 checkout -q FETCH_HEAD
+          rm -rf wrk2/deps/luajit
+          git init -q wrk2/deps/luajit
+          git -C wrk2/deps/luajit fetch -q --depth 1 https://github.com/LuaJIT/LuaJIT.git "${LUAJIT_COMMIT}"
+          git -C wrk2/deps/luajit checkout -q FETCH_HEAD
+          sed -i 's/static const struct luaL_reg /static const luaL_Reg /' wrk2/src/script.c
+          make -C wrk2 -j "$(nproc)"
+          install -m 755 wrk2/wrk "${TOOL_DIR}/bin/wrk2"
+      # compare.sh runs as root, so tcpdump starts and stops with no sudo between them. The tools
+      # then run as root too, on a runner that ends with the job.
+      - name: Compare
+        env:
+          RATES: ${{ inputs.rates }}
+          STALLS: ${{ inputs.stalls }}
+          CEILING_RATES: ${{ inputs.ceiling_rates }}
+          RUN_SECONDS: ${{ inputs.seconds }}
+          CONNECTIONS: ${{ inputs.connections }}
+          ROUNDS: ${{ inputs.rounds }}
+          TOOLS: ${{ inputs.tools }}
+          SERVER_CORES: ${{ inputs.server_cores }}
+        run: sudo -E env "PATH=${PATH}" bench/compare/compare.sh compare-out
+      - name: Publish the report
+        if: always()
+        run: if [ -f compare-out/report.md ]; then cat compare-out/report.md >>"${GITHUB_STEP_SUMMARY}"; fi
+      - name: Keep the report and the records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compare-${{ matrix.machine }}
+          path: compare-out/
+          if-no-files-found: ignore
+          retention-days: 90

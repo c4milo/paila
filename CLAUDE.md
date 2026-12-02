@@ -94,6 +94,9 @@ test-<module>`.
 - `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
   several test servers on one port, `h3_full.sh`, which loads h3 with requests that fill a
   datagram, and `no_uring.c`, which runs the program on epoll for callgrind. No check runs them.
+- `bench/compare/` runs paila beside oha, wrk2, k6, vegeta, h2load and wrk, and holds each one's
+  latency to a capture of the loopback. `.github/workflows/compare.yml` runs it on GitHub's
+  x86-64 and arm64 runners when a person starts it.
 
 ## Ask before
 
@@ -142,6 +145,12 @@ Change this section when a step adds or renames a command.
   and walkthrough page of `tools/` too. A canary tree in `build/lint.zig` proves that each rule
   runs.
 - Format: `zig build fmt`, or `zig fmt build.zig build src tools` to rewrite.
+- Comparison: `bench/compare/compare.sh <out-dir>` runs each tool it finds in turns against
+  `stall_server` over h11, with tcpdump as root, and writes `<out-dir>/report.md`: each tool's
+  latency against the wire's, its CPU time a request, and the highest rate it holds. Its
+  README names its settings and its limits. The workflow `Compare` runs it on the runners, and
+  `gh api -X POST repos/c4milo/paila/actions/workflows/compare.yml/dispatches -f ref=main`
+  starts it. A runner is no named machine, so no document quotes its numbers as a speed.
 - Report: `python3 tools/report_json_check.py src/report/testdata/result.json` reads the JSON
   of the report's fixed result as colibri's `bench/report_latency.py` reads oha's. `zig build
   test-report` holds the writers to the same bytes.

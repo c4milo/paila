@@ -338,7 +338,7 @@ paila [flags] [<url>]
 | `--format <text \| json>` | `text` when absent. |
 | `--busy-poll` | The workers never block in the kernel: each reads a response when it lands, and holds its core for the whole run. Pin them apart from the server with `--cpus` (decision 28). |
 | `--color <auto \| always \| never>` | `auto` when absent: a terminal gets the text in color, laid out for it, unless `NO_COLOR` is set or `TERM` is `dumb`. `always` and `never` decide alone (decision 29). |
-| `--progress <live \| lines>` | `live`: one line in color, redrawn in place, when stderr is a terminal that takes color, and one line a second elsewhere. `lines`: one line a second to stderr, in a terminal too (decisions 29 and 30). |
+| `--progress <live \| lines \| none>` | `live`: one line in color, redrawn in place, when stderr is a terminal that takes color, and one line a second elsewhere. `lines`: one line a second to stderr, in a terminal too. `none`: no progress. With no `--progress`, a terminal on stderr gets `live` and a pipe or a file gets `none` (decisions 29, 30 and 32). |
 | `-h`, `--help`, `-V`, `--version` | Print and exit. |
 
 - With no `--http-version`, the tool speaks h11. `--http-version 2` is h2: prior knowledge for
@@ -584,8 +584,10 @@ and `src/report/testdata/result_terminal.txt` holds its bytes for the fixed resu
 
 ### 11.3 Progress
 
+With no `--progress`, a run whose stderr is a terminal shows the live line below, and a run whose
+stderr is a pipe or a file shows nothing (decision 32). `--progress none` shows nothing anywhere.
 `--progress lines` prints one line a second to stderr, and so does `--progress live` where stderr
-is no terminal. These are the lines of the run above:
+is no terminal, or one that takes no color. These are the lines of the run above:
 
 ```text
   1 s  sent 19,853  answered 19,851  19,853 req/s  lateness mean 36.6 µs, 99.9% under 10.0 ms
@@ -600,7 +602,7 @@ is no terminal. These are the lines of the run above:
   is the decade under which 99.9% of the second's requests left. The workers
   run no code for the option, so the option costs them nothing (check 5).
 - A counter only rises. The main thread resets nothing and writes nothing that a worker reads.
-- Under `--progress live`, in a terminal in color, one line redraws in place each `live_redraw_ms`
+- Under `--progress live`, or no `--progress`, in a terminal in color, one line redraws in place each `live_redraw_ms`
   (decision 29): a spinner, the seconds of the plan with a bar, and the last second's rate,
   answers, and the decade under which 99% of its latencies fell. A worker counts each latency
   in its decade for it, beside each lateness. The line is erased when the run ends, so the

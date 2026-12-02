@@ -412,14 +412,19 @@ paila -r 20k -d 30s -c 16 --format json http://127.0.0.1:8080/ | jq '.paila.limi
 
 ### Progress
 
-`--progress live` draws one line on stderr, and redraws it ten times a second in a terminal. It
-shows the seconds of the plan, and for the last second the rate, the answers, and the bound under
-which 99% of the latencies fell.
+When stderr is a terminal, paila draws one line there and redraws it ten times a second, as the
+quick start's GIF shows. The line holds the seconds of the plan, and for the last second the
+rate, the answers, and the bound under which 99% of the latencies fell. When stderr is a pipe or
+a file, paila prints no progress, so a script reads the report alone.
 
-`--progress lines` prints one plain line a second to stderr instead, as `--progress live` does when
-stderr is not a terminal. Each line holds the seconds since the start, the requests sent and
-answered, the rate of the last second, and paila's own send lateness in that second: its mean, and
-the bound under which 99.9% of the sends left.
+- `--progress none` prints no progress, in a terminal too.
+- `--progress live` asks for the live line. Where stderr is no terminal, or one that takes no
+  color, paila prints one line a second instead.
+- `--progress lines` prints one plain line a second to stderr, in a terminal too.
+
+Each plain line holds the seconds since the start, the requests sent and answered, the rate of
+the last second, and paila's own send lateness in that second: its mean, and the bound under
+which 99.9% of the sends left.
 
 ```text
   3 s  sent 300  answered 300  98 req/s  lateness mean 19.8 µs, 99.9% under 1.00 ms
@@ -464,7 +469,7 @@ the bound under which 99.9% of the sends left.
 | `--busy-poll` | The workers never sleep. |
 | `--format <text \| json>` | The report's format, text by default. |
 | `--color <auto \| always \| never>` | Color in a terminal, unless `NO_COLOR` is set. |
-| `--progress <live \| lines>` | A live line in a terminal, or one line a second, on stderr. |
+| `--progress <live \| lines \| none>` | A live line, one line a second, or none, on stderr. A terminal gets the live line by default. |
 | `-h`, `--help` | Print the flags. |
 | `-V`, `--version` | Print the version. |
 

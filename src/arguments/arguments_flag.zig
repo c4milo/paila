@@ -152,7 +152,7 @@ pub fn protocol_chosen(seen: *const Seen, grpc: bool) Protocol {
 
 const testing = std.testing;
 
-test "decision 30: --color takes auto, always or never, and --progress live or lines" {
+test "decision 30: --color takes auto, always or never, and --progress live, lines or none" {
     var refusal: arguments.Refusal = .{};
     const least = [_][]const u8{ "-r", "1", "-d", "1s", "-c", "1", "http://127.0.0.1:8080/" };
     const plain = try arguments.parse(&least, &refusal);
@@ -165,11 +165,13 @@ test "decision 30: --color takes auto, always or never, and --progress live or l
     }
     const live = try arguments.parse(&(least ++ .{ "--progress", "live" }), &refusal);
     try testing.expectEqual(arguments.Progress.live, live.progress.?);
+    const none = try arguments.parse(&(least ++ .{ "--progress", "none" }), &refusal);
+    try testing.expectEqual(arguments.Progress.none, none.progress.?);
     try testing.expectError(error.InvalidValue, arguments.parse(&(least ++ .{ "--color", "yes" }), &refusal));
     try testing.expectError(error.InvalidValue, arguments.parse(&(least ++ .{ "--progress", "on" }), &refusal));
     try testing.expectError(error.MissingValue, arguments.parse(&(least ++ .{"--progress"}), &refusal));
     try testing.expectEqualStrings("auto, always or never", arguments.form(.color));
-    try testing.expectEqualStrings("live or lines", arguments.form(.progress));
+    try testing.expectEqualStrings("live, lines or none", arguments.form(.progress));
 }
 
 test "decision 30: oha's names are gone" {

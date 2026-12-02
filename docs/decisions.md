@@ -40,6 +40,7 @@ recall. A recalled fact was not checked in this work.
 | [29](#decision-29) | A terminal gets the report in color, laid out for a person, and a live progress line | ruled 2026-12-02, amended 2026-12-02 |
 | [30](#decision-30) | paila's flags have names of their own | ruled 2026-12-02 |
 | [31](#decision-31) | `--grpc` sends gRPC calls and counts each gRPC status | ruled 2026-12-02 |
+| [32](#decision-32) | A run in a terminal shows its progress unless asked not to | ruled 2026-12-02 |
 
 ## Decision 1
 
@@ -965,3 +966,27 @@ The alternatives refused:
 
 Cost: 8 KiB of mapped memory more for each slot, which a run without `--grpc` never writes, and
 a look for `grpc-status` in each response's sections under `--grpc`.
+
+## Decision 32
+
+**A run in a terminal shows its progress unless asked not to.** The owner asked for it on
+2026-12-02: a run with no `--progress` printed nothing until its report, so a run of a minute
+looked frozen for a minute.
+
+1. **The default follows stderr.** With no `--progress`, a run whose stderr is a terminal shows
+   the live line of decision 29. Where that terminal takes no live line, under `NO_COLOR`, a
+   `TERM` of `dumb` or `--color never`, it prints one line a second instead.
+2. **A pipe or a file gets no progress by default.** A script that reads stderr, or that keeps
+   it in a log, reads what it read before.
+3. **`--progress none`** turns the progress off in a terminal. `--progress live` and `lines` keep
+   what decision 30 gave them.
+
+The alternatives refused:
+
+- **One line a second by default, everywhere.** A log or a script would gain lines it never
+  asked for, and a terminal would scroll where one line can redraw in place.
+- **A line at the start alone, such as "running for 30 s".** It says the run started, and not
+  that requests are being answered, which is what a person waits to see.
+
+Cost: none for the workers. They keep their counters whether or not a line is shown (design
+§11.3), so check 5 holds: the main thread alone wakes ten times a second to redraw the line.

@@ -78,7 +78,7 @@ pub fn run(
     for (workers, threads) |made, *thread| thread.* = try std.Thread.spawn(.{}, Worker.run, .{made});
 
     const started = store_start(Worker, context, workers, &start, options.connections);
-    if (started and options.progress != null) progress.watch(Worker, context, workers, options.warmup_seconds + options.seconds);
+    if (started and context.forms.progress != .none) progress.watch(Worker, context, workers, options.warmup_seconds + options.seconds);
     for (threads) |thread| thread.join();
     for (workers, 0..) |made, index| {
         const failure = made.failure orelse continue;

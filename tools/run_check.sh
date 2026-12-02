@@ -210,23 +210,34 @@ painted_runs() {
   local url="$origin:$port/ok" flags=(-r 200 -d 1s -c 2)
   local tty=(env -u NO_COLOR TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out")
   "${tty[@]}" "$paila" "${flags[@]}" --progress live "$url"
-  python3 "$check" painted "$scratch/tty.out" 1 1
+  python3 "$check" painted "$scratch/tty.out" 1 live
   NO_COLOR=1 TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" --progress live "$url"
-  python3 "$check" painted "$scratch/tty.out" 0 0
+  python3 "$check" painted "$scratch/tty.out" 0 lines
   # https://no-color.org: an empty NO_COLOR asks for nothing.
   NO_COLOR= TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" --progress live "$url"
-  python3 "$check" painted "$scratch/tty.out" 1 1
+  python3 "$check" painted "$scratch/tty.out" 1 live
   env -u NO_COLOR TERM=dumb python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" --progress live "$url"
-  python3 "$check" painted "$scratch/tty.out" 0 0
+  python3 "$check" painted "$scratch/tty.out" 0 lines
   "${tty[@]}" "$paila" "${flags[@]}" --progress live --color never "$url"
-  python3 "$check" painted "$scratch/tty.out" 0 0
+  python3 "$check" painted "$scratch/tty.out" 0 lines
   "${tty[@]}" "$paila" "${flags[@]}" --progress lines "$url"
-  python3 "$check" painted "$scratch/tty.out" 1 0
-  # A pipe gets the plain text, and --color always colors it there, NO_COLOR or not.
+  python3 "$check" painted "$scratch/tty.out" 1 lines
+  # Decision 32: with no --progress, a terminal shows the live line, or one line a second where it
+  # takes none, and --progress none shows nothing.
+  "${tty[@]}" "$paila" "${flags[@]}" "$url"
+  python3 "$check" painted "$scratch/tty.out" 1 live
+  NO_COLOR=1 TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  python3 "$check" painted "$scratch/tty.out" 0 lines
+  "${tty[@]}" "$paila" "${flags[@]}" --progress none "$url"
+  python3 "$check" painted "$scratch/tty.out" 1 none
+  # A pipe gets the plain text, and --color always colors it there, NO_COLOR or not. With no
+  # --progress it gets no progress, as a script read before decision 32.
   env -u NO_COLOR "$paila" "${flags[@]}" --progress live "$url" >"$scratch/piped.out" 2>&1
-  python3 "$check" painted "$scratch/piped.out" 0 0
+  python3 "$check" painted "$scratch/piped.out" 0 lines
   NO_COLOR=1 "$paila" "${flags[@]}" --progress live --color always "$url" >"$scratch/piped.out" 2>&1
-  python3 "$check" painted "$scratch/piped.out" 1 0
+  python3 "$check" painted "$scratch/piped.out" 1 lines
+  env -u NO_COLOR "$paila" "${flags[@]}" "$url" >"$scratch/piped.out" 2>&1
+  python3 "$check" painted "$scratch/piped.out" 0 none
 }
 
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT

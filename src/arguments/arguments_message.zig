@@ -65,7 +65,7 @@ pub fn form(flag: Flag) []const u8 {
         .pin => "64 hex digits",
         .http_version => "1.1, 2 or 3",
         .format => "text or json",
-        .progress => "live or lines",
+        .progress => "live, lines or none",
         .color => "auto, always or never",
         .arrivals => "even or random",
         else => "",

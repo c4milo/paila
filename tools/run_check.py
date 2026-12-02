@@ -17,7 +17,7 @@
     python3 tools/run_check.py reconnected <json> <requests> <connections>
     python3 tools/run_check.py unanswered <json> <requests> 0
     python3 tools/run_check.py woke <json> <requests> <1 with --busy-poll, else 0>
-    python3 tools/run_check.py painted <text> <1 for color, else 0> <1 for the live line, else 0>
+    python3 tools/run_check.py painted <text> <1 for color, else 0> <live, lines or none>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -198,9 +198,10 @@ ERASE_LINE = b"\r\x1b[2K"
 BADGE = b"\x1b[1;38;5;231;48;5;99m paila "
 
 
-def painted(raw, color, live):
-    """The text of a run in a terminal (decision 29): in color or plain, with the live line or
-    with one progress line a second, and the report's verdict either way."""
+def painted(raw, color, progress):
+    """The text of a run in a terminal (decisions 29 and 32): in color or plain, with the live
+    line, one progress line a second or no progress, and the report's verdict each way."""
+    live = progress == "live"
     if (ESCAPE in raw) != color:
         fail(f"the output {'lacks' if color else 'holds'} escape codes: {raw[-300:]!r}")
     if (ERASE_LINE in raw) != live:
@@ -211,9 +212,9 @@ def painted(raw, color, live):
     verdict = b"LIMIT \xc2\xb7 " if color else b"  limit      "
     if verdict not in raw:
         fail(f"the output holds no verdict: {raw[-500:]!r}")
-    # Without the live line, --progress writes one plain line a second.
-    if not live and b" s  sent " not in raw:
-        fail(f"the output holds no progress line: {raw[:500]!r}")
+    # In place of the live line, one plain line a second, or no progress at all.
+    if (b" s  sent " in raw) != (progress == "lines"):
+        fail(f"the output {'lacks' if progress == 'lines' else 'holds'} a progress line: {raw[:500]!r}")
 
 
 def recorded(own):
@@ -346,7 +347,7 @@ def main():
     mode, path = sys.argv[1], sys.argv[2]
     # The mode of decision 29 reads the bytes that a terminal got, and no JSON.
     if mode == "painted":
-        return painted(pathlib.Path(path).read_bytes(), sys.argv[3] == "1", sys.argv[4] == "1")
+        return painted(pathlib.Path(path).read_bytes(), sys.argv[3] == "1", sys.argv[4])
     data = json.loads(pathlib.Path(path).read_text())
     # The two modes of decision 25 take no count of requests.
     if mode == "patterned":

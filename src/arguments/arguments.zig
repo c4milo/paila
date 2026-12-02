@@ -18,8 +18,8 @@ pub const Protocol = enum { h11, h2, h3 };
 pub const Format = enum { text, json };
 /// `--color`: whether the text goes to a terminal in color (decision 29).
 pub const Color = enum { auto, always, never };
-/// `--progress`: one line redrawn in a terminal, or one line a second (decision 30).
-pub const Progress = enum { live, lines };
+/// `--progress`: one line redrawn in a terminal, one line a second, or none (decisions 30 and 32).
+pub const Progress = enum { live, lines, none };
 
 /// The SHA-256 of a server key's SubjectPublicKeyInfo.
 pub const Pin = [constants.pin_len]u8;
@@ -76,7 +76,7 @@ pub const Options = struct {
     /// `--busy-poll`: the workers never block in the kernel (decision 28).
     busy_poll: bool = false,
     color: Color = .auto,
-    /// `--progress`, or null for none.
+    /// `--progress`, or null when the command line names none: the terminal then decides (decision 32).
     progress: ?Progress = null,
     help: bool = false,
     version: bool = false,

@@ -9,9 +9,9 @@ const system_clock = @import("system_clock.zig");
 const Local = worker_module.Counters.Local;
 
 /// Prints one line a second to stderr until each worker has ended, or in a terminal redraws one
-/// line in place (decision 29). `plan_s` counts the warm-up's seconds and the plan's.
+/// line in place (decisions 29 and 32). `plan_s` counts the warm-up's seconds and the plan's.
 pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32) void {
-    if (context.forms.live) return watch_live(Worker, context, workers, plan_s);
+    if (context.forms.progress == .live) return watch_live(Worker, context, workers, plan_s);
     var previous: Local = .{};
     for (1..constants.progress_lines_max) |second| {
         if (!sleep_steps(Worker, context.io, workers, period_steps)) return;

@@ -125,10 +125,11 @@ pub fn bursts_of(options: *Options, value: []const u8) ParseError!void {
     options.burst_period_ns = period_ns;
 }
 
-/// `--progress <live | lines>` (decision 30).
+/// `--progress <live | lines | none>` (decisions 30 and 32).
 pub fn progress_of(value: []const u8) ParseError!arguments.Progress {
     if (std.mem.eql(u8, value, "live")) return .live;
     if (std.mem.eql(u8, value, "lines")) return .lines;
+    if (std.mem.eql(u8, value, "none")) return .none;
     return error.InvalidValue;
 }
 

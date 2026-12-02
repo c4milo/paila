@@ -50,8 +50,8 @@ pub const text =
     \\                             lands, and holds its core
     \\  --color <when>             auto, always or never: auto colors a terminal, unless
     \\                             NO_COLOR is set
-    \\  --progress <form>          live: one line redrawn in a terminal; lines: one line a
-    \\                             second; each to stderr
+    \\  --progress <form>          live: one line redrawn in a terminal, the default there;
+    \\                             lines: one line a second; none; each to stderr
     \\  -h, --help                 this text
     \\  -V, --version              the version
     \\

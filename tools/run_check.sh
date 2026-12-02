@@ -430,10 +430,12 @@ stop_server
 
 if [ "$over_tls" = 0 ]; then
   # One connection holds its 16 requests at once: each stall leaves 16 requests in flight, so
-  # the p99.9 from the send holds the stall, and the p99 does not.
+  # the p99.9 from the send holds the stall, and the p99 does not. A plan that starts inside the
+  # server's first stall sees four stalls, 64 requests: at 4,000 req/s that is 0.53% of them, and
+  # three stalls are 0.4%. At 2,000 req/s four stalls passed 1% and the p99 held one.
   start_server 50 1000
-  run -q 2000 -z 3s -c 1 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/streams.json"
-  python3 "$check" streams "$scratch/streams.json" 6000 1
+  run -q 4000 -z 3s -c 1 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/streams.json"
+  python3 "$check" streams "$scratch/streams.json" 12000 1
   stop_server
 fi
 echo "run_check.sh: each check passed over $protocol"

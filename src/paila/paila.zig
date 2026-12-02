@@ -61,7 +61,7 @@ fn start(init: std.process.Init, out: *Writer, err: *Writer) !u8 {
     }
     var refusal: arguments.Refusal = .{};
     const options = arguments.parse(given[0..count], &refusal) catch |failure| {
-        return usage_error(err, arguments.message(failure), refusal.argument);
+        return refused(err, failure, &refusal);
     };
     if (options.help) {
         try out.writeAll(files.usage.text);
@@ -137,6 +137,19 @@ fn read_urls(io: std.Io, path: []const u8, err: *Writer) !?[]const u8 {
         return null;
     }
     return bytes;
+}
+
+/// Prints why the command line was refused (decision 27): the argument, the sentence of the
+/// error, and for a refused value the form that its flag takes, with its limits.
+fn refused(err: *Writer, failure: arguments.ParseError, refusal: *const arguments.Refusal) !u8 {
+    const flag = refusal.flag orelse return usage_error(err, arguments.message(failure), refusal.argument);
+    const form = arguments.form(flag);
+    try err.print("paila: {s} {s}: {s}", .{ refusal.argument, refusal.value, arguments.message(failure) });
+    // An error with a sentence of its own needs no form beside it.
+    const generic = failure == error.InvalidValue or failure == error.OutOfRange;
+    if (generic and form.len > 0) try err.print("; it takes {s}", .{form});
+    try err.writeAll("\npaila: --help lists the flags\n");
+    return constants.exit_usage;
 }
 
 fn usage_error(err: *Writer, message: []const u8, argument: []const u8) !u8 {

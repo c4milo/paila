@@ -182,6 +182,15 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     try testing.expect(std.mem.find(u8, text, "  machine    unknown system, 4 cores\n  build      Debug: its numbers are no measurement") != null);
 }
 
+test "decision 27: the queue's wait counts the requests that left the queue" {
+    var text_buffer: [8192]u8 = undefined;
+    var result = fixed_result();
+    // 8 requests waited, and each left the queue.
+    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  queue      8 requests waited, p99 1.50 ms\n") != null);
+    result.counts.queued = 20;
+    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  queue      20 requests waited, p99 1.50 ms of the 8 that left the queue\n") != null);
+}
+
 test "decision 25: each pattern has its words in the text and its members in the JSON" {
     var buffer: [8192]u8 = undefined;
     var text_buffer: [8192]u8 = undefined;
@@ -216,6 +225,11 @@ test "design §11.1: a run with no request planned or none answered writes a rat
     var text_buffer: [8192]u8 = undefined;
     const text = written(&text_buffer, report.write_text, &result);
     try testing.expect(std.mem.find(u8, text, "  latency    no value\n") != null);
+    // Decision 27: requests that waited and never left the queue have no wait to show.
+    var stuck = result;
+    stuck.counts.queued = 8;
+    var stuck_buffer: [8192]u8 = undefined;
+    try testing.expect(std.mem.find(u8, written(&stuck_buffer, report.write_text, &stuck), "  queue      8 requests waited, and none of them left the queue\n") != null);
     try testing.expect(std.mem.find(u8, text, "  status     none\n") != null);
     result.limit = .tool;
     result.signals = .{ .sent_not_queued = 1_000, .late_not_queued = 234, .lateness_not_queued_p99_9_ns = 900_000, .planned = 3, .queued = 0, .refused = 3 };

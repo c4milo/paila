@@ -304,22 +304,22 @@ paila [flags] [<url>]
 | Flag | Meaning |
 | --- | --- |
 | `--urls-from-file <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
-| `-m <method>` | The method of each request: `GET`, or `POST` when the run has a body and no `-m`. A token, and not `CONNECT`. |
-| `-H "<name>: <value>"` | A header of each request. It may repeat, 16 times at most. The tool refuses a header that the client writes itself, such as `host`. |
-| `-T <type>` | The header `content-type`. It counts among the 16. |
-| `-d <body>` | The body of each request, as given. |
-| `-D <file>` | The body of each request, from a file of 1 MiB at most. Not with `-d`. |
-| `-z <n>s` | The seconds of the plan, a day at most. |
+| `-m`, `--method <method>` | The method of each request: `GET`, or `POST` when the run has a body and no `-m`. A token, and not `CONNECT`. |
+| `-H`, `--header "<name>: <value>"` | A header of each request. It may repeat, 16 times at most. The tool refuses a header that the client writes itself, such as `host`. |
+| `-T`, `--content-type <type>` | The header `content-type`. It counts among the 16. |
+| `-d`, `--data <body>` | The body of each request, as given. |
+| `-D`, `--data-file <file>` | The body of each request, from a file of 1 MiB at most. Not with `-d`. |
+| `-z`, `--duration <time>` | The time of the plan: whole seconds, a day at most. |
 | `-t <time>`, `--timeout <time>` | A request ends `failed`, with the cause `timeout`, this long after its send, from `1ms` to `1h` (decision 26). None by default. |
 | `--burst-delay <time>` | The time between two bursts, from `100us` to `1h`. With `--burst-rate`, and with no `-q` (decision 25). |
 | `--burst-rate <n>` | The requests of one burst, 100,000 at most. |
 | `--arrivals <even \| random>` | `even` by default. `random` draws each gap from `--seed`. |
 | `--seed <n>` | The seed of `--arrivals random`, 1 with none. |
 | `--ramp-to <rate>` | The rate at the plan's end: the rate changes in a line from `-q`. No `--warmup` beside it. |
-| `--warmup <n>s` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
-| `-q <rate>` | The requests a second, for all workers together. Required. |
-| `-c <connections>` | The connections. Required. |
-| `-p <requests>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
+| `--warmup <time>` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
+| `-q`, `--rate <rate>` | The requests a second, for all workers together: a whole number, with `k` or `M` for thousands or millions. Required, but with bursts. |
+| `-c`, `--connections <n>` | The connections, 1,024 at most. Required. |
+| `-p`, `--streams <n>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
 | `--http2` | h2: prior knowledge for `http`, and ALPN `h2` for `https`. |
 | `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
 | `--cacert <file>` | A PEM bundle of CA certificates, in place of the system's trust store. |
@@ -334,6 +334,13 @@ paila [flags] [<url>]
 | `--help`, `--version` | Print and exit. |
 
 - With neither `--http2` nor `--http-version`, the tool speaks h11.
+- **Values (decision 27).** A rate is a whole number, or one with `k` or `M`: `40000`, `40k`,
+  `1.5M`. A rate under 1 is refused, with the bursts that make it. A time is a number and `us`,
+  `ms`, `s`, `m` or `h`. `-z` and `--warmup` take whole seconds, and a bare number is seconds.
+- **Refusals (decision 27).** A refused value is printed with its flag, the sentence of its
+  error, and the form that the flag takes with its limits: `-c 2000: the value is outside the
+  flag's limits; it takes a whole number from 1 to 1,024`. A plan that does not start names the
+  cause of each preamble's failure, as `refused: 2`.
 - **Trust (decision 9).** For an `https` URL the tool verifies each server:
   - By default against the operating system's trust store. The tool reads the file that
     `SSL_CERT_FILE` names, or else the first of `trust_store_paths` that it can read. An empty
@@ -369,8 +376,9 @@ paila [flags] [<url>]
   not run on stops the run with status 2. Linux alone holds a thread to a core.
 - **The build (decision 22).** A build with no `-Drelease` prints one line to stderr before it
   runs, and its report says so: its numbers are no measurement.
-- **Exit status.** 0 when the plan ran and the report was written, whatever the requests' ends.
-  1 when the plan could not start: no connection passed its preamble. 2 for a wrong argument.
+- **Exit status.** 0 when the plan ran and the report was written. 1 when the plan could not
+  start: no connection passed its preamble. 2 for a wrong argument. 3 when the plan ran, its
+  report was written, and no request got a response (decision 27).
 
 ## 11. Output
 
@@ -539,6 +547,8 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
   timeout of `-t` when the run has one.
 - A run whose request is no plain GET has a `request` line under the first: its method, its
   headers of the command line and the bytes of its body.
+- `queue` gives the p99 wait of the requests that left the queue. A request that the drain's end
+  found in the queue never left it: when no request left, the line says so (decision 27).
 - With `--warmup`, a `warm-up` line follows `reached`: its seconds, its requests and those
   answered.
 - A build with no `-Drelease` adds a `build` line under `machine`, and names its mode in the
@@ -1007,6 +1017,25 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     bounded the count; a request past its timeout that keeps its stream; a timeout counted as
     no error; a scan each 100 ms; a connection opened again that counts as one of the start;
     and a main thread that gives no timeout.
+  - **11f, values, messages, long names and the exit status (decision 27).** A rate takes `k`
+    and `M`, and a plan's time takes a unit. A refused value names its flag's form and limits.
+    A second URL, a rate under 1, and a plan that does not start each have a message that says
+    what to do. Each flag that a person types often has a long name. A run with no response
+    exits with 3.
+    **Check:** the unit tests of `arguments`, `report` and `worker`, and in each cleartext
+    protocol check: a port with no server names `refused` and the count of connections. Over
+    h11, `tools/closing_server.py --silent` answers the preamble alone: each request times out,
+    the report is written, and the run exits with 3.
+    Met on 2026-12-02, in the container of step 5.
+    Mutations, each CAUGHT. Against the unit tests: `k` read as a hundred; a rate that is no
+    whole number taken and cut; a rate under 1 with no hint; a bare number that is no time; a
+    plan's time with a part of a second; a second URL as a flag given twice; a refusal that
+    names no flag; no `--rate`; a form of `-c` with no limit; a queue line with a p99 when no
+    request left the queue; and two NOT CAUGHT at first, until a test read each long name and
+    the merge of the preamble's causes: no `--data-file`, and a merge that drops those causes.
+    A fraction of seven digits was NOT CAUGHT too, until a test refused `1.1000000k`.
+    Against the h11 check: a run with no response that exits with 0, and a preamble's failure
+    that names no cause.
 
 ## 14. The checks the tool must pass
 

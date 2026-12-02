@@ -111,6 +111,7 @@ fn preamble(worker: anytype) void {
         const cancelled = exchange.cancel_all(worker);
         assert(cancelled == worker.preamble_left);
         worker.tally.preamble_failed += cancelled;
+        worker.tally.preamble_errors[@intFromEnum(ErrorKind.timeout)] += cancelled;
         worker.tally.errors[@intFromEnum(ErrorKind.preamble_failed)] += cancelled;
         worker.preamble_left = 0;
     }

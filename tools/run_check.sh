@@ -151,7 +151,7 @@ placed_run() {
 # A server that closes each connection after 50 responses (decision 26), over h11: the clients
 # open their connections again, and the output counts them.
 reconnect_run() {
-  local closing_pid closing_port
+  local closing_pid closing_port status=0
   python3 "$here/closing_server.py" >"$scratch/closing.log" 2>&1 &
   closing_pid=$!
   for _ in $(seq "$ready_tries"); do
@@ -163,6 +163,24 @@ reconnect_run() {
   kill "$closing_pid" 2>/dev/null || true
   wait "$closing_pid" 2>/dev/null || true
   python3 "$check" reconnected "$scratch/reconnect.json" 400 2
+  # A server that answers the preamble alone (decision 27): each request times out, the report
+  # is written, and the run exits with 3.
+  python3 "$here/closing_server.py" --silent >"$scratch/silent.log" 2>&1 &
+  closing_pid=$!
+  closing_port=""
+  for _ in $(seq "$ready_tries"); do
+    closing_port="$(sed -n 's/^listening on port \([0-9]*\)$/\1/p' "$scratch/silent.log")"
+    if [ -n "$closing_port" ]; then break; fi
+    sleep 0.1
+  done
+  run -q 50 -z 1s -t 100ms -c 1 --output-format json "$origin:$closing_port/ok" >"$scratch/silent.json" || status=$?
+  kill "$closing_pid" 2>/dev/null || true
+  wait "$closing_pid" 2>/dev/null || true
+  if [ "$status" -ne 3 ]; then
+    echo "run_check.sh: a run with no response ended with status $status, not 3" >&2
+    exit 1
+  fi
+  python3 "$check" unanswered "$scratch/silent.json" 50 0
 }
 
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT
@@ -334,7 +352,8 @@ stop_server
 if [ "$over_tls" = 0 ]; then
   # A port with no server: no connection passes its preamble, and the plan does not start.
   window 2
-  refused 1 "no connection passed its preamble" -q 100 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
+  # The message names the cause of each preamble's failure (decision 27).
+  refused 1 "so the plan did not start: refused: $connections" -q 100 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
 
   # A server that ends in the middle of a run: each request after it fails or is refused, each
   # cause has a name, and INV-1 still holds.

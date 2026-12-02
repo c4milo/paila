@@ -52,9 +52,12 @@ pub const resolver_events_max: usize = 64;
 pub const resolver_tick_ns: u64 = 100_000_000;
 pub const resolver_ticks_max: u32 = 600;
 
-/// The exit status: the plan ran, the plan could not start, and a wrong argument.
+/// The exit status: the plan ran, the plan could not start, and a wrong argument. A plan that
+/// ran and whose requests got no response at all exits with `exit_none_answered` (decision
+/// 27), after its report.
 pub const exit_ran: u8 = 0;
 pub const exit_not_started: u8 = 1;
+pub const exit_none_answered: u8 = 3;
 /// The bytes of the CA bundle the program reads: Mozilla's roots take under a quarter of it.
 pub const trust_store_bytes_max: usize = 1 << 20;
 

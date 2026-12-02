@@ -81,11 +81,26 @@ pub fn run(
         return constants.exit_not_started;
     }
     if (!started) {
-        try context.err.print("paila: no connection passed its preamble, so the plan did not start\n", .{});
+        try not_started(Worker, context, workers);
         return constants.exit_not_started;
     }
-    try summary.write(Worker, context, options, pattern, workers, start.load(.acquire));
-    return constants.exit_ran;
+    const answered = try summary.write(Worker, context, options, pattern, workers, start.load(.acquire));
+    // Decision 27: a plan whose requests got no response at all fails a script that runs it.
+    return if (answered == 0) constants.exit_none_answered else constants.exit_ran;
+}
+
+/// Says that the plan did not start, and why each connection's preamble failed (decision 27).
+fn not_started(comptime Worker: type, context: *const Context, workers: []const *Worker) !void {
+    try context.err.writeAll("paila: no connection passed its preamble, so the plan did not start:");
+    var named: u32 = 0;
+    for (0..worker_module.ErrorKind.count) |kind| {
+        var count: u64 = 0;
+        for (workers) |made| count += made.tally.preamble_errors[kind];
+        if (count == 0) continue;
+        try context.err.print("{s} {s}: {d}", .{ if (named == 0) "" else ",", @as(worker_module.ErrorKind, @enumFromInt(kind)).name(), count });
+        named += 1;
+    }
+    try context.err.writeAll(if (named == 0) " no cause named\n" else "\n");
 }
 
 /// The pattern of the plan's instants that the command line names (decision 25). A ramp spans

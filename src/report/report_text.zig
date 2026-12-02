@@ -24,10 +24,7 @@ pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll("\n  queue      ");
     try format.count(writer, result.counts.queued);
     try writer.writeAll(" requests waited");
-    if (result.counts.queued > 0) {
-        try writer.writeAll(", p99 ");
-        try format.duration(writer, result.queue_wait.percentile_ns(.p99));
-    }
+    try queue_wait(result, writer);
     try writer.writeAll("\n\n  status     ");
     try statuses(result, writer);
     try writer.writeAll("\n  errors     ");
@@ -104,6 +101,20 @@ fn rates(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll(" requests, ");
     try format.count(writer, result.warmup.answered);
     try writer.writeAll(" answered, in no number below\n");
+}
+
+/// The wait of the requests that left the queue (decision 27). A request that the drain's end
+/// found in the queue never left it, and has no wait to count.
+fn queue_wait(result: *const Result, writer: *Writer) Writer.Error!void {
+    const left = result.queue_wait.count;
+    if (result.counts.queued == 0) return;
+    if (left == 0) return writer.writeAll(", and none of them left the queue");
+    try writer.writeAll(", p99 ");
+    try format.duration(writer, result.queue_wait.percentile_ns(.p99));
+    if (left == result.counts.queued) return;
+    try writer.writeAll(" of the ");
+    try format.count(writer, left);
+    try writer.writeAll(" that left the queue");
 }
 
 /// The connections that the clients opened, and the timeout, when the run had one (decision 26).

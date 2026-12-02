@@ -20,7 +20,7 @@ pub fn write(
     pattern: plan.Pattern,
     workers: []const *Worker,
     start_ns: u64,
-) !void {
+) !u64 {
     const seconds = options.warmup_seconds + options.seconds;
     const sum = try memory.one(Tally);
     sum.init(try memory.slice(worker_module.Row, seconds));
@@ -114,6 +114,7 @@ pub fn write(
         .json => try report.write_json(&result, context.out),
         .text => try report.write_text(&result, context.out),
     }
+    return counts.answered;
 }
 
 /// The plan's pattern as the report writes it (decision 25).

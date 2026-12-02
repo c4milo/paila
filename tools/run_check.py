@@ -15,6 +15,7 @@
     python3 tools/run_check.py posted <json> <requests> <status> <method>
     python3 tools/run_check.py timed-out <json> <requests> <timeout in seconds>
     python3 tools/run_check.py reconnected <json> <requests> <connections>
+    python3 tools/run_check.py unanswered <json> <requests> 0
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -231,6 +232,15 @@ def reconnected(data, count, connections):
         fail(f"connectionsOpened is {opened} for {count} requests over {connections} connections")
 
 
+def unanswered(data, count):
+    """A run whose server answered no request of the plan (decision 27): each request timed out,
+    and the report says so."""
+    own = data["paila"]
+    invariant(own)
+    if own["requests"]["answered"] != 0 or data["errorDistribution"].get("timeout", 0) != count:
+        fail(f"the run ended {own['requests']} with {data['errorDistribution']}")
+
+
 def recorded(own):
     """The output writes what the verdict read, and how the number was made (decisions 21, 22)."""
     signals = own["limitSignals"]
@@ -421,6 +431,8 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode == "unanswered":
+        unanswered(data, count)
     elif mode == "reconnected":
         reconnected(data, count, last)
     elif mode == "posted":

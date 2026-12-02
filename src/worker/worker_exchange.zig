@@ -118,7 +118,7 @@ pub fn finished(worker: anytype, connection: anytype, ended: client.Finished) vo
     const answered = ended.response.result == .response;
     const state = slot.state;
     slot.state = .free;
-    if (slot.preamble) return preamble_ended(worker, answered);
+    if (slot.preamble) return preamble_ended(worker, if (answered) null else ErrorKind.of(ended.response.result));
     worker.tally.count_end(slot.planned_ns, if (answered) .answered else .failed);
     if (answered) {
         answered_at(worker, slot, state == .sent, @intFromEnum(ended.response.status));
@@ -142,11 +142,13 @@ fn answered_at(worker: anytype, slot: anytype, sent: bool, status: u32) void {
     if (sent) worker.tally.from_send.record(worker.now_ns - slot.sent_ns);
 }
 
-fn preamble_ended(worker: anytype, answered: bool) void {
+/// Counts the end of a preamble's request: no error, or the cause of its failure.
+fn preamble_ended(worker: anytype, failure: ?ErrorKind) void {
     assert(worker.phase == .preamble and worker.preamble_left > 0);
     worker.preamble_left -= 1;
-    if (answered) return;
+    const kind = failure orelse return;
     worker.tally.preamble_failed += 1;
+    worker.tally.preamble_errors[@intFromEnum(kind)] += 1;
     worker.tally.count_error(.preamble_failed);
 }
 

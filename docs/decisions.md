@@ -608,7 +608,7 @@ Cost: the JSON grows by one object, and the report by two lines.
 
 What the tool does now:
 
-1. **`--warmup <n>s`** plans `n` seconds before the measured ones, at the same rate and on the
+1. **`--warmup <time>`** plans its seconds before the measured ones, at the same rate and on the
    same connections. A request planned in them is sent and awaited as each other. It counts in
    `warmup` and in its second's row, and in no histogram, no status, no cause and no total.
    INV-1 holds over both sets together, and the worker halts when its rows and its pacer differ.
@@ -725,4 +725,35 @@ The alternatives refused:
 
 Cost: a scan of each stream of the worker each tenth of the timeout, and a row of 72 bytes for
 each second of a run, 6 MiB a worker for a day.
+
+## Decision 27
+
+**Values that a person types, and messages that say what to do.** The owner asked for them on
+2026-12-02, with the review of the command line.
+
+1. **Rates and times with units.** `-q` and `--ramp-to` take `k` and `M`, as `40k` and `1.5M`.
+   A rate must be whole, and one under 1 is refused with the bursts that make it. `-z` and
+   `--warmup` take a unit, as `10m`, and a bare number is seconds. Their time is whole seconds,
+   since each row of the output is one second.
+2. **A refusal names the form.** A value past its limit prints the flag's form and its limits.
+   Before, `-c 2000` printed "the value is outside the flag's limits" and no limit.
+3. **Messages that were wrong or empty.** A second URL said "the flag is given twice"; it now
+   points to `--urls-from-file`. A plan that does not start names the cause of each preamble's
+   failure. A queue whose requests never left it printed "p99 0 ns"; it now says that none
+   left. `--insecure` with no `--pin` prints the command that reads a key's SHA-256.
+4. **Long names**: `--rate`, `--duration`, `--connections`, `--streams`, `--header`,
+   `--content-type`, `--data` and `--data-file`, beside the short ones that oha and curl use.
+5. **Exit status 3** when the plan ran and no request got a response. A script that runs the
+   tool sees a server that answered nothing, and the report is still written.
+
+The alternatives refused:
+
+- **Fractions of a request a second.** A plan is whole requests, and bursts of 1 space them as
+  evenly. A rate in thousandths would change each pattern and each count of the plan.
+- **Exit status 3 at the first error.** A load test meets errors on purpose. The status says that
+  the run measured nothing, and the output says the rest.
+- **`--insecure` as curl's, with no pin.** colibri verifies each server by a pin or by anchors,
+  and a run that trusts any key measures a server that it did not name.
+
+Cost: the arguments module gains a file of messages, and the help text gains its groups.
 

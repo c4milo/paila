@@ -7,6 +7,7 @@ const assert = std.debug.assert;
 
 pub const constants = @import("constants.zig");
 const flag_module = @import("arguments_flag.zig");
+const message_module = @import("arguments_message.zig");
 
 const Flag = flag_module.Flag;
 const Seen = flag_module.Seen;
@@ -121,44 +122,23 @@ pub const ParseError = error{
     SeedNeedsRandom,
     RampAndWarmup,
     BurstsTooFast,
+    ManyUrls,
+    RateUnderOne,
+    WholeSeconds,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
-/// that names none, such as a missing `-q`.
+/// that names none, such as a missing `-q`. `flag` is the flag whose value was refused, or null.
 pub const Refusal = struct {
     argument: []const u8 = "",
+    flag: ?Flag = null,
+    value: []const u8 = "",
 };
 
-/// The sentence the program prints for `err`.
-pub fn message(err: ParseError) []const u8 {
-    return switch (err) {
-        error.UnknownFlag => "unknown flag",
-        error.MissingValue => "the flag needs a value",
-        error.InvalidValue => "the value is not valid for the flag",
-        error.OutOfRange => "the value is outside the flag's limits",
-        error.Repeated => "the flag is given twice",
-        error.ConflictingProtocols => "--http2 and --http-version name two protocols",
-        error.TooManyPins => "more --pin arguments than a run holds",
-        error.MissingRate => "-q <requests a second> is required",
-        error.MissingSeconds => "-z <seconds>s is required",
-        error.MissingConnections => "-c <connections> is required",
-        error.MissingUrl => "a URL or --urls-from-file <file> is required",
-        error.UrlAndFile => "give a URL or --urls-from-file, not both",
-        error.InsecureNeedsPin => "--insecure needs --pin <sha256>: colibri verifies each server, by a pin or by anchors",
-        error.CpusAndWorkerThreads => "--cpus names a core for each worker, so give no --worker-threads beside it",
-        error.InvalidMethod => "a method is a token of 32 bytes at most, and not CONNECT",
-        error.InvalidHeader => "a header is 'name: value': the name a token of 64 bytes at most, the value with no control byte",
-        error.ReservedHeader => "the client writes this header itself",
-        error.TooManyHeaders => "more headers than a run holds: 16",
-        error.BodyAndFile => "give -d <body> or -D <file>, not both",
-        error.BurstNeedsBoth => "--burst-delay <time> and --burst-rate <requests> go together",
-        error.BurstAndRate => "bursts set the rate, so give no -q beside them",
-        error.PatternsConflict => "give one of bursts, --arrivals random and --ramp-to",
-        error.SeedNeedsRandom => "--seed is the seed of --arrivals random",
-        error.RampAndWarmup => "a ramp starts at its first rate, so give no --warmup beside it",
-        error.BurstsTooFast => "the bursts send more than 10,000,000 requests a second",
-    };
-}
+/// The sentence the program prints for an error, and the form a flag takes
+/// (`arguments_message.zig`).
+pub const message = message_module.message;
+pub const form = message_module.form;
 
 /// Reads `arguments`, the command line without the program's name. On an error, `refusal` names
 /// the argument. With `--help` or `--version` the other flags are not required.
@@ -168,10 +148,10 @@ pub fn parse(arguments: []const []const u8, refusal: *Refusal) ParseError!Option
     refusal.* = .{};
     var index: usize = 0;
     while (index < arguments.len) : (index += 1) {
-        refusal.argument = arguments[index];
-        index += try take(&options, &seen, arguments[index..]);
+        refusal.* = .{ .argument = arguments[index] };
+        index += try take(&options, &seen, arguments[index..], refusal);
     }
-    refusal.argument = "";
+    refusal.* = .{};
     if (options.help or options.version) return options;
     options.protocol = try flag_module.protocol_chosen(&seen);
     try require(&options);
@@ -184,11 +164,11 @@ pub fn parse(arguments: []const []const u8, refusal: *Refusal) ParseError!Option
 
 /// Reads the first argument of `rest`, and its value when it is a flag that takes one. Returns
 /// how many arguments past the first it read.
-fn take(options: *Options, seen: *Seen, rest: []const []const u8) ParseError!usize {
+fn take(options: *Options, seen: *Seen, rest: []const []const u8, refusal: *Refusal) ParseError!usize {
     const argument = rest[0];
     if (argument.len == 0) return error.InvalidValue;
     if (argument[0] != '-') {
-        if (options.url != null) return error.Repeated;
+        if (options.url != null) return error.ManyUrls;
         options.url = argument;
         return 0;
     }
@@ -201,7 +181,12 @@ fn take(options: *Options, seen: *Seen, rest: []const []const u8) ParseError!usi
         return 0;
     }
     if (rest.len == 1) return error.MissingValue;
+    // A value that `apply` refuses is named with its flag, whose form the program prints.
+    refusal.flag = flag;
+    refusal.value = rest[1];
     try flag_module.apply(options, seen, flag, rest[1]);
+    refusal.flag = null;
+    refusal.value = "";
     return 1;
 }
 
@@ -304,14 +289,34 @@ test "design §10: each limit takes its last valid value and refuses the next" {
     try expect_refusal(error.OutOfRange, "--worker-threads", &(.{ "-q", "1", "-z", "1s", "-c", "1", "--worker-threads", "65" } ++ tail));
 }
 
-test "design §10: a value that is not a number, or a duration with no unit, is refused" {
+test "decision 27: a value that is not of its flag's form is refused, and names its flag" {
     const tail = [_][]const u8{ "-c", "1", "http://127.0.0.1/" };
     try expect_refusal(error.InvalidValue, "-q", &(.{ "-q", "1e3", "-z", "1s" } ++ tail));
     try expect_refusal(error.InvalidValue, "-q", &(.{ "-q", "+5", "-z", "1s" } ++ tail));
     try expect_refusal(error.InvalidValue, "-q", &(.{ "-q", "", "-z", "1s" } ++ tail));
-    try expect_refusal(error.InvalidValue, "-z", &(.{ "-q", "1", "-z", "5" } ++ tail));
-    try expect_refusal(error.InvalidValue, "-z", &(.{ "-q", "1", "-z", "5m" } ++ tail));
+    try expect_refusal(error.InvalidValue, "-z", &(.{ "-q", "1", "-z", "5x" } ++ tail));
     try expect_refusal(error.InvalidValue, "-z", &(.{ "-q", "1", "-z", "s" } ++ tail));
+    try expect_refusal(error.RateUnderOne, "-q", &(.{ "-q", "0.5", "-z", "1s" } ++ tail));
+    try expect_refusal(error.WholeSeconds, "-z", &(.{ "-q", "1", "-z", "1500ms" } ++ tail));
+    // The refusal names the flag and the value, whose form the program prints.
+    var refusal: Refusal = .{};
+    try testing.expectError(error.OutOfRange, parse(&(.{ "-q", "1", "-z", "1s", "-c", "2000", "http://h/" }), &refusal));
+    try testing.expectEqual(Flag.connections, refusal.flag.?);
+    try testing.expectEqualStrings("2000", refusal.value);
+    try testing.expectError(error.ManyUrls, parse(&.{ "http://a/", "http://b/" }, &refusal));
+    try testing.expectEqual(null, refusal.flag);
+    // The long names take what the short ones take.
+    const long = try parse(&.{ "--rate", "2k", "--duration", "10m", "--connections", "4", "--streams", "2", "--header", "x-a: 1", "--content-type", "a/b", "--data", "x", "http://h/" }, &refusal);
+    try testing.expectEqual(2_000, long.rate);
+    try testing.expectEqual(600, long.seconds);
+    try testing.expectEqual(4, long.connections);
+    try testing.expectEqual(2, long.streams);
+    try testing.expectEqual(2, long.headers_count);
+    try testing.expectEqualStrings("x", long.body.?);
+    const filed = try parse(&.{ "--rate", "1", "--duration", "1", "--connections", "1", "--method", "PUT", "--data-file", "body.bin", "--timeout", "1s", "http://h/" }, &refusal);
+    try testing.expectEqualStrings("body.bin", filed.body_file.?);
+    try testing.expectEqualStrings("PUT", filed.method_named());
+    try testing.expectEqual(constants.ns_per_s, filed.timeout_ns.?);
     try expect_refusal(error.OutOfRange, "-q", &(.{ "-q", "99999999999999999999999", "-z", "1s" } ++ tail));
 }
 
@@ -321,7 +326,7 @@ test "design §10: an unknown flag, a flag twice and a flag with no value are re
     try expect_refusal(error.UnknownFlag, "-x", &(base ++ .{"-x"}));
     try expect_refusal(error.Repeated, "-q", &(base ++ .{ "-q", "1" }));
     try expect_refusal(error.Repeated, "--progress", &(base ++ .{ "--progress", "--progress" }));
-    try expect_refusal(error.Repeated, "http://127.0.0.2/", &(base ++ .{"http://127.0.0.2/"}));
+    try expect_refusal(error.ManyUrls, "http://127.0.0.2/", &(base ++ .{"http://127.0.0.2/"}));
     try expect_refusal(error.MissingValue, "-p", &(base ++ .{"-p"}));
     try expect_refusal(error.InvalidValue, "--output-format", &(base ++ .{ "--output-format", "csv" }));
     try expect_refusal(error.InvalidValue, "", &(base ++ .{""}));
@@ -437,7 +442,7 @@ test "decision 23: --warmup takes seconds, 0 with no flag, and its limit" {
     try testing.expectEqual(600, warmed.warmup_seconds);
     try testing.expectEqual(5, warmed.seconds);
     try expect_refusal(error.OutOfRange, "--warmup", &.{ "--warmup", "601s" });
-    try expect_refusal(error.InvalidValue, "--warmup", &.{ "--warmup", "5" });
+    try expect_refusal(error.InvalidValue, "--warmup", &.{ "--warmup", "5x" });
 }
 
 test "decision 22: --cpus names the workers' cores, and excludes --worker-threads" {
@@ -460,19 +465,9 @@ test "design §10: --help and --version need no other flag" {
     try testing.expect((try parse(&.{ "-q", "1", "--progress", "--help" }, &refusal)).progress);
 }
 
-test "each error has a sentence of its own" {
-    const errors = @typeInfo(ParseError).error_set.?;
-    inline for (errors, 0..) |first, index| {
-        const text = message(@field(ParseError, first.name));
-        try testing.expect(text.len > 0);
-        inline for (errors[index + 1 ..]) |second| {
-            try testing.expect(!std.mem.eql(u8, text, message(@field(ParseError, second.name))));
-        }
-    }
-}
-
 test {
     _ = @import("arguments_value.zig");
     _ = @import("arguments_flag.zig");
     _ = @import("arguments_request.zig");
+    _ = @import("arguments_message.zig");
 }

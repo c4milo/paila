@@ -1,8 +1,10 @@
 //! A test-only server for check 2 of docs/design.md §14: it answers `GET /ok` with 200 and
 //! `ok\n`, and stops for a time once a period. `GET /h11`, `GET /h2` and `GET /h3` answer the
 //! same to a request over that version alone, and 505 to another. `POST /grpc` and
-//! `POST /grpc-unavailable` answer gRPC calls (decision 31). It serves h11 and h2 in
-//! cleartext on colibri's own loop, and prints `listening on port <port>`.
+//! `POST /grpc-unavailable` answer gRPC calls (decision 31). `GET /` answers as `/ok` does, and
+//! `PUT /items` and `POST /items` read the body and answer 200: the README's examples load them,
+//! and `tools/readme_check.py` runs each one. It serves h11 and h2 in cleartext on colibri's own
+//! loop, and prints `listening on port <port>`.
 //!
 //!   stall_server [--tls] [--port <port>] [<stall ms> [<period ms>]]
 //!
@@ -56,7 +58,10 @@ const App = struct {
 const routes = .{
     .error_handler = on_error,
     .routes = .{
+        .{ .get, "/", ok },
         .{ .get, "/ok", ok },
+        .{ .put, "/items", item },
+        .{ .post, "/items", item },
         .{ .get, "/h11", h11_alone },
         .{ .get, "/h2", h2_alone },
         .{ .get, "/h3", h3_alone },
@@ -145,6 +150,14 @@ pub fn main(init: std.process.Init) !void {
 
 fn ok(state: *App, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
     state.stall();
+    try response.header("content-type", "text/plain");
+    try response.body().writeAll(body);
+    try response.end();
+}
+
+/// Reads the body of the README's example, and answers 200.
+fn item(_: *App, _: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    _ = try request.body.discardRemaining();
     try response.header("content-type", "text/plain");
     try response.body().writeAll(body);
     try response.end();

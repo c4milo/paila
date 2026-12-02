@@ -76,9 +76,9 @@ zig build -Drelease
 ```
 
 The program is `zig-out/bin/paila`. The examples below call it `paila`, as if `zig-out/bin` were on
-your `PATH`. The first build fetches colibri, stdx, Rotor and cocuyo. `-Drelease` builds
-ReleaseSafe, with every assertion on. A build without it is about 20 times slower, and paila warns
-you before each run.
+your `PATH`. The first build fetches the packages that `build.zig.zon` names: colibri, stdx, Rotor,
+cocuyo and pepegrillo, and chapulin through stdx. `-Drelease` builds ReleaseSafe, with every
+assertion on. A build without it is about 20 times slower, and paila warns you before each run.
 
 ## Quick start
 
@@ -218,6 +218,20 @@ A rate is a whole number, or one with `k` or `M`: `40000`, `40k`, `1.5M`. A time
 unit: `us`, `ms`, `s`, `m` or `h`. `-d` and `--warmup` take whole seconds, and a bare number means
 seconds.
 
+The examples load a server on `127.0.0.1:8080` in cleartext, and on `localhost:8443` over TLS. To
+run them as they are written, start the test server on both ports, and trust its test identity
+in this shell:
+
+```sh
+zig-out/bin/stall_server --port 8080 &
+zig-out/bin/stall_server --tls --port 8443 &
+export SSL_CERT_FILE=$PWD/tools/testdata/tls/identity.bundle.pem
+```
+
+The second server serves HTTP/1.1 and HTTP/2 over TLS, and HTTP/3 on the same UDP port, under a
+test identity for `localhost` and 127.0.0.1. Its private key is public, so run `unset SSL_CERT_FILE` when you
+are done. [Protocols and trust](#protocols-and-trust) says what `SSL_CERT_FILE` does.
+
 ### Rate, time and connections
 
 ```sh
@@ -255,10 +269,10 @@ JSON.
 paila calls the versions of HTTP h11 (HTTP/1.1), h2 and h3.
 
 ```sh
-paila -r 10k -d 10s -c 8 http://host:8080/                                # h11
-paila -r 10k -d 10s -c 8 -s 16 --http-version 2 http://host:8080/         # h2 in cleartext
-paila -r 10k -d 10s -c 8 -s 16 --http-version 2 https://host:8443/        # h2 over TLS 1.3
-paila -r 10k -d 10s -c 8 -s 16 --http-version 3 https://host:8443/        # h3
+paila -r 10k -d 10s -c 8 http://localhost:8080/                             # h11
+paila -r 10k -d 10s -c 8 -s 16 --http-version 2 http://localhost:8080/      # h2 in cleartext
+paila -r 10k -d 10s -c 8 -s 16 --http-version 2 https://localhost:8443/     # h2 over TLS 1.3
+paila -r 10k -d 10s -c 8 -s 16 --http-version 3 https://localhost:8443/     # h3
 ```
 
 paila checks an `https` URL against the system's trust store, or the file that `SSL_CERT_FILE`
@@ -295,8 +309,12 @@ header. Counted by HTTP status alone, each failed call looks like a success. Wit
   no trailers, and counts each code in a `grpc` line.
 
 ```sh
+# A server of your own, such as connect-zig's ELIZA example, whose CA is in ca.pem.
 paila -r 2k -d 30s -c 8 --grpc --body-file request.bin --cacert ca.pem \
   https://host:8443/connectrpc.eliza.v1.ElizaService/Say
+
+# The test server answers each call at /grpc with the status OK.
+paila -r 2k -d 10s -c 8 --grpc --body hello https://localhost:8443/grpc
 ```
 
 ![Two gRPC runs: one answered OK, one UNAVAILABLE](docs/media/grpc.gif)
@@ -324,18 +342,18 @@ paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
   offered    2,000 req/s for 5 s: 10,000 requests
   reached    2,000 req/s: 10,000 answered, 0 failed, 0 refused, 0 unanswered
 
-  latency    p50 150 µs   p99 41.0 ms   p99.9 49.5 ms   max 50.4 ms
-  from send  p50 123 µs   p99 373 µs   p99.9 3.47 ms   max 50.4 ms
-  lateness   p50 10.9 µs   p99 40.0 ms   p99.9 48.5 ms   max 49.5 ms
-  queue      570 requests waited, p99 48.9 ms
+  latency    p50 138 µs   p99 40.9 ms   p99.9 49.5 ms   max 50.2 ms
+  from send  p50 119 µs   p99 325 µs   p99.9 3.97 ms   max 50.2 ms
+  lateness   p50 9.99 µs   p99 39.9 ms   p99.9 48.5 ms   max 49.2 ms
+  queue      567 requests waited, p99 48.9 ms
 
   status     200: 10,000
   errors     none
   connected  2 at the start, 0 after it
 
-  workers    CPU 0.22, 0.22 of the plan's time, on cores 2, 3
-  limit      none: 5.7% of the requests waited for a stream or a connection, and 0.6% of the tool's own sends left late
-  tail       the tool's own lateness is 958 µs at p99.9, so the latency past p99 holds it
+  workers    CPU 0.23, 0.22 of the plan's time
+  limit      none: 5.6% of the requests waited for a stream or a connection, and 0.5% of the tool's own sends left late
+  tail       the tool's own lateness is 724 µs at p99.9, so the latency past p99 holds it
 
   machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores
 ```
@@ -360,19 +378,20 @@ paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
 ### JSON
 
 `--format json` writes one JSON object. Its first fields keep the names and the units of oha's
-JSON, so a script that reads oha's output reads paila's too. Times are in seconds.
+JSON, so a script that reads oha's output reads paila's too. Times are in seconds. This is the
+quick start's run for 2 s, with `-d 2s --format json`:
 
 ```json
 {
-  "summary": { "successRate": 1.0, "total": 2.0, "requestsPerSec": 2000.0 },
-  "latencyPercentiles": { "p50": 0.000128999, "p99": 0.041119999, "p99.9": 0.049599999 },
+  "summary": { "successRate": 1.0, "total": 2.000000000, "requestsPerSec": 2000.000 },
+  "latencyPercentiles": { "p50": 0.000120999, "p99": 0.040895999, "p99.9": 0.049343999 },
   "statusCodeDistribution": { "200": 4000 },
   "errorDistribution": {},
   "paila": {
-    "requests": { "planned": 4000, "sent": 4000, "answered": 4000, "failed": 0, "refused": 0, "unanswered": 0, "queued": 210 },
-    "fromSendPercentiles": { "p50": 0.000111999, "p99": 0.000328999, "p99.9": 0.000655999, "max": 0.050376764 },
+    "requests": { "planned": 4000, "sent": 4000, "answered": 4000, "failed": 0, "refused": 0, "unanswered": 0, "queued": 231 },
+    "fromSendPercentiles": { "p50": 0.000102999, "p99": 0.000328999, "p99.9": 0.005311999, "max": 0.050153256 },
     "limit": "none",
-    "limitSignals": { "lateShare": 0.004, "lateShareMax": 0.1, "waitedShare": 0.052, "waitedShareMax": 0.1 }
+    "limitSignals": { "lateShare": 0.006, "lateShareMax": 0.100, "waitedShare": 0.057, "waitedShareMax": 0.100 }
   }
 }
 ```
@@ -395,8 +414,16 @@ paila -r 20k -d 30s -c 16 --format json http://127.0.0.1:8080/ | jq '.paila.limi
 
 `--progress live` draws one line on stderr, and redraws it ten times a second in a terminal. It
 shows the seconds of the plan, and for the last second the rate, the answers, and the bound under
-which 99% of the latencies fell. `--progress lines` prints one plain line a second instead, as
-`--progress live` does when stderr is not a terminal.
+which 99% of the latencies fell.
+
+`--progress lines` prints one plain line a second to stderr instead, as `--progress live` does when
+stderr is not a terminal. Each line holds the seconds since the start, the requests sent and
+answered, the rate of the last second, and paila's own send lateness in that second: its mean, and
+the bound under which 99.9% of the sends left.
+
+```text
+  3 s  sent 300  answered 300  98 req/s  lateness mean 19.8 µs, 99.9% under 1.00 ms
+```
 
 ### Exit status
 
@@ -424,13 +451,13 @@ which 99% of the latencies fell. `--progress lines` prints one plain line a seco
 | `--http-version <1.1 \| 2 \| 3>` | The protocol: h11 by default, and h2 with `--grpc`. |
 | `--urls <file>` | One URL a line, in place of one URL. |
 | `-X`, `--method <method>` | The method: GET, or POST with a body. |
-| `-H`, `--header "<name>: <value>"` | A header of each request. It may repeat, 16 times at most. |
+| `-H`, `--header "<name>: <value>"` | A header of each request. It may repeat: 16 headers at most, `--content-type` included. |
 | `--content-type <type>` | The `content-type` header. |
 | `--body <text>` | The body of each request. |
 | `--body-file <file>` | The body of each request, from a file of 1 MiB at most. |
 | `--grpc` | Send each request as a gRPC call, and count each `grpc-status`. |
 | `--cacert <file>` | A PEM bundle in place of the system's trust store. |
-| `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo. It may repeat. |
+| `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo. It may repeat, 8 times at most. |
 | `--pin-only` | Trust the pinned keys alone. |
 | `--workers <n>` | The workers to run: one a core at most. |
 | `--cpus <list>` | The core of each worker, as `2,3` or `2-5`. Not with `--workers`. |
@@ -453,7 +480,8 @@ paila is at version 0. Each limit below is a named constant, and
 - 16 requests in flight on a connection. colibri v0.25.0's client holds 16. colibri's main branch
   lets a program set the count, and paila will raise its limit once a colibri release includes
   that.
-- A response body of 16 KiB at most. A longer body ends the request as failed, `too_large`.
+- A response body of 16 KiB at most. A longer body ends the request as failed, `too_large`. When
+  the preamble's response is that long, the plan does not start, and paila exits with status 1.
 - 10,000,000 requests a second, and a plan of one day, at most.
 - No closed loop, no scripted scenarios, and no streaming gRPC calls.
 
@@ -482,10 +510,13 @@ zig build test          # the lint, the unit tests, and the five protocol checks
 zig build test-worker   # one module's tests alone
 zig build h2-check      # one protocol check: paila against stall_server over h2
 zig build lint          # the lint rules alone
+python3 tools/readme_check.py   # each command of this README, as a reader runs it
 ```
 
 The protocol checks run paila against `stall_server` over h11, h2, h11 over TLS, h2 over TLS and
-h3, and check the JSON of each run. They need bash and python3, and take about 30 s each.
+h3, and check the JSON of each run. They need bash and python3, and take about 30 s each. The README
+check builds paila as [Install](#install) does, starts the servers the README starts, and runs each
+command of each `sh` block. It needs python3 and jq.
 [CLAUDE.md](CLAUDE.md) holds the rules for the code and the commits: each test is proved by
 mutation, and each limit has a name.
 

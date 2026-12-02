@@ -158,10 +158,17 @@ Change this section when a step adds or renames a command.
 - Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
   `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
   pepegrillo's hook, and `zig build test` fails when the two differ.
+- README: `python3 tools/readme_check.py` builds the program as the README's Install does,
+  starts the servers that the README starts, and runs each command of each `sh` block of
+  README.md, with the test servers' ports and shorter times. Each command must be in its table,
+  which says how the check runs it, so a command the README gains runs before it lands. It then
+  holds the README's sample report and JSON example to a run, and each exit status of its table.
+  It needs python3 and jq, and takes a few minutes past the build.
 - CI: `.github/workflows/ci.yml` runs `zig build test` and `zig build h11-check -Drelease` on
-  GitHub's x86-64 and arm64 Linux runners, on each push to main and each pull request to main. A
-  pull request also runs `zig build lint-commits`. A new check joins `zig build test`, never the
-  workflow file.
+  GitHub's x86-64 and arm64 Linux runners, on each push to main and each pull request to main,
+  and the README check on x86-64 with no cache, as after a clone. A pull request also runs `zig
+  build lint-commits`. A new check joins `zig build test`, or the README check for a command of
+  the README, and never the workflow file.
 - Packages: the first build fetches colibri, stdx, Rotor, cocuyo and pepegrillo into
   `zig-pkg/`. A bump is `zig fetch --save=<name> git+https://github.com/c4milo/<name>#<commit>`;
   keep `.lazy = true` on pepegrillo, and copy its new hook.

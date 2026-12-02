@@ -978,6 +978,38 @@ and `56024ad`:
   no more than half the rounds. For check 5, the script loads colibri at each rate a second time
   with `--progress lines`, and the report holds each median to the rounds of the other load.
 
+  Run on 2026-12-02 on the judge, both `ubuntu-24.04-arm` runners, 3 rounds of 5 s at each rate
+  from 2,000 to 320,000 req/s. Check 3 is colibri's run 46933270299 at `bac3087`. Checks 4 and 5
+  are run 46941823956 at `56024ad`. The tool was at `5d366f1`.
+
+  - **Check 3: not met as written, and the difference has its causes.** The tool reached 95% of
+    the rate in 79 loads on each runner. In 73 to 74 of them its p50 is under the lowest round of
+    oha, and in 77 to 78 its p99 is. The gap grows with the rate: for colibri over h2 at 80,000
+    req/s, oha's p50 is 0.66 ms and the tool's 0.02 ms. That is the fourth expected difference,
+    oha's own time. On the second runner the tool's own p99.9 lateness for that load is 17 µs,
+    far under the gap, so the gap is not the tool's own time. In the 29 loads where the
+    server held less than 95% of the rate, the tool's p50 and p99 are about twice oha's. That is
+    the third expected difference: oha drops the requests in flight at its deadline, and the
+    tool waits 5 s for them.
+  - **Two differences come from the servers.** Under the tool, axum's p99 over h2 in cleartext is
+    32 / rate, one request interval of a connection: 1.60 ms at 20,000 req/s, and each run ends
+    40 ms late. oha's p99 there is 40.5 ms at 2,000 req/s. Neither shows over TLS, whose server
+    sets `TCP_NODELAY`, so the cleartext server likely leaves Nagle's algorithm on. That is
+    inferred, and not measured. colibri's h3 server held 160,000 req/s under the tool with 0.49
+    datagrams a request, and 68,000 to 69,000 of 80,000 req/s with 1.6, its core at 1.00. oha
+    sends fewer datagrams a request and does not reach that limit.
+  - **Check 4: not met.** The ceiling is 80,000 req/s over h11, 160,000 over h2 and over TLS, and
+    60,000 over h3 on the second runner, and 40,000, 80,000, 60,000 and 20,000 on the first. The
+    targets are 160,000, 320,000, 320,000 and 160,000. On the first runner the tool's own p99.9
+    lateness at 2,000 req/s is 1.6 to 2.7 ms, and 16 to 52 µs on the second, so the machine set
+    much of that gap. Each worker's CPU share is 1.00 from 10,000 req/s, 5,000 a worker, as
+    decision 28 says, so the CPU part of check 4 measures the polls and not a limit.
+  - **Check 5: met for the CPU time, and not decided for the lateness.** With and without
+    `--progress lines`, the CPU time a request differs by 3.4 µs at most at each rate. The
+    script's rule says no in 9 of 36 rows on the first runner and 28 of 36 on the second. On the
+    second, each load's rounds spread by less than a microsecond, and its p99.9 lateness moves by
+    1 to 10 µs in 26 rows. That is less than the two runners differ by on one load.
+
 - **Step 11, the review of the command line.** The owner asked for a review on 2026-12-02, and
   for each of its 14 findings. Each part below is one commit.
   - **11a, a number that says how it was made (decisions 21 and 22).** The verdict names a side

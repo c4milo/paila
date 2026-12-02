@@ -409,10 +409,11 @@ def dies(data, count, connections):
         fail(f"the causes {data['errorDistribution']} do not name the {lost} requests with no response")
     if data["summary"]["successRate"] >= 1.0 or own["limit"] == "none":
         fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
-    # The requests after the server's end found their connections closed, so they waited for the
-    # server (decision 21). A Debug build's own sends are late enough to name the tool first.
-    if own["environment"]["build"] == "ReleaseSafe" and own["limit"] != "server":
-        fail(f"the server ended, and the limit is {own['limit']}: {own['limitSignals']}")
+    # Each request refused at its connect found its connection closed, so it waited for the
+    # server (decision 21), whatever side the verdict names first.
+    refused_at_connect = data["errorDistribution"].get("refused", 0)
+    if own["limitSignals"]["waited"] < refused_at_connect:
+        fail(f"{refused_at_connect} requests were refused at a connect, and waited is {own['limitSignals']['waited']}")
 
 
 def datagrams(data, count, connections, before, after):

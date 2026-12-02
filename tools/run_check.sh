@@ -95,10 +95,19 @@ start_server() {
   exit 1
 }
 
+# Stops the server, and waits until its port refuses a connection. A server's io_uring ring
+# outlives its process for a moment, and its listening socket then completes a handshake and
+# drops it: a run would name the cause `closed`, and not `refused`.
 stop_server() {
   kill "$server_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
   server_pid=""
+  for _ in $(seq "$ready_tries"); do
+    if ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then return 0; fi
+    sleep 0.1
+  done
+  echo "run_check.sh: port $port still takes connections after its server stopped" >&2
+  exit 1
 }
 
 # Sets `shape` to the flags of a run that holds <window> requests at once, and `connections` to

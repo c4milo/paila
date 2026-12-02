@@ -830,5 +830,8 @@ The alternatives refused:
 
 Cost: a worker polls for up to 200 µs before each deadline. Where its requests are less than
 200 µs apart, from 5,000 req/s a worker, it polls all the time, and its CPU share reads near 1.
+The polls take cores from a server that shares them. With four workers and the server on four
+cores, none held, 8% to 19% of the tool's own sends left late at 1,000 req/s, against 61% to 91%
+before, so a run pins the workers apart from the server with `--cpus`.
 So a rule that reads a load tool's CPU time as its limit, as `bench/report_latency.py` does for
 oha, reads paila's `limit` instead (decision 21).

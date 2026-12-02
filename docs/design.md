@@ -1049,16 +1049,17 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     unsent while its connection is closed, so a run whose server ended reads `server`.
     **Check:** the unit tests of `worker` and `arguments`, and the h11 check. At 200 req/s the
     p50 of the tool's own lateness stays under 100 µs, and a worker's CPU share passes half only
-    under `--busy-poll`. A run whose server ends in its middle reads `server`. A Debug build
-    spends about 190 µs of its own on a send, so `zig build h11-check -Drelease` holds the two
-    rules of time, and a Debug build holds the CPU shares alone.
+    under `--busy-poll`. In a run whose server ends in its middle, `waited` holds each request
+    refused at a connect. A Debug build spends about 190 µs of its own on a send, so `zig build
+    h11-check -Drelease` holds the rule of time, and a Debug build holds the CPU shares.
     Met on 2026-12-02, in the container of step 5. Decision 28 gives the numbers.
     Mutations, each CAUGHT. Against `test-worker`: a timed wait to the deadline, a wait that
     ignores `--busy-poll`, and a count of unsent requests that counts the preamble's, a queued
     one, a sent one, one on an open connection or the warm-up's. Against `test-arguments`: a
     flag that sets nothing. Against `h11-check`: a wait and a run that pass no `--busy-poll`, and
     a wait that ignores it. Against `h11-check -Drelease`: a wait that blocks to the deadline,
-    and an end of a request that counts no unsent one. Four mutants did not compile at first,
+    and an end of a request that counts no unsent one, which `h11-check` catches too once the
+    check reads `waited` beside the requests refused at a connect. Four mutants did not compile at first,
     since Zig refuses an unused parameter, and each was written again so that it compiled.
 
 ## 14. The checks the tool must pass

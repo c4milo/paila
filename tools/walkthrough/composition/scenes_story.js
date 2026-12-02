@@ -70,8 +70,8 @@ SCENES.title = {
       .map((letter) => `<span style="display:inline-block;font:800 230px/1 var(--font-text);letter-spacing:-0.05em;background:linear-gradient(180deg,#ffffff 30%,#f6b04a 140%);-webkit-background-clip:text;color:transparent">${letter}</span>`)
       .join("");
     this.dots = element(root, "div", "abs", "left:0;top:0;width:1920px;height:1080px");
-    this.tagline = element(root, "div", "abs", "left:0;right:0;top:612px;text-align:center;font:600 50px var(--font-text);letter-spacing:-0.02em", "A fixed-rate HTTP load generator");
-    this.sub = element(root, "div", "abs", "left:0;right:0;top:686px;text-align:center;font:500 28px var(--font-text);color:var(--muted)", "on colibri and Rotor &nbsp;·&nbsp; h11 &nbsp;·&nbsp; h2 &nbsp;·&nbsp; h2 over TLS &nbsp;·&nbsp; h3");
+    this.tagline = element(root, "div", "abs", "left:0;right:0;top:612px;text-align:center;font:600 50px var(--font-text);letter-spacing:-0.02em", "An open-loop HTTP load generator");
+    this.sub = element(root, "div", "abs", "left:0;right:0;top:686px;text-align:center;font:500 28px var(--font-text);color:var(--muted)", "on colibri and Rotor &nbsp;·&nbsp; h11 &nbsp;·&nbsp; h2 &nbsp;·&nbsp; h2 over TLS &nbsp;·&nbsp; h3 &nbsp;·&nbsp; gRPC");
     this.version = element(root, "div", "abs mono", "left:0;right:0;top:820px;text-align:center;font-size:24px;white-space:pre");
     this.versionOutput = session.runs.version.output[0] || "";
   },

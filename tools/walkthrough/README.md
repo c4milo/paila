@@ -10,12 +10,12 @@ python3 tools/walkthrough/walkthrough.py <paila> <stall_server> [--out <dir>]
 
 The command runs each command of the session with the two programs, and writes what they printed
 to [session.json](session.json). Then it renders that file into `<dir>/walkthrough.mp4` and the
-GIFs of `GIFS` in [render.py](render.py): `walkthrough.gif`, `first-run.gif`, `limit.gif` and
-`grpc.gif`, each cut from its chapters. `<dir>` is `zig-out/walkthrough` when absent.
+GIFs of `GIFS` in [render.py](render.py): `stall.gif`, which the README opens on, `plan.gif`,
+`first-run.gif`, `limit.gif` and `grpc.gif`, each cut from its chapters or from parts of them. `<dir>` is `zig-out/walkthrough` when absent.
 
 The repository's README shows the GIFs of [docs/media](../../docs/media) and links its MP4. After
 a change to what the walkthrough shows, record and render with `--out docs/media`, and commit the
-five files. HyperFrames renders about 22 MiB, and FFmpeg encodes the MP4 again at a quality that
+six files. HyperFrames renders about 22 MiB, and FFmpeg encodes the MP4 again at a quality that
 holds the text, about 6 MiB. Build both programs with
 `zig build -Drelease` and `zig build stall-server -Drelease`, then pass
 `zig-out/bin/paila` and `zig-out/bin/stall_server`.

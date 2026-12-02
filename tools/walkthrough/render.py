@@ -34,10 +34,13 @@ SCRIPTS = [
 ]
 HYPERFRAMES = "hyperframes@0.10.7"
 FPS = 30
-# Each GIF: its file, and the chapters it holds, in order. Then the width and the frames a second
-# of each.
+# Each GIF: its file, and its parts in order. A part is a chapter's id, or a chapter's id with the
+# seconds into it where the part starts and ends. Then the width and the frames a second of each.
+# The README opens on `stall.gif`: the p99 of one run from the plan and from the send, then the
+# two curves of its percentiles.
 GIFS = {
-    "walkthrough.gif": ["title", "plan"],
+    "stall.gif": [("stall", 7.6, 11.5), ("stall", 25.0, 31.5)],
+    "plan.gif": ["title", "plan"],
     "first-run.gif": ["first"],
     "limit.gif": ["limit"],
     "grpc.gif": ["grpc"],
@@ -96,20 +99,25 @@ def project(scratch, session):
     return directory, length
 
 
-def gif(video, output, names):
-    """The GIF of the chapters `names`, cut from the MP4 with one palette for all its frames."""
+def spans(parts):
+    """The seconds of the video where each part starts and ends."""
     timed, _ = chapters.timed()
-    held = [chapter for chapter in timed if chapter["id"] in names]
-    assert len(held) == len(names), f"no chapter of {names}"
-    start = min(chapter["start"] for chapter in held)
-    end = max(chapter["start"] + chapter["duration"] for chapter in held)
-    scale = f"fps={GIF_FPS},scale={GIF_WIDTH}:-1:flags=lanczos"
+    starts = {chapter["id"]: (chapter["start"], chapter["duration"]) for chapter in timed}
+    for part in parts:
+        name, into, out = part if isinstance(part, tuple) else (part, 0.0, None)
+        start, duration = starts[name]
+        yield start + into, start + (duration if out is None else out)
+
+
+def gif(video, output, parts):
+    """The GIF of `parts`, cut from the MP4 and joined, with one palette for all its frames."""
+    cuts = list(spans(parts))
+    trims = "".join(f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS[s{index}];" for index, (start, end) in enumerate(cuts))
+    joined = "".join(f"[s{index}]" for index in range(len(cuts))) + f"concat=n={len(cuts)}:v=1:a=0[joined];"
+    scale = f"[joined]fps={GIF_FPS},scale={GIF_WIDTH}:-1:flags=lanczos,split[a][b];"
+    palette = "[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"
     subprocess.run(
-        [
-            "ffmpeg", "-v", "error", "-y", "-ss", str(start), "-t", str(end - start), "-i", str(video),
-            "-filter_complex", f"[0:v]{scale},split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
-            "-loop", "0", str(output),
-        ],
+        ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-filter_complex", trims + joined + scale + palette, "-loop", "0", str(output)],
         check=True,
     )  # fmt: skip
 

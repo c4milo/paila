@@ -84,13 +84,14 @@ fn load(init: std.process.Init, options: *const arguments.Options, out: *Writer,
     };
     // RFC 9114 §3.1: h3 runs over QUIC, which TLS secures.
     if (options.protocol == .h3 and parsed.origin.scheme != .https) return usage_error(err, "h3 needs an https URL", "");
-    const address = files.resolve.address(io, &parsed.origin) catch |failure| {
+    // The program's one random source, which cocuyo's queries and each TLS session draw from.
+    var secure: files.entropy.SecureRandom = .{ .io = io };
+    const address = files.resolve.address(io, &parsed.origin, secure.random().int(u64)) catch |failure| {
         try err.print("paila: {s}: {t}\n", .{ parsed.origin.host, failure });
         return constants.exit_usage;
     };
-    // The program's one random source and one `stdx.crypto.Context`, which each TLS value holds.
-    // Both stay in this frame while the run lasts.
-    var secure: files.entropy.SecureRandom = .{ .io = io };
+    // The program's one `stdx.crypto.Context`, which each TLS value holds. It and the random
+    // source stay in this frame while the run lasts.
     const cpu_features: stdx.platform.CpuFeatures = .detect();
     const crypto = stdx.crypto.init(cpu_features, secure.random());
     var tls: ?worker.Tls = null;

@@ -12,10 +12,10 @@ pub const Entry = struct {
     module: *std.Build.Module,
 };
 
-/// The most modules the graph holds: the eight of docs/design.md §4, and the three packages that
-/// `worker` and `paila` import.
+/// The most modules the graph holds: the eight of docs/design.md §4, and the modules of the four
+/// packages that `worker` and `paila` import.
 const entries_max = 8;
-const packages_max = 3;
+const packages_max = 5;
 
 pub const Graph = struct {
     entries: [entries_max]Entry = undefined,
@@ -67,7 +67,7 @@ pub const Graph = struct {
 /// Makes each module of `src/`. A module that imports nothing reads no clock, makes no system
 /// call and allocates nothing (docs/design.md §4).
 ///
-/// The three packages come by the options that colibri gives them, so the build holds one stdx
+/// colibri, stdx and Rotor come by the options that colibri gives them, so the build holds one stdx
 /// and one Rotor. paila passes colibri no `.rotor = true`: its clients are `.hosted`, on the
 /// worker's own loop.
 pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Graph {
@@ -75,7 +75,14 @@ pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
     var graph: Graph = .{};
     graph.add_package("colibri", b.dependency("colibri", .{ .target = target, .release = release }).module("colibri"));
     graph.add_package("stdx", b.dependency("stdx", .{ .target = target, .release = release, .crypto = true }).module("stdx"));
-    graph.add_package("rotor", b.dependency("rotor", .{ .target = target, .release = release }).module("rotor"));
+    const rotor = b.dependency("rotor", .{ .target = target, .release = release }).module("rotor");
+    graph.add_package("rotor", rotor);
+    // cocuyo's engine runs on the program's Rotor, which the build binds into it.
+    const cocuyo = b.dependency("cocuyo", .{ .target = target, .release = release });
+    const cocuyo_rotor = cocuyo.module("cocuyo_rotor");
+    cocuyo_rotor.addImport("rotor", rotor);
+    graph.add_package("cocuyo", cocuyo.module("cocuyo"));
+    graph.add_package("cocuyo_rotor", cocuyo_rotor);
     graph.add_module(b, target, optimize, "histogram", &.{});
     graph.add_module(b, target, optimize, "plan", &.{});
     graph.add_module(b, target, optimize, "arguments", &.{});
@@ -83,6 +90,6 @@ pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
     graph.add_module(b, target, optimize, "verdict", &.{});
     graph.add_module(b, target, optimize, "report", &.{ "histogram", "verdict" });
     graph.add_module(b, target, optimize, "worker", &.{ "histogram", "plan", "colibri", "rotor", "stdx" });
-    graph.add_module(b, target, optimize, "paila", &.{ "arguments", "urls", "plan", "verdict", "report", "worker", "stdx" });
+    graph.add_module(b, target, optimize, "paila", &.{ "arguments", "urls", "plan", "verdict", "report", "worker", "stdx", "rotor", "cocuyo", "cocuyo_rotor" });
     return graph;
 }

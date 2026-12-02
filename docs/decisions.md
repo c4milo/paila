@@ -27,6 +27,7 @@ recall. A recalled fact was not checked in this work.
 | [16](#decision-16) | A response body is bounded in version one | adopted, ruled 2026-12-01 |
 | [17](#decision-17) | A worker keeps its progress counters always | adopted, ruled 2026-12-01 |
 | [18](#decision-18) | `-p` over h11 is the depth of a pipeline | adopted, 2026-12-02 |
+| [19](#decision-19) | cocuyo resolves a URL's host name | ruled 2026-12-01 |
 
 ## Decision 1
 
@@ -441,3 +442,34 @@ The alternatives refused:
   connection at once.
 
 Cost: an h11 client holds 16 slots where it held one.
+
+## Decision 19
+
+**cocuyo resolves a URL's host name.** The owner ruled it on 2026-12-01. A URL's host that is a
+name is resolved once, at the start, on the main thread:
+
+1. The system's hosts file gives the address, when it names the host.
+2. Else cocuyo's engine asks the name servers of the system's `resolv.conf` for the name's IPv4
+   addresses, and then for its IPv6 ones.
+3. Each connection goes to the first address.
+
+The engine runs on a Rotor loop that the main thread makes for the lookup and ends before the
+workers start. The build binds the workers' Rotor into it, so the program holds one Rotor. Each
+query's id and case pattern come from a seed of the system's entropy.
+
+Why: steps 5 to 8 resolved a name with the system's resolver through Zig's `std.Io`, which the
+owner had not ruled on. cocuyo is the owner's resolver, on the loop that the tool already runs.
+
+What the tool does not do, which the system's resolver does:
+
+- It walks no search list, and reads no `nsswitch.conf`. It asks for the name as the URL writes
+  it.
+- It prefers an IPv4 address when a name has both.
+
+The alternatives refused:
+
+- **The system's resolver.** It is a second resolver beside the owner's.
+- **`--connect-to <address>`, and no name in a URL's host.** The trust of an `https` run needs
+  the name, and a person then resolves it by hand.
+
+Cost: a fourth package, and a module of the program that imports Rotor.

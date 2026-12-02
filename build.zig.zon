@@ -24,6 +24,13 @@
             .url = "git+https://github.com/c4milo/rotor#02004e537ecffca7073b785ecf014ce30043ff0a",
             .hash = "rotor-0.11.0-YZkxRLRBJwCfjjdmV2aj1tylQyxCUMW6VVFd4zEzcTsD",
         },
+        // The resolver of a URL's host name, at the program's start (decision 19): the library, and
+        // its engine over Rotor, into which the build binds the Rotor above. As a dependency it
+        // fetches nothing else.
+        .cocuyo = .{
+            .url = "git+https://github.com/c4milo/cocuyo#cac6df317fd40b710ee2ea3ace9bcea3787708c3",
+            .hash = "cocuyo-0.9.1-WcaY4Wk0MQAFs9CxWUdxjMsnuqH0SuP_NmjHlU510t68",
+        },
         // Developer tooling only, which the program never links. Lazy: only the checks ask for
         // it.
         .pepegrillo = .{

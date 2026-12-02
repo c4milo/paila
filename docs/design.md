@@ -43,7 +43,7 @@ Out of scope for version one:
 - The downloads of `bench/run_bulk.sh`, a live terminal UI, and methods other than GET.
 - A closed loop, where the next request waits for the last response.
 - More than one origin in a run, and a name looked up more than once. The tool resolves the
-  host of its URLs once, at the start, with the system's resolver.
+  host of its URLs once, at the start (decision 19).
 - A response body of more than `response_body_bytes_max` bytes ([§12](#12-named-limits)).
 
 ## 2. Terms
@@ -90,7 +90,9 @@ The tool imports colibri's one module, `colibri`, from a release by URL and hash
 `627c527d`. It imports nothing of colibri's source tree. It depends on stdx at the commit that
 colibri pins, with the options that colibri passes, so the build holds one stdx. For its own loop
 it depends on Rotor at the commit that colibri v0.25.0 pins, `02004e5`, the Rotor that colibri's
-own hosts run on.
+own hosts run on. It resolves a host name with cocuyo v0.9.1, commit `cac6df3`: the library, and
+its engine over Rotor, into which the build binds that same Rotor (decision 19). As a dependency
+cocuyo fetches nothing else.
 
 - **One `colibri.Client(capacity, .hosted)` for each connection.** A hosted client does no I/O. It
   writes operations, and the tool's Rotor adapter does each one and gives back its completion
@@ -137,7 +139,7 @@ imports, so the build holds the direction.
 | `verdict` | nothing | The rule of [§9](#9-the-limit-the-tool-or-the-server). |
 | `report` | `histogram`, `verdict` | The JSON, the text summary and the progress line, through `*std.Io.Writer`. |
 | `worker` | `plan`, `histogram`, `colibri`, `rotor`, `stdx` | One worker: its loop, its Rotor adapter, its clients and its counters. |
-| `paila` | each module above | `main`: the memory, the threads, the start, the merge. |
+| `paila` | each module above, `rotor`, `cocuyo`, `cocuyo_rotor` | `main`: the server's address, the trust, the memory, the threads, the start, the merge. |
 
 `histogram`, `plan`, `arguments`, `urls`, `verdict` and `report` read no clock, make no system
 call and allocate nothing. Their tests pass each instant as a value, which is the clock that the
@@ -313,8 +315,12 @@ paila [flags] [<url>]
   - A chain is checked against a DNS name of the certificate, and against no address. So an
     `https` URL whose host is an address needs `--insecure --pin`, and the run stops otherwise.
   - The run resumes no session, so a client keeps no ticket.
-- **The host.** A URL's host is an IP address or a name. The tool resolves a name once, at the
-  start, with the system's resolver, and each connection goes to the first address.
+- **The host (decision 19).** A URL's host is an IP address or a name. The tool resolves a name
+  once, at the start, and each connection goes to the first address:
+  - First in the system's hosts file, `/etc/hosts`.
+  - Then through cocuyo, which asks the name servers of `/etc/resolv.conf` for the name's IPv4
+    addresses, and then for its IPv6 ones.
+  - The tool asks for the name as the URL writes it: it walks no search list.
 - The tool refuses an unknown flag, a flag given twice with two values, and a value outside its
   limit. It never ignores an argument.
 - **Workers.** The tool counts the cores that the process may run on. It runs
@@ -455,6 +461,9 @@ owner accepted the values below on 2026-12-01.
 | `url_bytes_max` | 2,048 | One URL. |
 | `pins_max` | 8 | The `--pin` arguments. |
 | `trust_store_bytes_max` | 1 MiB | The CA bundle the tool reads. |
+| `hosts_file_bytes_max` | 1 MiB | The hosts file the tool reads. |
+| `resolv_conf_bytes_max` | 16 KiB | The `resolv.conf` the tool reads. |
+| `resolver_ticks_max` | 600 | The ticks of 100 ms that one question of a lookup takes at most. |
 | `queue_requests_max` | 262,144 | One worker's queue: 4 MiB. |
 | `response_body_bytes_max` | 16,384 | One response's body. |
 | `start_margin_ns` | 10 ms | From the last preamble's end to the start. |
@@ -815,8 +824,8 @@ beat.
    open.
 3. **`--insecure` (decision 9).** Ruled: `--insecure` judges no chain, date or name, and trusts
    the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
-   operating system's trust store. The tool then resolves a host name once, at the start,
-   which the owner has not ruled on.
+   operating system's trust store. The tool then resolves a host name once, at the start. The
+   owner ruled on 2026-12-01 that cocuyo resolves it (decision 19).
 4. **Worker threads (decision 7).** Ruled: one worker a core at most, and the output says both
    counts.
 5. **The preamble (decision 8).** Ruled: each connection answers one GET before the start.

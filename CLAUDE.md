@@ -91,8 +91,9 @@ test-<module>`.
 ## Ask before
 
 - Changing a named limit, the command line, or a member of the JSON.
-- Adding a dependency. paila has three: colibri, stdx at the commit colibri pins, and Rotor at
-  the commit colibri pins. pepegrillo is tooling.
+- Adding a dependency. paila has four: colibri, stdx at the commit colibri pins, Rotor at the
+  commit colibri pins, and cocuyo, which resolves a URL's host name (decision 19). pepegrillo is
+  tooling.
 - Weakening an assertion or a check to make a test pass.
 - Adding a module or an edge to the module graph.
 
@@ -129,9 +130,9 @@ Change this section when a step adds or renames a command.
 - Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
   `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
   pepegrillo's hook, and `zig build test` fails when the two differ.
-- Packages: the first build fetches colibri, stdx, Rotor and pepegrillo into `zig-pkg/`. A bump
-  is `zig fetch --save=<name> git+https://github.com/c4milo/<name>#<commit>`; keep
-  `.lazy = true` on pepegrillo, and copy its new hook.
+- Packages: the first build fetches colibri, stdx, Rotor, cocuyo and pepegrillo into
+  `zig-pkg/`. A bump is `zig fetch --save=<name> git+https://github.com/c4milo/<name>#<commit>`;
+  keep `.lazy = true` on pepegrillo, and copy its new hook.
 
 ## Where the work stands
 

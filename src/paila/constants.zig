@@ -36,8 +36,21 @@ pub const progress_lines_max: u64 = 3_700;
 /// Nanoseconds in a second.
 pub const ns_per_s: u64 = 1_000_000_000;
 
-/// The addresses a lookup of one name gives the program room for.
-pub const lookup_addresses_max: u32 = 16;
+/// The system's hosts file and its resolver configuration, and the bytes the program reads of
+/// each. A longer file is read as far as its room.
+pub const hosts_path = "/etc/hosts";
+pub const hosts_file_bytes_max: usize = 1 << 20;
+pub const resolv_conf_path = "/etc/resolv.conf";
+pub const resolv_conf_bytes_max: usize = 16 * 1024;
+
+/// The lookups cocuyo's engine holds at once: the program asks one question at a time.
+pub const resolver_lookups: u16 = 2;
+/// The events one tick of the resolver's loop returns.
+pub const resolver_events_max: usize = 64;
+/// The longest wait of one tick of the resolver's loop, and the ticks of one question: 60 s, past
+/// the timeouts of any `resolv.conf`.
+pub const resolver_tick_ns: u64 = 100_000_000;
+pub const resolver_ticks_max: u32 = 600;
 
 /// The exit status: the plan ran, the plan could not start, and a wrong argument.
 pub const exit_ran: u8 = 0;

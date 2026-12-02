@@ -944,7 +944,8 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
 No step needs what colibri v0.25.0 lacks: the tool speaks h11, h2 and h3. The bench's shape of
 64 streams on a connection waits for question 2.
 
-What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its commit `bac3087`:
+What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its commits `bac3087`
+and `56024ad`:
 
 - `bench/run_latency_paila.sh` builds the tool at a pinned commit, from github.com, which is
   public, so the workflow needs no token (question 1).
@@ -960,6 +961,11 @@ What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its co
 - Check 4 asks for each worker's CPU share under 0.9, which decision 28 makes no measure of the
   tool's limit. The step judges the ceiling by the send lateness and the tool's own `limit`, and
   reports the CPU share beside them.
+- `bench/report_latency_paila.py` adds a section of the tool's own figures to the report, from
+  its JSON. For check 4, the highest rate at which the tool reached 95% of the rate in each round,
+  the median p99.9 of its own send lateness stayed under 100 µs, and it named itself the limit in
+  no more than half the rounds. For check 5, the script loads colibri at each rate a second time
+  with `--progress lines`, and the report holds each median to the rounds of the other load.
 
 - **Step 11, the review of the command line.** The owner asked for a review on 2026-12-02, and
   for each of its 14 findings. Each part below is one commit.

@@ -17,13 +17,13 @@ const zig_files = &.{lint.paths.zig_extension};
 
 /// The one file that maps memory: the main thread maps each worker's memory once, at the start
 /// (decision 14).
-const memory_file = "src/paila/memory.zig";
+const memory_file = "src/memory.zig";
 
 /// The files that may read a clock or a random source. The main thread reads the seconds since
 /// 1970 once, for the TLS values, and sleeps a second between progress lines. A worker reads its
 /// own CPU time. The TLS sessions draw from the system's entropy. Each other instant is a value
 /// that a caller passes (docs/design.md §3).
-const clock_files = &.{ "src/paila/system_clock.zig", "src/worker/cpu_time.zig", "src/paila/entropy.zig" };
+const clock_files = &.{ "src/system_clock.zig", "src/worker/cpu_time.zig", "src/entropy.zig" };
 
 /// heap: nothing under `src/` names an allocator, but the file that maps the memory.
 const heap = rules.forbidden_references.Rule(.{
@@ -64,11 +64,13 @@ const unbounded_loop = rules.unbounded_loop.Rule(.{
     .bound = .{ .segments = &.{"constants"}, .last_segment_suffixes = &.{"_max"} },
 });
 
-/// relative-import: a file imports another module by the name build/modules.zig gives it.
-const relative_import = rules.relative_import.Rule(.{
+/// relative-import: a file imports another module by the name build/modules.zig gives it. A file
+/// of the program, directly in `src/`, imports a file beside it by its bare name alone
+/// (`lint_import.zig`).
+const relative_import = @import("lint_import.zig").Rule(rules.relative_import.Rule(.{
     .scope = .{ .extensions = zig_files, .include_directories = &.{"src"} },
     .mode = .leaves_subsystem,
-});
+}));
 
 /// markdown: each Markdown file renders on GitHub as written.
 const markdown = rules.markdown.Rule(.{
@@ -109,9 +111,9 @@ const undefined_fill = rules.undefined_fill.Rule(.{
     .stop_at_testing_import = true,
     // Each runs once a run: the start reads the command line, and the report writes each count.
     .allowed = &.{
-        .{ .path = "src/paila/paila.zig", .variable = "out_buffer" },
-        .{ .path = "src/paila/paila.zig", .variable = "err_buffer" },
-        .{ .path = "src/paila/paila.zig", .variable = "given" },
+        .{ .path = "src/main.zig", .variable = "out_buffer" },
+        .{ .path = "src/main.zig", .variable = "err_buffer" },
+        .{ .path = "src/main.zig", .variable = "given" },
         .{ .path = "src/report/report_format.zig", .variable = "digits" },
         .{ .path = "src/report/report_terminal.zig", .variable = "room" },
     },

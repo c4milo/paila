@@ -130,7 +130,9 @@ colibri v0.25.0 lacks three things the request asks for.
 ## 4. Module graph
 
 One program. Each module is a folder under `src/`, declared in `build/modules.zig` with its
-imports, so the build holds the direction.
+imports, so the build holds the direction. The program's module, `paila`, is the one exception:
+its root is `src/main.zig`, and its files sit beside it in `src/`, where a reader looks first (the
+owner's ruling of 2026-12-02).
 
 | Module | Imports | What it holds |
 | --- | --- | --- |

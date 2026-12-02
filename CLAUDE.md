@@ -82,7 +82,9 @@ test-<module>`.
 
 - `build.zig` stays short. `build/modules.zig` declares each module with its imports, and
   `build/lint.zig` makes the lint steps.
-- `src/<module>/` is one Zig module, whose root is `src/<module>/<module>.zig`. Design §4 is the
+- `src/<module>/` is one Zig module, whose root is `src/<module>/<module>.zig`. The program's
+  module, `paila`, is the one exception: its root is `src/main.zig`, and its files sit beside it
+  in `src/` (the owner's ruling of 2026-12-02). Design §4 is the
   graph. A module can `@import` only what the build gives it.
 - Each module owns its `constants.zig`.
 - `tools/` holds paila's configuration of pepegrillo's lint, complexity score and commit linter,
@@ -125,7 +127,7 @@ Change this section when a step adds or renames a command.
   It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each
   protocol. Each check runs after the one before it, and under `zig build test` after each
   other step, since check 2 holds a run to times. Measure a mutation of `src/worker` or
-  `src/paila` against the check of its protocol, or run the script on the installed programs.
+  the program's files in `src/` against the check of its protocol, or run the script on the installed programs.
   `zig build h11-check -Drelease` holds a rule that a Debug build's own slow sends cannot meet:
   a low rate's sends leave on time (decision 28). Measure a mutation of the worker's wait
   against it. `zig build stall-server` installs the server.

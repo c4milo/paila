@@ -26,7 +26,7 @@ readonly ready_tries=100
 # streams of h2, or the depth of an h11 pipeline.
 readonly streams=4
 readonly streams_max=16
-# The most bytes of a body that `-D` reads: `body_bytes_max` of src/paila/constants.zig.
+# The most bytes of a body that `-D` reads: `body_bytes_max` of src/constants.zig.
 readonly body_bytes_max=1048576
 # The connections of the run under `--cpus`: more than the one core it names, so the run shows
 # that one worker serves them all.

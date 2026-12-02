@@ -3,7 +3,9 @@
 //! direction of each dependency, and no review has to.
 //!
 //! Each module's root is the file named after its directory, as `src/histogram/histogram.zig`.
-//! A step adds its module here in the commit that first holds it.
+//! The program's module, `paila`, is the one exception: its root is `src/main.zig`, and its files
+//! sit beside it in `src/` (the owner's ruling of 2026-12-02). A step adds its module here in the
+//! commit that first holds it.
 const std = @import("std");
 
 /// One module whose tests `zig build test` and `zig build test-<name>` run.
@@ -53,8 +55,10 @@ pub const Graph = struct {
         name: []const u8,
         imports: []const []const u8,
     ) void {
+        // The program's root is src/main.zig, and each other module's is its folder's file.
+        const root = if (std.mem.eql(u8, name, program)) "src/main.zig" else b.fmt("src/{s}/{s}.zig", .{ name, name });
         const made = b.createModule(.{
-            .root_source_file = b.path(b.fmt("src/{s}/{s}.zig", .{ name, name })),
+            .root_source_file = b.path(root),
             .target = target,
             .optimize = optimize,
         });
@@ -63,6 +67,9 @@ pub const Graph = struct {
         graph.count += 1;
     }
 };
+
+/// The module of the program, whose files sit in `src/` beside the folders of the others.
+const program = "paila";
 
 /// Makes each module of `src/`. A module that imports nothing reads no clock, makes no system
 /// call and allocates nothing (docs/design.md §4).
@@ -90,6 +97,6 @@ pub fn add(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builti
     graph.add_module(b, target, optimize, "verdict", &.{});
     graph.add_module(b, target, optimize, "report", &.{ "histogram", "verdict" });
     graph.add_module(b, target, optimize, "worker", &.{ "histogram", "plan", "colibri", "rotor", "stdx" });
-    graph.add_module(b, target, optimize, "paila", &.{ "arguments", "urls", "plan", "verdict", "report", "worker", "stdx", "rotor", "cocuyo", "cocuyo_rotor" });
+    graph.add_module(b, target, optimize, program, &.{ "arguments", "urls", "plan", "verdict", "report", "worker", "stdx", "rotor", "cocuyo", "cocuyo_rotor" });
     return graph;
 }

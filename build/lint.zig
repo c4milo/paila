@@ -124,6 +124,8 @@ pub fn add(b: *std.Build, options: Options) *std.Build.Step {
     const tree = b.addWriteFiles();
     _ = tree.add("src/canary/canary.zig", canary_source);
     _ = tree.add("docs/canary.md", canary_markdown);
+    // A file of the program that reaches into a module's folder by its path.
+    _ = tree.add("src/canary_program.zig", "const worker = @import(\"worker/worker.zig\");\n");
     // A script one line over the limit: file-length reads the scripts of `tools/` too.
     _ = tree.add("tools/canary.py", "#\n" ** (file_length_lines_max + 1));
     const canary_run = b.addRunArtifact(options.rules);
@@ -133,6 +135,7 @@ pub fn add(b: *std.Build, options: Options) *std.Build.Step {
         canary_run.addCheck(.{ .expect_stdout_match = b.fmt("[{s}]", .{rule}) });
     }
     canary_run.addCheck(.{ .expect_stdout_match = "canary.py:501:1: error: [file-length]" });
+    canary_run.addCheck(.{ .expect_stdout_match = "canary_program.zig:1:16: error: [relative-import]" });
     canary_run.step.dependOn(&tree_run.step);
 
     const lint_step = b.step("lint", "Score cognitive complexity, then run the rules of tools/lint.zig");

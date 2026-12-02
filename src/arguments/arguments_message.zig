@@ -16,7 +16,6 @@ pub fn message(err: ParseError) []const u8 {
         error.InvalidValue => "the value is not of the flag's form",
         error.OutOfRange => "the value is outside the flag's limits",
         error.Repeated => "the flag is given twice",
-        error.ConflictingProtocols => "--http2 and --http-version name two protocols",
         error.TooManyPins => "more --pin arguments than a run holds: 8",
         error.MissingRate => "-q <requests a second> is required",
         error.MissingSeconds => "-z <time> is required",

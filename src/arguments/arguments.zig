@@ -109,7 +109,6 @@ pub const ParseError = error{
     InvalidValue,
     OutOfRange,
     Repeated,
-    ConflictingProtocols,
     TooManyPins,
     MissingRate,
     MissingSeconds,
@@ -160,7 +159,7 @@ pub fn parse(arguments: []const []const u8, refusal: *Refusal) ParseError!Option
     }
     refusal.* = .{};
     if (options.help or options.version) return options;
-    options.protocol = try flag_module.protocol_chosen(&seen);
+    options.protocol = flag_module.protocol_chosen(&seen);
     try require(&options);
     // Bursts set the rate: their requests over their period, and 1 at the least.
     if (options.burst_count > 0) {
@@ -234,12 +233,12 @@ fn expect_refusal(expected: ParseError, argument: []const u8, arguments: []const
 
 const pin_text = "00112233445566778899aabbccddeeff00112233445566778899AABBCCDDEEFF";
 
-test "design §10: the flags of bench/run_latency.sh's h2-tls load parse" {
+test "design §10: the flags of an h2 load over TLS parse" {
     var refusal: Refusal = .{};
     const options = try parse(&.{
-        "--no-tui",         "--urls-from-file", "urls.txt",        "-z",         "5s",    "-q",     "40000", "--latency-correction",
-        "--worker-threads", "4",                "--http2",         "--insecure", "--pin", pin_text, "-c",    "8",
-        "-p",               "16",               "--output-format", "json",
+        "--no-tui", "--urls-from-file", "urls.txt",        "-z",         "5s",    "-q",     "40000", "--http-version",
+        "2",        "--worker-threads", "4",               "--insecure", "--pin", pin_text, "-c",    "8",
+        "-p",       "16",               "--output-format", "json",
     }, &refusal);
     try testing.expectEqualStrings("urls.txt", options.urls_file.?);
     try testing.expectEqual(null, options.url);
@@ -277,14 +276,15 @@ test "decision 28: --busy-poll takes no value" {
     try testing.expectEqualStrings("http://127.0.0.1:8080/", options.url.?);
 }
 
-test "design §10: --http-version names each protocol, and agrees with --http2 or is refused" {
+test "design §10: --http-version names each protocol, once" {
     var refusal: Refusal = .{};
     const base = [_][]const u8{ "-q", "1", "-z", "1s", "-c", "1", "http://127.0.0.1/" };
     try testing.expectEqual(Protocol.h11, (try parse(&(base ++ .{ "--http-version", "1.1" }), &refusal)).protocol);
     try testing.expectEqual(Protocol.h2, (try parse(&(base ++ .{ "--http-version", "2" }), &refusal)).protocol);
     try testing.expectEqual(Protocol.h3, (try parse(&(base ++ .{ "--http-version", "3" }), &refusal)).protocol);
-    try testing.expectEqual(Protocol.h2, (try parse(&(base ++ .{ "--http2", "--http-version", "2" }), &refusal)).protocol);
-    try testing.expectError(error.ConflictingProtocols, parse(&(base ++ .{ "--http2", "--http-version", "3" }), &refusal));
+    try expect_refusal(error.Repeated, "--http-version", &(base ++ .{ "--http-version", "2", "--http-version", "3" }));
+    // paila keeps no second spelling of a version (the owner's ruling of 2026-12-02).
+    try expect_refusal(error.UnknownFlag, "--http2", &(base ++ .{"--http2"}));
     try expect_refusal(error.InvalidValue, "--http-version", &(base ++ .{ "--http-version", "4" }));
 }
 
@@ -298,8 +298,8 @@ test "design §10: each limit takes its last valid value and refuses the next" {
     try expect_refusal(error.OutOfRange, "-z", &(.{ "-q", "1", "-z", "86401s", "-c", "1" } ++ tail));
     try testing.expectEqual(constants.connections_max, (try parse(&(.{ "-q", "1", "-z", "1s", "-c", "1024" } ++ tail), &refusal)).connections);
     try expect_refusal(error.OutOfRange, "-c", &(.{ "-q", "1", "-z", "1s", "-c", "1025" } ++ tail));
-    try testing.expectEqual(constants.streams_max, (try parse(&(.{ "-q", "1", "-z", "1s", "-c", "1", "--http2", "-p", "16" } ++ tail), &refusal)).streams);
-    try expect_refusal(error.OutOfRange, "-p", &(.{ "-q", "1", "-z", "1s", "-c", "1", "--http2", "-p", "17" } ++ tail));
+    try testing.expectEqual(constants.streams_max, (try parse(&(.{ "-q", "1", "-z", "1s", "-c", "1", "--http-version", "2", "-p", "16" } ++ tail), &refusal)).streams);
+    try expect_refusal(error.OutOfRange, "-p", &(.{ "-q", "1", "-z", "1s", "-c", "1", "--http-version", "2", "-p", "17" } ++ tail));
     try testing.expectEqual(constants.workers_max, (try parse(&(.{ "-q", "1", "-z", "1s", "-c", "1", "--worker-threads", "64" } ++ tail), &refusal)).worker_threads.?);
     try expect_refusal(error.OutOfRange, "--worker-threads", &(.{ "-q", "1", "-z", "1s", "-c", "1", "--worker-threads", "65" } ++ tail));
 }

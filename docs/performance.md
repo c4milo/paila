@@ -21,7 +21,7 @@ admission rule, the baselines, the costs and the pitfalls that paila paid for.
 
 ```sh
 zig build -Drelease stall-server install
-bench/filter.sh zig-out/bin/paila zig-out/bin/stall_server 100000 32 4 h2 "--http2 -p 16"
+bench/filter.sh zig-out/bin/paila zig-out/bin/stall_server 100000 32 4 h2 "--http-version 2 -p 16"
 
 zig build -Drelease -Dcpu=x86_64_v3 --prefix /tmp/paila-v3
 zig cc -O2 -o /tmp/no_uring bench/no_uring.c

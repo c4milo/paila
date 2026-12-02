@@ -46,7 +46,7 @@ case "$protocol" in
   h2 | h2-tls)
     spoken=h2
     other=h11
-    version=(--http2)
+    version=(--http-version 2)
     ;;
   h3)
     spoken=h3
@@ -274,10 +274,10 @@ cleartext_runs() {
   if [ "$spoken" = h11 ]; then reconnect_run; fi
   if [ "$spoken" = h11 ]; then woke_runs; fi
   if [ "$spoken" = h11 ]; then painted_runs; fi
-  # One URL from a file, with the flags that colibri's bench/run_latency.sh passes.
+  # One URL from a file, with the flags of a load that a script runs.
   printf '%s:%s/ok\n\n%s:%s/ok\n' "$origin" "$port" "$origin" "$port" >"$scratch/urls.txt"
   window 4
-  run --no-tui --urls-from-file "$scratch/urls.txt" -z 1s -q 1000 --latency-correction \
+  run --no-tui --urls-from-file "$scratch/urls.txt" -z 1s -q 1000 \
     --worker-threads 4 "${shape[@]}" --output-format json --progress >"$scratch/flags.json" 2>"$scratch/progress.txt"
   python3 "$check" plain "$scratch/flags.json" 1000 "$connections" "$spoken"
   if ! grep -q "req/s  lateness mean" "$scratch/progress.txt"; then

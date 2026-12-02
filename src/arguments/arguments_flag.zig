@@ -29,7 +29,6 @@ pub const Flag = enum {
     content_type,
     body,
     body_file,
-    http2,
     http_version,
     insecure,
     cacert,
@@ -40,7 +39,6 @@ pub const Flag = enum {
     color,
     busy_poll,
     progress,
-    latency_correction,
     no_tui,
     help,
     version,
@@ -73,7 +71,6 @@ pub const Flag = enum {
         .{ "--data", .body },
         .{ "-D", .body_file },
         .{ "--data-file", .body_file },
-        .{ "--http2", .http2 },
         .{ "--http-version", .http_version },
         .{ "--insecure", .insecure },
         .{ "--cacert", .cacert },
@@ -84,7 +81,6 @@ pub const Flag = enum {
         .{ "--color", .color },
         .{ "--busy-poll", .busy_poll },
         .{ "--progress", .progress },
-        .{ "--latency-correction", .latency_correction },
         .{ "--no-tui", .no_tui },
         .{ "--help", .help },
         .{ "-h", .help },
@@ -105,7 +101,7 @@ pub const Flag = enum {
             .cacert, .pin, .worker_threads, .cpus, .output_format, .color => true,
             .method, .header, .content_type, .body, .body_file => true,
             .burst_delay, .burst_rate, .arrivals, .seed, .ramp_to, .timeout => true,
-            .http2, .insecure, .busy_poll, .progress, .latency_correction, .no_tui, .help, .version => false,
+            .insecure, .busy_poll, .progress, .no_tui, .help, .version => false,
         };
     }
 };
@@ -113,7 +109,6 @@ pub const Flag = enum {
 /// What a parse has seen so far, beside the options: each flag given, and each protocol named.
 pub const Seen = struct {
     flags: std.EnumSet(Flag) = .initEmpty(),
-    http2: bool = false,
     http_version: ?Protocol = null,
 };
 
@@ -127,7 +122,6 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
         .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
         .worker_threads => options.worker_threads = try value_module.number(u32, value, constants.workers_max),
-        .http2 => seen.http2 = true,
         .http_version => seen.http_version = try value_module.protocol_of(value),
         .pin => try value_module.add_pin(options, value),
         .burst_delay => options.burst_period_ns = try value_module.duration_ns_of(value, constants.burst_period_ns_min, constants.burst_period_ns_max),
@@ -151,16 +145,12 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .no_tui => options.no_tui = true,
         .help => options.help = true,
         .version => options.version = true,
-        // Accepted: paila always times from the plan.
-        .latency_correction => {},
     }
 }
 
-/// The protocol that `--http2` and `--http-version` name together: h11 with neither.
-pub fn protocol_chosen(seen: *const Seen) ParseError!Protocol {
-    const version = seen.http_version orelse return if (seen.http2) .h2 else .h11;
-    if (seen.http2 and version != .h2) return error.ConflictingProtocols;
-    return version;
+/// The protocol that `--http-version` names: h11 with none.
+pub fn protocol_chosen(seen: *const Seen) Protocol {
+    return seen.http_version orelse .h11;
 }
 
 const testing = std.testing;

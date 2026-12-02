@@ -25,7 +25,6 @@ pub const text =
     \\  -p, --streams <n>          the requests of each connection at once: the streams of h2
     \\                             or h3, or the depth of an h11 pipeline; 16 at most
     \\  -t, --timeout <time>       end a request this long after its send: 1ms to 1h
-    \\  --http2                    h2
     \\  --http-version <v>         1.1, 2 or 3
     \\
     \\The requests
@@ -50,7 +49,6 @@ pub const text =
     \\  --color <when>             auto, always or never: auto colors a terminal, unless
     \\                             NO_COLOR is set
     \\  --progress                 one line a second to stderr, or a live line in a terminal
-    \\  --latency-correction       accepted: paila always times from the plan
     \\  --no-tui                   --progress prints one line a second in a terminal too
     \\  -h, --help                 this text
     \\  -V, --version              the version

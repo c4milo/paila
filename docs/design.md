@@ -326,7 +326,6 @@ paila [flags] [<url>]
 | `-q`, `--rate <rate>` | The requests a second, for all workers together: a whole number, with `k` or `M` for thousands or millions. Required, but with bursts. |
 | `-c`, `--connections <n>` | The connections, 1,024 at most. Required. |
 | `-p`, `--streams <n>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
-| `--http2` | h2: prior knowledge for `http`, and ALPN `h2` for `https`. |
 | `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
 | `--cacert <file>` | A PEM bundle of CA certificates, in place of the system's trust store. |
 | `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo, in hex. It may repeat. |
@@ -337,11 +336,12 @@ paila [flags] [<url>]
 | `--busy-poll` | The workers never block in the kernel: each reads a response when it lands, and holds its core for the whole run. Pin them apart from the server with `--cpus` (decision 28). |
 | `--color <auto \| always \| never>` | `auto` when absent: a terminal gets the text in color, laid out for it, unless `NO_COLOR` is set or `TERM` is `dumb`. `always` and `never` decide alone (decision 29). |
 | `--progress` | One line a second to stderr, or one live line in a terminal in color (decision 29). |
-| `--latency-correction` | Accepted. The tool always times from the plan. |
 | `--no-tui` | `--progress` prints one line a second in a terminal too, as oha's flag keeps its terminal plain. |
 | `--help`, `--version` | Print and exit. |
 
-- With neither `--http2` nor `--http-version`, the tool speaks h11.
+- With no `--http-version`, the tool speaks h11. `--http-version 2` is h2: prior knowledge for
+  `http`, and ALPN `h2` for `https`. paila keeps one flag for each thing, and takes no flag of
+  oha's that only repeats one of its own (the owner's ruling of 2026-12-02).
 - **Values (decision 27).** A rate is a whole number, or one with `k` or `M`: `40000`, `40k`,
   `1.5M`. A rate under 1 is refused, with the bursts that make it. A time is a number and `us`,
   `ms`, `s`, `m` or `h`. `-z` and `--warmup` take whole seconds, and a bare number is seconds.
@@ -456,7 +456,7 @@ units, and `bench/report_latency.py` reads them unchanged:
     },
     "environment": {
       "build": "ReleaseSafe",
-      "arguments": ["-q", "40000", "-z", "5s", "-c", "8", "-p", "64", "--http2", "http://10.0.0.2/"],
+      "arguments": ["-q", "40000", "-z", "5s", "-c", "8", "-p", "64", "--http-version", "2", "http://10.0.0.2/"],
       "started": 1796181152,
       "system": "Linux 6.17.0 x86_64",
       "cpu": "AMD EPYC 7763 64-Core Processor",

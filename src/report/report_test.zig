@@ -84,7 +84,7 @@ fn fixed_result() report.Result {
         .signals = .{ .sent_not_queued = 992, .late_not_queued = 2, .lateness_not_queued_p99_9_ns = 250_000, .planned = 1_000, .queued = 8, .refused = 1, .waited_for_connection = 2 },
         .environment = .{
             .build = "ReleaseSafe",
-            .arguments = &.{ "-q", "200", "-z", "5s", "-c", "8", "-p", "16", "--http2", "--cpus", "2,3", "http://127.0.0.1:8080/a?b=\"c\"" },
+            .arguments = &.{ "-q", "200", "-z", "5s", "-c", "8", "-p", "16", "--http-version", "2", "--cpus", "2,3", "http://127.0.0.1:8080/a?b=\"c\"" },
             .started_unix_s = 1_796_181_152,
             .system = "Linux 6.17.0 x86_64",
             .cpu = "AMD EPYC 7763 64-Core Processor",

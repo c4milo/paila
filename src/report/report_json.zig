@@ -7,6 +7,7 @@ const histogram = @import("histogram");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
 const report = @import("report.zig");
+const verdict = @import("verdict");
 
 const Writer = std.Io.Writer;
 const Result = report.Result;
@@ -112,7 +113,48 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
         try format.ratio(writer, cpu_ns, result.plan_ns, constants.per_mille, constants.per_mille_digits);
         try writer.writeAll(" }");
     }
-    try writer.print(" ],\n    \"limit\": \"{s}\"\n  }}\n", .{result.limit.text()});
+    try writer.print(" ],\n    \"limit\": \"{s}\",\n", .{result.limit.text()});
+    try limit_signals(result, writer);
+    try environment(&result.environment, writer);
+    try writer.writeAll("  }\n");
+}
+
+/// What the verdict read (design §9, decision 21): the sends of the tool's own, the late ones,
+/// their share and its limit, and the lateness that counts as late.
+fn limit_signals(result: *const Result, writer: *Writer) Writer.Error!void {
+    const signals = &result.signals;
+    try writer.print("    \"limitSignals\": {{ \"sentNotQueued\": {d}, \"lateNotQueued\": {d}, \"lateShare\": ", .{ signals.sent_not_queued, signals.late_not_queued });
+    try format.ratio(writer, signals.late_not_queued, @max(signals.sent_not_queued, 1), constants.per_mille, constants.per_mille_digits);
+    try writer.writeAll(", \"lateShareMax\": ");
+    try format.ratio(writer, verdict.constants.tool_late_per_mille_max, verdict.constants.per_mille, constants.per_mille, constants.per_mille_digits);
+    try writer.writeAll(", \"latenessMax\": ");
+    try format.seconds(writer, verdict.constants.tool_lateness_ns_max);
+    try writer.print(", \"lateTail\": {}, \"waited\": {d}, \"waitedShare\": ", .{ verdict.late_tail(signals), signals.waiting() });
+    try format.ratio(writer, signals.waiting(), @max(signals.planned, 1), constants.per_mille, constants.per_mille_digits);
+    try writer.writeAll(", \"waitedShareMax\": ");
+    try format.ratio(writer, verdict.constants.server_waited_per_mille_max, verdict.constants.per_mille, constants.per_mille, constants.per_mille_digits);
+    try writer.writeAll(" },\n");
+}
+
+/// How the number was made (decision 22).
+fn environment(held: *const report.Environment, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("    \"environment\": {\n      \"build\": ");
+    try format.json_string(writer, held.build);
+    try writer.writeAll(",\n      \"arguments\": [");
+    for (held.arguments, 0..) |argument, index| {
+        if (index > 0) try writer.writeAll(", ");
+        try format.json_string(writer, argument);
+    }
+    try writer.print("],\n      \"started\": {d},\n      \"system\": ", .{held.started_unix_s});
+    try format.json_string(writer, held.system);
+    try writer.writeAll(",\n      \"cpu\": ");
+    try format.json_string(writer, held.cpu);
+    try writer.print(",\n      \"cores\": {d},\n      \"workerCores\": ", .{held.cores});
+    if (held.worker_cores) |cores| {
+        try writer.writeAll("[");
+        for (cores, 0..) |core, index| try writer.print("{s}{d}", .{ if (index == 0) "" else ", ", core });
+        try writer.writeAll("]\n    }\n");
+    } else try writer.writeAll("null\n    }\n");
 }
 
 /// The tool's four histograms of its own, each with its percentiles and its greatest value.

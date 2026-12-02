@@ -6,6 +6,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 
 pub const constants = @import("constants.zig");
+const value_module = @import("arguments_value.zig");
 
 pub const Protocol = enum { h11, h2, h3 };
 
@@ -31,6 +32,9 @@ pub const Options = struct {
     pins_count: u32 = 0,
     /// The workers asked for, or null to run one for each core.
     worker_threads: ?u32 = null,
+    /// `--cpus`: the core of each worker, the first `cpus_count` of `cpus` (decision 22).
+    cpus: [constants.workers_max]u16 = undefined,
+    cpus_count: u32 = 0,
     output_format: OutputFormat = .text,
     progress: bool = false,
     help: bool = false,
@@ -38,6 +42,11 @@ pub const Options = struct {
 
     pub fn pinned(options: *const Options) []const Pin {
         return options.pins[0..options.pins_count];
+    }
+
+    /// The cores that `--cpus` names, in its order, or none.
+    pub fn cores(options: *const Options) []const u16 {
+        return options.cpus[0..options.cpus_count];
     }
 };
 
@@ -55,6 +64,7 @@ pub const ParseError = error{
     MissingUrl,
     UrlAndFile,
     InsecureNeedsPin,
+    CpusAndWorkerThreads,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
@@ -79,6 +89,7 @@ pub fn message(err: ParseError) []const u8 {
         error.MissingUrl => "a URL or --urls-from-file <file> is required",
         error.UrlAndFile => "give a URL or --urls-from-file, not both",
         error.InsecureNeedsPin => "--insecure needs --pin <sha256>: colibri verifies each server, by a pin or by anchors",
+        error.CpusAndWorkerThreads => "--cpus names a core for each worker, so give no --worker-threads beside it",
     };
 }
 
@@ -95,6 +106,7 @@ const Flag = enum {
     cacert,
     pin,
     worker_threads,
+    cpus,
     output_format,
     progress,
     latency_correction,
@@ -114,6 +126,7 @@ const Flag = enum {
         .{ "--cacert", .cacert },
         .{ "--pin", .pin },
         .{ "--worker-threads", .worker_threads },
+        .{ "--cpus", .cpus },
         .{ "--output-format", .output_format },
         .{ "--progress", .progress },
         .{ "--latency-correction", .latency_correction },
@@ -134,7 +147,7 @@ const Flag = enum {
     fn takes_value(flag: Flag) bool {
         return switch (flag) {
             .urls_from_file, .duration, .rate, .connections, .streams, .http_version => true,
-            .cacert, .pin, .worker_threads, .output_format => true,
+            .cacert, .pin, .worker_threads, .cpus, .output_format => true,
             .http2, .insecure, .progress, .latency_correction, .no_tui, .help, .version => false,
         };
     }
@@ -190,17 +203,18 @@ fn take(options: *Options, seen: *Seen, rest: []const []const u8) ParseError!usi
 
 fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) ParseError!void {
     switch (flag) {
-        .urls_from_file => options.urls_file = try non_empty(value),
-        .cacert => options.cacert = try non_empty(value),
-        .duration => options.seconds = try seconds_of(value),
-        .rate => options.rate = try number(u64, value, constants.rate_max),
-        .connections => options.connections = try number(u32, value, constants.connections_max),
-        .streams => options.streams = try number(u16, value, constants.streams_max),
-        .worker_threads => options.worker_threads = try number(u32, value, constants.workers_max),
+        .urls_from_file => options.urls_file = try value_module.non_empty(value),
+        .cacert => options.cacert = try value_module.non_empty(value),
+        .duration => options.seconds = try value_module.seconds_of(value),
+        .rate => options.rate = try value_module.number(u64, value, constants.rate_max),
+        .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
+        .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
+        .worker_threads => options.worker_threads = try value_module.number(u32, value, constants.workers_max),
         .http2 => seen.http2 = true,
-        .http_version => seen.http_version = try protocol_of(value),
-        .pin => try add_pin(options, value),
-        .output_format => options.output_format = try format_of(value),
+        .http_version => seen.http_version = try value_module.protocol_of(value),
+        .pin => try value_module.add_pin(options, value),
+        .cpus => try value_module.add_cores(options, value),
+        .output_format => options.output_format = try value_module.format_of(value),
         .insecure => options.insecure = true,
         .progress => options.progress = true,
         .help => options.help = true,
@@ -225,58 +239,8 @@ fn require(options: *const Options) ParseError!void {
     if (options.seconds == 0) return error.MissingSeconds;
     if (options.connections == 0) return error.MissingConnections;
     if (options.insecure and options.pins_count == 0) return error.InsecureNeedsPin;
+    if (options.cpus_count > 0 and options.worker_threads != null) return error.CpusAndWorkerThreads;
     assert(options.streams >= 1 and options.streams <= constants.streams_max);
-}
-
-fn non_empty(value: []const u8) ParseError![]const u8 {
-    if (value.len == 0) return error.InvalidValue;
-    return value;
-}
-
-/// The base of each number on the command line.
-const decimal = 10;
-
-/// A whole number from 1 to `most`, in decimal digits alone.
-fn number(comptime T: type, value: []const u8, most: T) ParseError!T {
-    if (value.len == 0) return error.InvalidValue;
-    for (value) |byte| {
-        if (!std.ascii.isDigit(byte)) return error.InvalidValue;
-    }
-    const parsed = std.fmt.parseInt(T, value, decimal) catch return error.OutOfRange;
-    if (parsed == 0 or parsed > most) return error.OutOfRange;
-    return parsed;
-}
-
-const seconds_suffix = "s";
-
-/// `-z <n>s`: the seconds of the plan, as oha writes them.
-fn seconds_of(value: []const u8) ParseError!u32 {
-    if (!std.mem.endsWith(u8, value, seconds_suffix)) return error.InvalidValue;
-    return number(u32, value[0 .. value.len - seconds_suffix.len], constants.seconds_max);
-}
-
-fn protocol_of(value: []const u8) ParseError!Protocol {
-    if (std.mem.eql(u8, value, "1.1")) return .h11;
-    if (std.mem.eql(u8, value, "2")) return .h2;
-    if (std.mem.eql(u8, value, "3")) return .h3;
-    return error.InvalidValue;
-}
-
-fn format_of(value: []const u8) ParseError!OutputFormat {
-    if (std.mem.eql(u8, value, "text")) return .text;
-    if (std.mem.eql(u8, value, "json")) return .json;
-    return error.InvalidValue;
-}
-
-const hex_digits_per_byte = 2;
-
-/// `--pin <sha256>`: 64 hex digits.
-fn add_pin(options: *Options, value: []const u8) ParseError!void {
-    if (options.pins_count == constants.pins_max) return error.TooManyPins;
-    if (value.len != hex_digits_per_byte * constants.pin_len) return error.InvalidValue;
-    const pin = &options.pins[options.pins_count];
-    _ = std.fmt.hexToBytes(pin, value) catch return error.InvalidValue;
-    options.pins_count += 1;
 }
 
 const testing = std.testing;
@@ -405,6 +369,17 @@ test "decision 9: --insecure needs a pin, and a pin is 64 hex digits, eight at m
     try expect_refusal(error.TooManyPins, "--pin", &(base ++ eight ++ .{ "--pin", pin_text }));
 }
 
+test "decision 22: --cpus names the workers' cores, and excludes --worker-threads" {
+    var refusal: Refusal = .{};
+    const options = try parse(&.{ "-q", "1", "-z", "1s", "-c", "4", "--cpus", "2,3", "http://h/" }, &refusal);
+    try testing.expectEqualSlices(u16, &.{ 2, 3 }, options.cores());
+    try testing.expectEqual(null, options.worker_threads);
+    try expect_refusal(error.CpusAndWorkerThreads, "", &.{ "-q", "1", "-z", "1s", "-c", "4", "--cpus", "2", "--worker-threads", "1", "http://h/" });
+    try expect_refusal(error.Repeated, "--cpus", &.{ "--cpus", "2,2" });
+    const none = try parse(&.{ "-q", "1", "-z", "1s", "-c", "4", "http://h/" }, &refusal);
+    try testing.expectEqual(0, none.cores().len);
+}
+
 test "design §10: --help and --version need no other flag" {
     var refusal: Refusal = .{};
     try testing.expect((try parse(&.{"--help"}, &refusal)).help);
@@ -423,4 +398,8 @@ test "each error has a sentence of its own" {
             try testing.expect(!std.mem.eql(u8, text, message(@field(ParseError, second.name))));
         }
     }
+}
+
+test {
+    _ = @import("arguments_value.zig");
 }

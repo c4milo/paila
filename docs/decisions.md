@@ -523,3 +523,72 @@ The alternatives refused:
 Cost: each worker that speaks h3 maps about 16 MiB for its 256 receive buffers, where it mapped
 0.6 MiB. A buffer's pages are touched only as far as a receive fills them.
 
+## Decision 21
+
+**The verdict names a side from a tenth of the requests, and writes what it read.** The owner
+asked for it on 2026-12-02, with the review of the command line. It answers question 10.
+
+Decision 13's rule named the tool when the p99.9 of its own lateness passed 100 µs, or when a
+worker ran 0.9 of the plan's time. It named the server when one request waited. Three faults:
+
+- One late send in a thousand named the tool. A run of 20,000 req/s, with each request answered
+  and each worker at 0.22 of a core, said `limit: the tool`.
+- A worker does not sleep when its next request is due inside its timer's slack. So its CPU
+  share reads near 1 from about 100,000 req/s, far under the rate it holds.
+- The line gave two causes with "or", and no number.
+
+The rule now:
+
+1. `tool` when a tenth or more of the tool's own sends left 100 µs late or more. Its own sends
+   are those that found a free stream at their planned instant.
+2. Else `server` when a tenth or more of the planned requests waited for a stream, were
+   refused or were unanswered.
+3. Else `none`.
+4. The output writes each count, each share and each limit. When the tool was not the limit and
+   the p99.9 of its own lateness passes 100 µs, a `tail` line says that the latency past p99
+   holds it.
+5. The rule reads no CPU time. The output keeps each worker's share.
+
+Why a tenth: at the tool's top rate, measured in step 6, the p50 of its own lateness passes
+100 µs, so more than half of its sends are late. Under that rate the share stays under 2%. A
+tenth is far from both.
+
+The alternatives refused:
+
+- **A lower p99.9 limit, or a p99.** Each is one point of a tail that the machine's noise sets.
+- **Keep the CPU share at a higher limit.** A worker that does not sleep reads 1 at any limit.
+- **Three more names, such as `noise`.** `bench/report_latency.py` reads three names. The
+  `tail` line and `limitSignals` carry the rest.
+
+Cost: a run whose tool is late for 5% of its sends says `none`. The shares are in the output
+for a reader who wants a stricter rule.
+
+## Decision 22
+
+**The output records how a number was made, and `--cpus` places the workers.** The owner asked
+for both on 2026-12-02, with the review of the command line.
+
+1. **The build.** `--version`, the first line of the text and the JSON name the build mode. A
+   build with no `-Drelease` prints one line to stderr before it runs. Such a build ran 20
+   times slower in a measurement of 2026-12-02, and its output did not say so.
+2. **The environment.** The JSON holds the arguments as they were given, the seconds since
+   1970 at the start, the system's name, release and machine, the CPU's model, and the cores
+   that the process may run on. The text holds one `machine` line.
+3. **`--cpus <list>`.** Each worker's thread is held to one core of the list, in its order. The
+   tool runs one worker for each core named, and no more than the connections.
+   `--worker-threads` may not stand beside it. A core that the process may not run on stops
+   the run.
+
+Why `--cpus`: with no placement the system puts a worker on any core, the server's too when
+both run on one machine. The layout of the judge needed a script that held each thread from
+outside, by its id.
+
+The alternatives refused:
+
+- **Hold each worker to a core by default.** The tool cannot know which core the server has.
+- **`taskset` alone.** It holds the whole process to a set of cores, and each worker may still
+  move inside it.
+- **Refuse to run a Debug build.** The checks of `zig build test` run one.
+
+Cost: the JSON grows by one object, and the report by two lines.
+

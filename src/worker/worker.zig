@@ -21,6 +21,7 @@ const files = struct {
     pub const counters = @import("counters.zig");
     pub const cpu_time = @import("cpu_time.zig");
     pub const error_kind = @import("error_kind.zig");
+    pub const placement = @import("placement.zig");
     pub const tally = @import("tally.zig");
     pub const trust = @import("trust.zig");
     pub const worker_adapter = @import("worker_adapter.zig");
@@ -44,6 +45,10 @@ pub const bound_of_most = files.counters.bound_of_most;
 pub const trust = files.trust;
 pub const Tls = files.trust.Tls;
 pub const no_start = files.worker_phase.no_start;
+/// Whether a worker's thread may be held to a core, and the cores the process may run on
+/// (decision 22).
+pub const core_allowed = files.placement.allowed;
+pub const cores_allowed = files.placement.cores_allowed;
 
 /// What the main thread names of colibri and Rotor through this module: a server's address, an
 /// event of a loop, and the alignment of a loop's memory.
@@ -86,6 +91,8 @@ pub const Options = struct {
     /// Which of the workers this one is.
     worker: u32,
     workers: u32,
+    /// The core that the worker's thread is held to, or null to leave it to the system.
+    core: ?u16 = null,
     /// The requests a second and the requests of the whole plan, over all workers.
     rate: u64,
     count: u64,

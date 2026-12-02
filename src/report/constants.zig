@@ -32,3 +32,7 @@ pub const u64_digits_max: u32 = 20;
 /// one, so each time shows three significant digits.
 pub const two_digits_below: u64 = 10;
 pub const one_digit_below: u64 = 100;
+
+/// The parts of a thousand in one part of a hundred: a share in parts of a thousand is a
+/// percentage with one digit after the point.
+pub const per_cent_of_per_mille: u64 = 10;

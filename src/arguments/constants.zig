@@ -21,3 +21,6 @@ pub const pins_max: u32 = 8;
 
 /// The bytes of a pin: the SHA-256 of a SubjectPublicKeyInfo.
 pub const pin_len: u32 = 32;
+
+/// The greatest number of a core that `--cpus` names: Linux holds a thread to one of 1,024 cores.
+pub const core_max: u16 = 1_023;

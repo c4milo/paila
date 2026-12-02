@@ -24,10 +24,20 @@
     "requests": { "planned": 1000, "sent": 998, "answered": 997, "failed": 1, "refused": 1, "unanswered": 1, "queued": 8 },
     "fromSendPercentiles": { "p50": 0.000096999, "p99": 0.000096999, "p99.9": 0.048500000, "max": 0.048500000 },
     "sendLatenessPercentiles": { "p50": 0.000004999, "p99": 0.000019999, "p99.9": 0.001500000, "max": 0.001500000 },
-    "sendLatenessNotQueuedPercentiles": { "p50": 0.000004999, "p99": 0.000019099, "p99.9": 0.000019099, "max": 0.000019099 },
+    "sendLatenessNotQueuedPercentiles": { "p50": 0.000004999, "p99": 0.000019999, "p99.9": 0.000250000, "max": 0.000250000 },
     "queueWaitPercentiles": { "p50": 0.001500000, "p99": 0.001500000, "p99.9": 0.001500000, "max": 0.001500000 },
     "preamble": { "requests": 8, "seconds": 0.002100000 },
     "workerCpu": [ { "seconds": 1.930000000, "share": 0.386 }, { "seconds": 1.900000000, "share": 0.380 } ],
-    "limit": "server"
+    "limit": "none",
+    "limitSignals": { "sentNotQueued": 992, "lateNotQueued": 2, "lateShare": 0.002, "lateShareMax": 0.100, "latenessMax": 0.000100000, "lateTail": true, "waited": 10, "waitedShare": 0.010, "waitedShareMax": 0.100 },
+    "environment": {
+      "build": "ReleaseSafe",
+      "arguments": ["-q", "200", "-z", "5s", "-c", "8", "-p", "16", "--http2", "--cpus", "2,3", "http://127.0.0.1:8080/a?b=\"c\""],
+      "started": 1796181152,
+      "system": "Linux 6.17.0 x86_64",
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "workerCores": [2, 3]
+    }
   }
 }

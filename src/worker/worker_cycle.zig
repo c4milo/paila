@@ -9,6 +9,7 @@ const adapter = @import("worker_adapter.zig");
 const cpu_time = @import("cpu_time.zig");
 const datagram = @import("worker_datagram.zig");
 const exchange = @import("worker_exchange.zig");
+const placement = @import("placement.zig");
 const phase = @import("worker_phase.zig");
 
 /// The worker's thread: the preamble, the plan, the drain and the stop.
@@ -23,6 +24,7 @@ pub fn run(worker: anytype) void {
 
 fn run_loop(worker: anytype) !void {
     const Worker = @TypeOf(worker.*);
+    if (worker.options.core) |core| try placement.pin(core);
     cpu_time.set_timer_slack();
     _ = stdx.platform.set_data_independent_timing(worker.options.cpu_features, true);
     const options = Worker.loop_options(@intCast(worker.memory.connections.len));

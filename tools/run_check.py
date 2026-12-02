@@ -10,6 +10,7 @@
     python3 tools/run_check.py streams <json> <requests> <connections>
     python3 tools/run_check.py datagrams <json> <requests> <connections> <before> <after>
     python3 tools/run_check.py batches <json> <requests> <status> <before> <after>
+    python3 tools/run_check.py placed <json> <requests> <core> <cores of each thread>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
@@ -92,9 +93,41 @@ def plain(data, count, connections, protocol):
         fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
     if not 1 <= own["workers"] <= connections or len(own["workerCpu"]) != own["workers"]:
         fail(f"{own['workers']} workers ran {connections} connections")
+    recorded(own)
     # The run reached its rate: each request ended inside the plan's time and a little more.
     if not 0.9 * own["rate"] <= data["summary"]["requestsPerSec"] <= 1.01 * own["rate"]:
         fail(f"requestsPerSec is {data['summary']['requestsPerSec']} at a rate of {own['rate']}")
+
+
+def recorded(own):
+    """The output writes what the verdict read, and how the number was made (decisions 21, 22)."""
+    signals = own["limitSignals"]
+    if signals["lateNotQueued"] > signals["sentNotQueued"] or not 0.0 <= signals["lateShare"] <= 1.0:
+        fail(f"limitSignals do not add up: {signals}")
+    named = "tool" if signals["lateShare"] >= signals["lateShareMax"] else "server" if signals["waitedShare"] >= signals["waitedShareMax"] else "none"
+    if own["limit"] != named:
+        fail(f"limit is {own['limit']}, and its signals name {named}: {signals}")
+    environment = own["environment"]
+    if environment["build"] not in ("Debug", "ReleaseSafe") or environment["cores"] < 1 or environment["started"] < 1_735_689_600:
+        fail(f"environment is {environment}")
+    if "-q" not in environment["arguments"] or "-z" not in environment["arguments"]:
+        fail(f"environment.arguments is not the command line: {environment['arguments']}")
+    # The build's line on stderr, which the script kept beside the JSON when it kept one.
+    kept = pathlib.Path(os.environ.get("PAILA_STDERR", ""))
+    if kept.is_file() and (environment["build"] != "ReleaseSafe") != ("build: its numbers are no measurement" in kept.read_text()):
+        fail(f"a {environment['build']} build, and stderr is {kept.read_text()!r}")
+
+
+def placed(data, count, core, held):
+    """A run under `--cpus <core>`: one worker for its connections, and one thread of the
+    program held to the core."""
+    plain(data, count, data["paila"]["connections"], data["paila"]["protocol"])
+    if data["paila"]["connections"] < 2:
+        fail("the run under --cpus has one connection, so it shows no count of workers")
+    if data["paila"]["environment"]["workerCores"] != [core] or data["paila"]["workers"] != 1:
+        fail(f"workerCores is {data['paila']['environment']['workerCores']} with {data['paila']['workers']} workers")
+    if str(core) not in held.split():
+        fail(f"no thread was held to core {core} alone: the threads' cores were {held!r}")
 
 
 def stall(data, count, connections):
@@ -243,6 +276,8 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode == "placed":
+        placed(data, count, last, sys.argv[5])
     elif mode in ("datagrams", "batches"):
         counters = [[int(part) for part in reading.split()] for reading in sys.argv[5:7]]
         (datagrams if mode == "datagrams" else batches)(data, count, last, *counters)

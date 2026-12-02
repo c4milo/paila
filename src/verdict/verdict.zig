@@ -6,11 +6,11 @@ const assert = std.debug.assert;
 pub const constants = @import("constants.zig");
 
 pub const Limit = enum {
-    /// The tool sent late by itself, or a worker had no idle time.
+    /// The tool sent a tenth of its requests late by itself, or more.
     tool,
-    /// The window was full while the tool had idle time.
+    /// The window was full while the tool sent on time.
     server,
-    /// Each request left within the lateness limit of its plan.
+    /// Each request found a free stream, and the tool sent on time.
     none,
 
     pub fn text(limit: Limit) []const u8 {
@@ -19,97 +19,142 @@ pub const Limit = enum {
 };
 
 pub const Signals = struct {
-    /// The p99.9 of the send lateness of the requests that found a free stream at their planned
-    /// instant. No wait for a stream is in it, so it is the worker's own lateness.
+    /// The requests that found a free stream at their planned instant, and those of them that
+    /// left `tool_lateness_ns_max` late or more. No wait for a stream is in that lateness, so it
+    /// is the worker's own.
+    sent_not_queued: u64,
+    late_not_queued: u64,
+    /// The p99.9 of that lateness, which the output writes beside the verdict.
     lateness_not_queued_p99_9_ns: u64,
-    /// The CPU time of the worker that ran the most, and the time of the plan.
-    busiest_worker_cpu_ns: u64,
-    plan_ns: u64,
-    /// The requests that waited in the queue, were refused, or were unanswered.
+    /// The requests of the plan, and those that waited in the queue, were refused, or were
+    /// unanswered.
+    planned: u64,
     queued: u64,
     refused: u64,
     unanswered: u64,
+
+    /// The requests that waited for a stream, in the queue or past it.
+    pub fn waiting(signals: *const Signals) u64 {
+        return signals.queued + signals.refused + signals.unanswered;
+    }
 };
 
-/// Whether the requests that were not queued left late.
+/// The share of the requests that were not queued which left late, in parts of a thousand,
+/// rounded down. 0 when no request was sent so.
+pub fn late_per_mille(signals: *const Signals) u64 {
+    assert(signals.late_not_queued <= signals.sent_not_queued);
+    if (signals.sent_not_queued == 0) return 0;
+    return @intCast(@as(u128, signals.late_not_queued) * constants.per_mille / signals.sent_not_queued);
+}
+
+/// Whether the tool sent a tenth of its requests late, or more.
 pub fn late(signals: *const Signals) bool {
-    return signals.lateness_not_queued_p99_9_ns >= constants.tool_lateness_ns_max;
+    assert(signals.late_not_queued <= signals.sent_not_queued);
+    // An exact comparison: the share is at or past the limit, with no rounding.
+    const scaled = @as(u128, signals.late_not_queued) * constants.per_mille;
+    return signals.sent_not_queued > 0 and scaled >= @as(u128, signals.sent_not_queued) * constants.tool_late_per_mille_max;
 }
 
-/// Whether the busiest worker ran for 0.9 of the plan's time or more. A worker with no idle time
-/// reads responses late, so its streams free late.
-pub fn busy(signals: *const Signals) bool {
-    assert(signals.plan_ns > 0);
-    const cpu = @as(u128, signals.busiest_worker_cpu_ns) * constants.per_mille;
-    return cpu >= @as(u128, signals.plan_ns) * constants.worker_busy_per_mille_max;
+/// Whether the tool's own lateness passes `tool_lateness_ns_max` at p99.9 while the tool was not
+/// the limit: the latency past p99 then holds the tool's lateness.
+pub fn late_tail(signals: *const Signals) bool {
+    return !late(signals) and signals.lateness_not_queued_p99_9_ns >= constants.tool_lateness_ns_max;
 }
 
-/// Whether a request waited for a stream, in the queue or past it.
+/// The share of the planned requests that waited for a stream, in parts of a thousand, rounded
+/// down. 0 with no request planned.
+pub fn waited_per_mille(signals: *const Signals) u64 {
+    assert(signals.waiting() <= signals.planned);
+    if (signals.planned == 0) return 0;
+    return @intCast(@as(u128, signals.waiting()) * constants.per_mille / signals.planned);
+}
+
+/// Whether a tenth of the planned requests waited for a stream, or more.
 pub fn waited(signals: *const Signals) bool {
-    return signals.queued > 0 or signals.refused > 0 or signals.unanswered > 0;
+    assert(signals.waiting() <= signals.planned);
+    const scaled = @as(u128, signals.waiting()) * constants.per_mille;
+    return signals.planned > 0 and scaled >= @as(u128, signals.planned) * constants.server_waited_per_mille_max;
 }
 
 /// The table of design §9.
 pub fn judge(signals: *const Signals) Limit {
-    if (late(signals) or busy(signals)) return .tool;
+    if (late(signals)) return .tool;
     if (waited(signals)) return .server;
     return .none;
 }
 
 const testing = std.testing;
 
-/// A run in which each request left 37 µs late at most, the busiest worker ran 0.39 of a plan
-/// of one second, and no request waited.
-const quiet_lateness_ns = 37_000;
-const quiet_cpu_ns = 390_000_000;
-const quiet_plan_ns = 1_000_000_000;
+/// A run of 1,000,000 requests in which none waited, 37 left late, and the p99.9 of the tool's
+/// lateness is 61 µs.
+const quiet_sent = 1_000_000;
+const quiet_late = 37;
+const quiet_p99_9_ns = 61_000;
 const quiet: Signals = .{
-    .lateness_not_queued_p99_9_ns = quiet_lateness_ns,
-    .busiest_worker_cpu_ns = quiet_cpu_ns,
-    .plan_ns = quiet_plan_ns,
+    .sent_not_queued = quiet_sent,
+    .late_not_queued = quiet_late,
+    .lateness_not_queued_p99_9_ns = quiet_p99_9_ns,
+    .planned = quiet_sent,
     .queued = 0,
     .refused = 0,
     .unanswered = 0,
 };
 
-test "design §9: no limit when each request left on time and none waited" {
+test "design §9: no limit when the tool sent on time and no request waited" {
     try testing.expectEqual(Limit.none, judge(&quiet));
+    try testing.expect(!late_tail(&quiet));
+    try testing.expectEqual(0, late_per_mille(&quiet));
 }
 
-test "design §9: the server was the limit when a request waited and the tool had idle time" {
+test "decision 21: the server was the limit when a tenth of the requests waited and the tool sent on time" {
     for ([_][]const u8{ "queued", "refused", "unanswered" }) |field| {
         var signals = quiet;
         inline for (.{ "queued", "refused", "unanswered" }) |name| {
-            if (std.mem.eql(u8, name, field)) @field(signals, name) = 1;
+            if (std.mem.eql(u8, name, field)) @field(signals, name) = quiet_sent / 10 - 1;
         }
+        // One request under a tenth is no limit, and the three kinds of wait add up.
+        try testing.expectEqual(Limit.none, judge(&signals));
+        try testing.expectEqual(99, waited_per_mille(&signals));
+        signals.queued += 1;
         try testing.expectEqual(Limit.server, judge(&signals));
+        try testing.expectEqual(100, waited_per_mille(&signals));
     }
+    var none = quiet;
+    none.planned = 0;
+    try testing.expectEqual(0, waited_per_mille(&none));
 }
 
-test "design §9: the tool was the limit when it sent late, whatever waited" {
+test "decision 21: the tool was the limit when a tenth of its sends left late, whatever waited" {
     var signals = quiet;
-    signals.lateness_not_queued_p99_9_ns = constants.tool_lateness_ns_max - 1;
+    signals.late_not_queued = quiet_sent / 10 - 1;
     try testing.expectEqual(Limit.none, judge(&signals));
+    try testing.expectEqual(99, late_per_mille(&signals));
+    signals.late_not_queued = quiet_sent / 10;
+    try testing.expectEqual(Limit.tool, judge(&signals));
+    try testing.expectEqual(100, late_per_mille(&signals));
+    signals.queued = quiet_sent;
+    try testing.expectEqual(Limit.tool, judge(&signals));
+    // A run whose requests each waited has no send of the tool's own to judge.
+    signals.sent_not_queued = 0;
+    signals.late_not_queued = 0;
+    try testing.expectEqual(Limit.server, judge(&signals));
+    try testing.expectEqual(0, late_per_mille(&signals));
+}
+
+test "decision 21: a late tail is not the limit, and the output names it" {
+    var signals = quiet;
+    // One send in a thousand left late: the p99.9 passes the limit, and the share does not.
+    signals.late_not_queued = quiet_sent / 1_000;
+    signals.lateness_not_queued_p99_9_ns = constants.tool_lateness_ns_max;
+    try testing.expectEqual(Limit.none, judge(&signals));
+    try testing.expect(late_tail(&signals));
+    signals.lateness_not_queued_p99_9_ns = constants.tool_lateness_ns_max - 1;
+    try testing.expect(!late_tail(&signals));
+    // Where the tool was the limit, the verdict says so, and no tail line repeats it.
+    signals.late_not_queued = quiet_sent / 2;
     signals.lateness_not_queued_p99_9_ns = constants.tool_lateness_ns_max;
     try testing.expectEqual(Limit.tool, judge(&signals));
-    signals.queued = 5;
-    try testing.expectEqual(Limit.tool, judge(&signals));
-}
-
-test "design §9: the tool was the limit when a worker ran 0.9 of the plan's time" {
-    var signals = quiet;
-    signals.queued = 5;
-    signals.busiest_worker_cpu_ns = 899_999_999;
-    try testing.expectEqual(Limit.server, judge(&signals));
-    signals.busiest_worker_cpu_ns = 900_000_000;
-    try testing.expectEqual(Limit.tool, judge(&signals));
-    signals.queued = 0;
-    try testing.expectEqual(Limit.tool, judge(&signals));
-    // The share counts against the plan's own time, whatever it is.
-    signals.plan_ns = 5_000_000_000;
-    try testing.expectEqual(Limit.none, judge(&signals));
-    signals.busiest_worker_cpu_ns = 4_500_000_000;
-    try testing.expectEqual(Limit.tool, judge(&signals));
+    try testing.expect(!late_tail(&signals));
 }
 
 test "the JSON writes each limit by its name" {

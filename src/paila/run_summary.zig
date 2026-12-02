@@ -35,6 +35,16 @@ pub fn write(
     const errors = try memory.slice(report.ErrorCount, ErrorKind.count);
     const plan_ns = options.seconds * constants.ns_per_s;
     const counts = &sum.counts;
+    // What the verdict reads (design §9): the sends of the tool's own, and the late ones.
+    const signals: verdict.Signals = .{
+        .sent_not_queued = sum.send_lateness_not_queued.count,
+        .late_not_queued = sum.send_lateness_not_queued.count_from(verdict.constants.tool_lateness_ns_max),
+        .lateness_not_queued_p99_9_ns = sum.send_lateness_not_queued.percentile_ns(.p99_9),
+        .planned = counts.planned,
+        .queued = counts.queued,
+        .refused = counts.refused,
+        .unanswered = counts.unanswered,
+    };
     const result: report.Result = .{
         .version = constants.version,
         .colibri_version = constants.colibri_version,
@@ -68,19 +78,22 @@ pub fn write(
         .preamble_requests = sum.preamble_requests,
         .preamble_ns = sum.preamble_ns,
         .worker_cpu_ns = cpu_ns,
-        .limit = verdict.judge(&.{
-            .lateness_not_queued_p99_9_ns = sum.send_lateness_not_queued.percentile_ns(.p99_9),
-            .busiest_worker_cpu_ns = std.mem.max(u64, cpu_ns),
-            .plan_ns = plan_ns,
-            .queued = counts.queued,
-            .refused = counts.refused,
-            .unanswered = counts.unanswered,
-        }),
+        .limit = verdict.judge(&signals),
+        .signals = signals,
+        .environment = environment_of(context, workers.len),
     };
     switch (options.output_format) {
         .json => try report.write_json(&result, context.out),
         .text => try report.write_text(&result, context.out),
     }
+}
+
+/// The run's environment, with the cores of the workers that ran: a run of fewer connections
+/// than `--cpus` names runs fewer workers.
+fn environment_of(context: anytype, workers: usize) report.Environment {
+    var held = context.environment;
+    if (held.worker_cores) |cores| held.worker_cores = cores[0..workers];
+    return held;
 }
 
 /// Each status that a response carried, in rising order.

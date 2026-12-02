@@ -5,6 +5,7 @@ const histogram = @import("histogram");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
 const report = @import("report.zig");
+const verdict = @import("verdict");
 
 const Writer = std.Io.Writer;
 const Result = report.Result;
@@ -36,13 +37,36 @@ pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
         if (index > 0) try writer.writeAll(", ");
         try format.ratio(writer, cpu_ns, result.plan_ns, constants.per_cent, constants.per_cent_digits);
     }
-    try writer.writeAll(" of the plan's time\n  limit      ");
+    try writer.writeAll(" of the plan's time");
+    if (result.environment.worker_cores) |cores| {
+        try writer.writeAll(", on cores ");
+        for (cores, 0..) |core, index| try writer.print("{s}{d}", .{ if (index == 0) "" else ", ", core });
+    }
+    try writer.writeAll("\n  limit      ");
     try limit(result, writer);
     try writer.writeAll("\n");
+    if (verdict.late_tail(&result.signals)) {
+        try writer.writeAll("  tail       the tool's own lateness is ");
+        try format.duration(writer, result.signals.lateness_not_queued_p99_9_ns);
+        try writer.writeAll(" at p99.9, so the latency past p99 holds it\n");
+    }
+    try machine(&result.environment, writer);
 }
 
+/// The machine and the build that made the numbers (decision 22).
+fn machine(held: *const report.Environment, writer: *Writer) Writer.Error!void {
+    try writer.print("\n  machine    {s}", .{if (held.system.len == 0) "unknown system" else held.system});
+    if (held.cpu.len > 0) try writer.print(", {s}", .{held.cpu});
+    try writer.print(", {d} cores\n", .{held.cores});
+    if (!std.mem.eql(u8, held.build, release_build)) {
+        try writer.print("  build      {s}: its numbers are no measurement, so build with -Drelease\n", .{held.build});
+    }
+}
+/// The build mode whose numbers count (CLAUDE.md, Commands).
+const release_build = "ReleaseSafe";
+
 fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
-    try writer.print("paila {s}: {s}, {d} connections", .{ result.version, result.protocol, result.connections });
+    try writer.print("paila {s} ({s}): {s}, {d} connections", .{ result.version, result.environment.build, result.protocol, result.connections });
     if (result.streams > 1) try writer.print(" of {d} streams", .{result.streams});
     try writer.print(", {d} workers", .{result.workers});
     if (result.workers_asked) |asked| {
@@ -95,13 +119,43 @@ fn errors(result: *const Result, writer: *Writer) Writer.Error!void {
     }
 }
 
-/// The one line that says which side was the limit (design §9).
+/// The one line that says which side was the limit, with what the rule read (design §9,
+/// decision 21).
 fn limit(result: *const Result, writer: *Writer) Writer.Error!void {
+    const signals = &result.signals;
+    const late = verdict.late_per_mille(signals);
     switch (result.limit) {
-        .tool => try writer.writeAll("the tool: it sent late, or a worker had no idle time"),
-        .server => try writer.writeAll("the server: the window was full while the tool had idle time"),
-        .none => try writer.writeAll("none: each request left on time, and none waited"),
+        .tool => {
+            try writer.writeAll("the tool: ");
+            try share(writer, late);
+            try writer.writeAll(" of its own sends left ");
+            try format.duration(writer, verdict.constants.tool_lateness_ns_max);
+            try writer.writeAll(" late or more, and ");
+            try share(writer, verdict.constants.tool_late_per_mille_max);
+            try writer.writeAll(" names the tool");
+        },
+        .server => {
+            try writer.writeAll("the server: ");
+            try share(writer, verdict.waited_per_mille(signals));
+            try writer.writeAll(" of the requests waited for a stream, and ");
+            try share(writer, verdict.constants.server_waited_per_mille_max);
+            try writer.writeAll(" names the server (the tool: ");
+            try share(writer, late);
+            try writer.writeAll(" late)");
+        },
+        .none => {
+            try writer.writeAll("none: ");
+            try share(writer, verdict.waited_per_mille(signals));
+            try writer.writeAll(" of the requests waited for a stream, and ");
+            try share(writer, late);
+            try writer.writeAll(" of the tool's own sends left late");
+        },
     }
+}
+
+/// A share in parts of a thousand, as a percentage with one digit after the point.
+fn share(writer: *Writer, per_mille: u64) Writer.Error!void {
+    try writer.print("{d}.{d}%", .{ per_mille / constants.per_cent_of_per_mille, per_mille % constants.per_cent_of_per_mille });
 }
 
 /// One line for one second of a run: `  3 s  sent 119,987  answered 119,952  39,996 req/s ...`.

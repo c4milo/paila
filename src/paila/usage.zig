@@ -20,6 +20,7 @@ pub const text =
     \\  --pin <sha256>          the SHA-256 of a server key's SubjectPublicKeyInfo, in hex
     \\  --insecure              judge no chain, date or name: trust the pinned keys alone
     \\  --worker-threads <n>    the workers asked for; one a core at most
+    \\  --cpus <list>           the core of each worker, as 2,3 or 2-5; no --worker-threads
     \\  --output-format <f>     text or json
     \\  --progress              one line a second to stderr
     \\  --latency-correction    accepted: paila always times from the plan

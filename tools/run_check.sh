@@ -24,6 +24,9 @@ readonly ready_tries=100
 # streams of h2, or the depth of an h11 pipeline.
 readonly streams=4
 readonly streams_max=16
+# The connections of the run under `--cpus`: more than the one core it names, so the run shows
+# that one worker serves them all.
+readonly placed_connections=4
 # The connections of the run that reads the kernel's UDP counters: a handshake each.
 readonly datagram_connections=16
 # The parts of 10 bytes in the path of the run that sends batches: a path of 900 bytes.
@@ -128,8 +131,24 @@ refused() {
   fi
 }
 
+# A run under `--cpus` (decision 22), on Linux: while it runs, one thread of the program may run
+# on the named core alone. The core is the last one that this script may run on.
+placed_run() {
+  if [ ! -r /proc/self/status ]; then return 0; fi
+  local core held="" pid
+  core="$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')"
+  # The program itself in the background, and no function around it: `$!` is then its id.
+  "$paila" "${version[@]}" "${trust[@]}" -q 100 -z 2s -c "$placed_connections" --cpus "$core" --output-format json "$origin:$port/ok" >"$scratch/placed.json" &
+  pid=$!
+  sleep 1
+  held="$(cat /proc/"$pid"/task/*/status 2>/dev/null | sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' | tr '\n' ' ')"
+  wait "$pid"
+  python3 "$check" placed "$scratch/placed.json" 200 "$core" "$held"
+}
+
 # The runs that no trust changes, which the check makes in cleartext alone.
 cleartext_runs() {
+  if [ "$spoken" = h11 ]; then placed_run; fi
   # One URL from a file, with the flags that colibri's bench/run_latency.sh passes.
   printf '%s:%s/ok\n\n%s:%s/ok\n' "$origin" "$port" "$origin" "$port" >"$scratch/urls.txt"
   window 4
@@ -235,8 +254,9 @@ datagram_runs() {
 # run shows which version it spoke.
 start_server
 window 8
-run -q 2000 -z 2s "${shape[@]}" --output-format json "$origin:$port/$spoken" >"$scratch/plain.json"
-python3 "$check" plain "$scratch/plain.json" 4000 "$connections" "$spoken"
+run -q 2000 -z 2s "${shape[@]}" --output-format json "$origin:$port/$spoken" >"$scratch/plain.json" 2>"$scratch/plain.txt"
+# The run's stderr holds the build's line when the build is no release (decision 22).
+PAILA_STDERR="$scratch/plain.txt" python3 "$check" plain "$scratch/plain.json" 4000 "$connections" "$spoken"
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
 run -q 4000 -z 1s -c 4 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/wide.json"

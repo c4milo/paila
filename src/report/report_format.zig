@@ -99,3 +99,22 @@ test "design §11.2: a time shows three significant digits and its unit" {
     try expect_written("1.50 s", duration, .{@as(u64, 1_500_000_000)});
     try expect_written("60.0 s", duration, .{@as(u64, 60_000_000_000)});
 }
+
+/// Writes `text` as a JSON string (RFC 8259 §7): a quote, a backslash and each byte under a space
+/// are escaped, and each other byte goes out as it is.
+pub fn json_string(writer: *Writer, text: []const u8) Writer.Error!void {
+    try writer.writeByte('"');
+    for (text) |byte| {
+        switch (byte) {
+            '"' => try writer.writeAll("\\\""),
+            '\\' => try writer.writeAll("\\\\"),
+            else => if (byte < ' ') try writer.print("\\u{x:0>4}", .{byte}) else try writer.writeByte(byte),
+        }
+    }
+    try writer.writeByte('"');
+}
+
+test "decision 22: a JSON string escapes a quote, a backslash and a control byte" {
+    try expect_written("\"a\\\"b\\\\c\\u000ad\"", json_string, .{@as([]const u8, "a\"b\\c\nd")});
+    try expect_written("\"\"", json_string, .{@as([]const u8, "")});
+}

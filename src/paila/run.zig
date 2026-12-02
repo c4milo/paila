@@ -22,6 +22,8 @@ pub const Context = struct {
     err: *std.Io.Writer,
     /// The CPU's features, which the program detects once.
     cpu_features: stdx.platform.CpuFeatures,
+    /// How the run's numbers are made, which the report writes (decision 22).
+    environment: report.Environment,
 };
 
 /// Runs the plan of `options` against `address` with workers of type `Worker`, and returns the
@@ -35,9 +37,7 @@ pub fn run(
     parsed: *const urls.Parsed,
     address: worker_module.Address,
 ) !u8 {
-    const cores: u32 = @intCast(@min(std.Thread.getCpuCount() catch 1, arguments.constants.workers_max));
-    // One worker a core at most, and no worker with no connection (decision 7).
-    const workers_count = @min(@min(options.worker_threads orelse cores, cores), options.connections);
+    const workers_count = workers_of(options);
     var start: std.atomic.Value(u64) = .init(0);
     const workers = try memory.slice(*Worker, workers_count);
     const threads = try memory.slice(std.Thread, workers_count);
@@ -45,6 +45,7 @@ pub fn run(
         made.* = try make_worker(Worker, &.{
             .worker = @intCast(index),
             .workers = workers_count,
+            .core = if (options.cpus_count > 0) options.cores()[index] else null,
             .rate = options.rate,
             .count = options.rate * options.seconds,
             .protocol = protocol,
@@ -75,6 +76,14 @@ pub fn run(
     }
     try summary.write(Worker, context, options, workers, start.load(.acquire));
     return constants.exit_ran;
+}
+
+/// The workers of a run: one for each core of `--cpus`, or else one a core at most, and no
+/// worker with no connection (decisions 7 and 22).
+fn workers_of(options: *const arguments.Options) u32 {
+    if (options.cpus_count > 0) return @min(options.cpus_count, options.connections);
+    const cores: u32 = @intCast(@min(std.Thread.getCpuCount() catch 1, arguments.constants.workers_max));
+    return @min(@min(options.worker_threads orelse cores, cores), options.connections);
 }
 
 /// Maps one worker and its memory: its share of the connections, its loop, its window and its

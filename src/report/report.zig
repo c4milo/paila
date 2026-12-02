@@ -67,6 +67,9 @@ pub const Result = struct {
     /// The CPU time of each worker, over the plan and the drain.
     worker_cpu_ns: []const u64,
     limit: verdict.Limit,
+    /// What the verdict read, which the output writes beside it (decision 21).
+    signals: verdict.Signals,
+    environment: Environment,
 
     /// The requests that ended with a response or with a named failure, which oha counts in
     /// its rate.
@@ -76,6 +79,24 @@ pub const Result = struct {
 };
 
 /// One second of a run, for `--progress`.
+/// How a number was made, which the output records beside it (decision 22). Each text is the
+/// caller's, read from the build or the system, and may hold any byte.
+pub const Environment = struct {
+    /// The build mode: `ReleaseSafe` for a number, `Debug` for a check.
+    build: []const u8,
+    /// The program's arguments as they were given, the URL among them.
+    arguments: []const []const u8,
+    /// The seconds since 1970 at the start of the program.
+    started_unix_s: u64,
+    /// The system's name, release and machine, and the CPU's model, or "" when unknown.
+    system: []const u8,
+    cpu: []const u8,
+    /// The cores the process may run on.
+    cores: u32,
+    /// The core each worker is held to, when `--cpus` names them.
+    worker_cores: ?[]const u16,
+};
+
 pub const Progress = struct {
     /// The whole seconds since the start.
     elapsed_s: u32,

@@ -253,26 +253,32 @@ counts on the command line, each under its named limit.
 
 ## 9. The limit: the tool or the server
 
-The output says which side set what the run measured. The rule reads three signals:
+The output says which side set what the run measured, and writes what the rule read
+(decision 21). The rule reads two shares:
 
-- `late`: the p99.9 of the send lateness of the requests that were not queued is
-  `tool_lateness_ns_max`, 100 µs, or more. The worker itself sent those late.
-- `busy`: the busiest worker's CPU time is `worker_busy_share_max`, 0.9, or more of the plan's
-  time. A worker with no idle time reads responses late, so its streams free late.
-- `waited`: a request waited in the queue, was refused, or was unanswered.
+- `late`: of the requests that found a free stream at their planned instant, the share that
+  left `tool_lateness_ns_max`, 100 µs, late or more. No wait for a stream is in that lateness,
+  so it is the worker's own. `late` holds from `tool_late_share_max`, 0.1.
+- `waited`: of the planned requests, the share that waited in the queue, were refused, or were
+  unanswered. `waited` holds from `server_waited_share_max`, 0.1.
 
-| `late` or `busy` | `waited` | The line says |
+| `late` | `waited` | The line says |
 | --- | --- | --- |
-| yes | any | the tool was the limit |
-| no | yes | the server was the limit: the window was full while the tool had idle time |
-| no | no | no limit: each request left within 100 µs of its plan |
+| yes | any | the tool was the limit, with the share of its late sends |
+| no | yes | the server was the limit, with the share of the requests that waited |
+| no | no | no limit, with both shares |
+
+A share under a tenth names no side: one request in a thousand that leaves late, or that waits
+behind one slow response, is the machine's noise. The output still shows it. When the tool was
+not the limit and the p99.9 of its own lateness is 100 µs or more, a second line says that the
+latency past p99 holds the tool's lateness.
+
+The rule reads no CPU time. A worker that has a request due inside its timer's slack does not
+sleep, so from about 100,000 req/s its CPU share reads near 1 while it holds its plan. A worker
+that has no time left sends late, and `late` reads that. The output keeps each worker's share.
 
 The tool cannot see the server's core. `bench/report_latency.py` can, from the `.busy` file, and
 keeps its own rule beside this one.
-
-A thread's CPU time leaves out the softirq time that the kernel counts in no thread. On loopback
-the core that sends a packet receives it in a softirq (colibri step 13f.8). So `busy` can read
-low, and `late` is the signal that does not.
 
 ## 10. Command line
 
@@ -293,6 +299,7 @@ paila [flags] [<url>]
 | `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo, in hex. It may repeat. |
 | `--insecure` | Judge no chain, date or name, and trust the keys that `--pin` names. |
 | `--worker-threads <n>` | The workers asked for. The tool runs one worker a core at most. |
+| `--cpus <list>` | The core of each worker: numbers and ranges, as `2,3` or `2-5`. One worker runs on each, and `--worker-threads` may not stand beside it (decision 22). |
 | `--output-format <text \| json>` | `text` when absent. |
 | `--progress` | One line a second to stderr. |
 | `--latency-correction` | Accepted. The tool always times from the plan. |
@@ -326,6 +333,12 @@ paila [flags] [<url>]
 - **Workers.** The tool counts the cores that the process may run on. It runs
   `min(--worker-threads, cores, connections)` workers, and the output gives both the count asked
   and the count run (decision 7).
+- **Placement (decision 22).** With no `--cpus` the system places each worker, on any core, the
+  server's too when both run on one machine. With `--cpus` each worker's thread is held to its
+  core, and the tool runs `min(cores named, connections)` workers. A core that the process may
+  not run on stops the run with status 2. Linux alone holds a thread to a core.
+- **The build (decision 22).** A build with no `-Drelease` prints one line to stderr before it
+  runs, and its report says so: its numbers are no measurement.
 - **Exit status.** 0 when the plan ran and the report was written, whatever the requests' ends.
   1 when the plan could not start: no connection passed its preamble. 2 for a wrong argument.
 
@@ -379,7 +392,21 @@ units, and `bench/report_latency.py` reads them unchanged:
     "queueWaitPercentiles": { "p50": 0.0, "p99": 0.0, "p99.9": 0.0, "max": 0.0 },
     "preamble": { "requests": 8, "seconds": 0.0021 },
     "workerCpu": [ { "seconds": 1.93, "share": 0.39 }, { "seconds": 1.90, "share": 0.38 } ],
-    "limit": "none"
+    "limit": "none",
+    "limitSignals": {
+      "sentNotQueued": 200000, "lateNotQueued": 12, "lateShare": 0.000, "lateShareMax": 0.100,
+      "latenessMax": 0.0001, "lateTail": false,
+      "waited": 0, "waitedShare": 0.000, "waitedShareMax": 0.100
+    },
+    "environment": {
+      "build": "ReleaseSafe",
+      "arguments": ["-q", "40000", "-z", "5s", "-c", "8", "-p", "64", "--http2", "http://10.0.0.2/"],
+      "started": 1796181152,
+      "system": "Linux 6.17.0 x86_64",
+      "cpu": "AMD EPYC 7763 64-Core Processor",
+      "cores": 4,
+      "workerCores": [2, 3]
+    }
   }
 }
 ```
@@ -400,7 +427,14 @@ exact bytes of one fixed result: each time has nine digits after the point.
   `preamble failed`.
 - `fromSendPercentiles` counts from each send instant, as a tool with no plan does. A run
   whose latency is far above it waited before its sends (check 2).
-- `limit` is `tool`, `server` or `none` ([§9](#9-the-limit-the-tool-or-the-server)).
+- `limit` is `tool`, `server` or `none` ([§9](#9-the-limit-the-tool-or-the-server)), and
+  `limitSignals` holds what the rule read: each count, each share and its limit. `lateTail` is
+  true when the tool was not the limit and the p99.9 of its own lateness is `latenessMax` or
+  more.
+- `environment` records how the number was made (decision 22): the build mode, the arguments as
+  they were given, the seconds since 1970 at the start, the system's name, release and machine,
+  the CPU's model, the cores that the process may run on, and the core of each worker under
+  `--cpus`, or `null`. `system` and `cpu` are empty when the system gives none.
 - `backend` is `rotor.backend()`: `io_uring`, `epoll` or `kqueue`. A container under Docker's
   default profile runs epoll, and a number from it is not the judge's.
 
@@ -410,22 +444,30 @@ With no `--output-format json`, the tool prints this summary to stdout when the 
 one is a run of 2026-12-01 in a container, against the test server of `tools/stall_server.zig`:
 
 ```text
-paila 0.0.0: h11, 16 connections, 2 workers, io_uring
+paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
 
-  offered    20,000 req/s for 3 s: 60,000 requests
-  reached    20,000 req/s: 60,000 answered, 0 failed, 0 refused, 0 unanswered
+  offered    20,000 req/s for 2 s: 40,000 requests
+  reached    20,000 req/s: 40,000 answered, 0 failed, 0 refused, 0 unanswered
 
-  latency    p50 55.9 µs   p99 575 µs   p99.9 8.36 ms   max 13.5 ms
-  from send  p50 36.9 µs   p99 110 µs   p99.9 748 µs   max 3.71 ms
-  lateness   p50 17.9 µs   p99 311 µs   p99.9 8.31 ms   max 13.4 ms
-  queue      502 requests waited, p99 12.2 ms
+  latency    p50 61.9 µs   p99 437 µs   p99.9 2.21 ms   max 3.02 ms
+  from send  p50 41.9 µs   p99 163 µs   p99.9 1.12 ms   max 2.97 ms
+  lateness   p50 18.9 µs   p99 101 µs   p99.9 1.52 ms   max 2.41 ms
+  queue      272 requests waited, p99 1.96 ms
 
-  status     200: 60,000
+  status     200: 40,000
   errors     none
 
-  workers    CPU 0.52, 0.52 of the plan's time
-  limit      the tool: it sent late, or a worker had no idle time
+  workers    CPU 0.51, 0.54 of the plan's time, on cores 2, 3
+  limit      none: 0.6% of the requests waited for a stream, and 1.0% of the tool's own sends left late
+  tail       the tool's own lateness is 1.39 ms at p99.9, so the latency past p99 holds it
+
+  machine    Linux 6.18.44 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores
 ```
+
+- `tail` is there only when the tool was not the limit and its own lateness passes 100 µs at
+  p99.9.
+- A build with no `-Drelease` adds a `build` line under `machine`, and names its mode in the
+  first line.
 
 ### 11.3 Progress
 
@@ -476,8 +518,10 @@ owner accepted the values below on 2026-12-01.
 | `wait_ns_min` | 2 µs | A shorter wait polls. Set by measurement in step 5. |
 | `histogram_value_ns_min` | 1 µs | The least value a counter tells apart. |
 | `histogram_value_ns_max` | 60 s | The greatest value in range. |
-| `tool_lateness_ns_max` | 100 µs | The p99.9 send lateness at which the tool was late. |
-| `worker_busy_share_max` | 0.9 | The CPU share at which a worker had no idle time. |
+| `tool_lateness_ns_max` | 100 µs | The send lateness at which one of the tool's own sends is late. |
+| `tool_late_share_max` | 0.1 | The share of late sends at which the tool was the limit. |
+| `server_waited_share_max` | 0.1 | The share of requests that waited at which the server was the limit. |
+| `core_max` | 1,023 | The greatest core that `--cpus` names. |
 
 ## 13. Build plan
 
@@ -779,6 +823,33 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
 - The script builds the tool from a pinned commit. A private repository needs a token in the
   workflow (question 1).
 
+- **Step 11, the review of the command line.** The owner asked for a review on 2026-12-02, and
+  for each of its 14 findings. Each part below is one commit.
+  - **11a, a number that says how it was made (decisions 21 and 22).** The verdict names a side
+    only from a tenth of the requests, and the output writes what it read. The report records
+    the build, the arguments, the system, the CPU and the cores. A build with no `-Drelease`
+    says so first. `--cpus` holds each worker to a core.
+    **Check:** the unit tests of `verdict`, `histogram`, `report`, `arguments` and `worker`,
+    and three runs of `tools/run_check.sh`. Each plain run's JSON holds `limitSignals` and
+    `environment`, and its stderr holds the build's line when the build is no release. In
+    cleartext on Linux, a run under `--cpus` leaves one thread of the program held to that core
+    alone.
+    Met on 2026-12-02, in the container of step 5. A run of 20,000 req/s on 4 connections of 4
+    streams said `limit: the tool` before, with each request answered and each worker at 0.22
+    of a core. It says `none` now, with 0.6% of the requests that waited and 1.0% of the sends
+    late, and a `tail` line of 1.39 ms.
+    Mutations, each CAUGHT. Against the unit tests: the tool or the server named past a
+    tenth and not at it; the server judged before the tool; a tail line under a tool verdict;
+    waits that leave out the refused requests; a count of late sends that leaves out its
+    bound's counter; a JSON string that keeps a quote; a Debug build with no build line; the
+    server's line with the wrong share; `--cpus` that takes a core twice, a range that goes
+    down, or `--worker-threads` beside it; a thread held to two cores; and a CPU model read
+    from another line. Against the h11 check: a worker that does not hold its thread; a main
+    thread that gives no core; no line for a build that is no release; a verdict that counts
+    the queued sends as the tool's own; and `--cpus` that runs a worker for each core of the
+    machine. Two were NOT CAUGHT at first, the last one and the CPU model's: the check now runs
+    4 connections on one core, and the test reads a line whose key only starts alike.
+
 ## 14. The checks the tool must pass
 
 1. **A clock the tests control.** Step 3. The tests pass each instant to `plan` and `histogram`
@@ -858,5 +929,6 @@ beat.
    285 µs and 474 µs to between 48 µs and 57 µs, and the server's core from 0.95 to between
    0.82 and 0.92. The tool's own cost did not move. That order changes the load: few
    connections carry the requests at one time. The tool keeps the turns until the owner rules.
-10. **The `busy` signal (decision 13). Open.** Step 6 shows that a worker's CPU share is near 1
-    well below the tool's top rate. The proposal: the verdict reads the send lateness alone.
+10. **The `busy` signal (decision 13).** Ruled on 2026-12-02 with the review of the command
+    line: the verdict reads the send lateness alone, by a share (decision 21). Step 6 showed
+    that a worker's CPU share is near 1 well below the tool's top rate.

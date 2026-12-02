@@ -72,3 +72,8 @@ pub const trust_store_paths = [_][]const u8{
 };
 
 pub const exit_usage: u8 = 2;
+
+/// The bytes of the system's name, release and machine in the report, and of `/proc/cpuinfo`
+/// that the tool reads for the CPU's model: the first core's lines hold it.
+pub const system_name_bytes_max: usize = 256;
+pub const cpu_info_bytes_max: usize = 4_096;

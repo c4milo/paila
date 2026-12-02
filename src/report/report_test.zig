@@ -31,6 +31,7 @@ fn fixed_result() report.Result {
     send_lateness.record(1_500_000);
     for (0..900) |_| send_lateness_not_queued.record(4_209);
     for (0..90) |_| send_lateness_not_queued.record(19_099);
+    for (0..2) |_| send_lateness_not_queued.record(250_000);
     for (0..8) |_| queue_wait.record(1_500_000);
     return .{
         .version = "0.1.0",
@@ -56,7 +57,19 @@ fn fixed_result() report.Result {
         .preamble_requests = 8,
         .preamble_ns = 2_100_000,
         .worker_cpu_ns = &worker_cpu_ns,
-        .limit = .server,
+        // 10 of the 1,000 requests waited, and 2 of the 992 sends of the tool's own left 250 µs
+        // late: each is under a tenth, so no side was the limit, and the tail is late.
+        .limit = .none,
+        .signals = .{ .sent_not_queued = 992, .late_not_queued = 2, .lateness_not_queued_p99_9_ns = 250_000, .planned = 1_000, .queued = 8, .refused = 1, .unanswered = 1 },
+        .environment = .{
+            .build = "ReleaseSafe",
+            .arguments = &.{ "-q", "200", "-z", "5s", "-c", "8", "-p", "16", "--http2", "--cpus", "2,3", "http://127.0.0.1:8080/a?b=\"c\"" },
+            .started_unix_s = 1_796_181_152,
+            .system = "Linux 6.17.0 x86_64",
+            .cpu = "AMD EPYC 7763 64-Core Processor",
+            .cores = 4,
+            .worker_cores = &.{ 2, 3 },
+        },
     };
 }
 
@@ -105,18 +118,30 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     result.statuses = &.{.{ .status = 200, .count = 997 }};
     result.workers_asked = null;
     result.limit = .none;
+    result.environment.worker_cores = null;
+    result.environment.build = "Debug";
+    result.environment.system = "";
+    result.environment.cpu = "";
+    // No send of the tool's own left late: no tail line.
+    result.signals = .{ .sent_not_queued = 997, .late_not_queued = 0, .lateness_not_queued_p99_9_ns = 19_999, .planned = 997, .queued = 0, .refused = 0, .unanswered = 0 };
     const json = written(&buffer, report.write_json, &result);
     try testing.expect(std.mem.find(u8, json, "\"successRate\": 1.0,\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"errorDistribution\": {},\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"statusCodeDistribution\": { \"200\": 997 },\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"workersAsked\": null,\n") != null);
-    try testing.expect(std.mem.find(u8, json, "\"limit\": \"none\"\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"limit\": \"none\",\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"workerCores\": null\n") != null);
     var text_buffer: [8192]u8 = undefined;
     const text = written(&text_buffer, report.write_text, &result);
     try testing.expect(std.mem.find(u8, text, ", 2 workers, io_uring\n") != null);
     try testing.expect(std.mem.find(u8, text, "  errors     none\n") != null);
     try testing.expect(std.mem.find(u8, text, "  queue      0 requests waited\n") != null);
-    try testing.expect(std.mem.find(u8, text, "  limit      none: ") != null);
+    try testing.expect(std.mem.find(u8, text, "  limit      none: 0.0% of the requests waited for a stream, and 0.0% of the tool's own sends left late\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  tail  ") == null);
+    try testing.expect(std.mem.find(u8, text, " of the plan's time\n") != null);
+    // Decision 22: a build that is no release says so in the heading and in a line of its own.
+    try testing.expect(std.mem.startsWith(u8, text, "paila 0.1.0 (Debug): "));
+    try testing.expect(std.mem.find(u8, text, "  machine    unknown system, 4 cores\n  build      Debug: its numbers are no measurement") != null);
 }
 
 test "design §11.1: a run with no request planned or none answered writes a rate of 0" {
@@ -138,5 +163,13 @@ test "design §11.1: a run with no request planned or none answered writes a rat
     try testing.expect(std.mem.find(u8, text, "  latency    no value\n") != null);
     try testing.expect(std.mem.find(u8, text, "  status     none\n") != null);
     result.limit = .tool;
-    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  limit      the tool: ") != null);
+    result.signals = .{ .sent_not_queued = 1_000, .late_not_queued = 234, .lateness_not_queued_p99_9_ns = 900_000, .planned = 3, .queued = 0, .refused = 3, .unanswered = 0 };
+    const tool = written(&text_buffer, report.write_text, &result);
+    try testing.expect(std.mem.find(u8, tool, "  limit      the tool: 23.4% of its own sends left 100 µs late or more, and 10.0% names the tool\n") != null);
+    // The verdict names the tool, so no tail line repeats it.
+    try testing.expect(std.mem.find(u8, tool, "  tail  ") == null);
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_json, &result), "\"lateShare\": 0.234, \"lateShareMax\": 0.100") != null);
+    result.limit = .server;
+    const server = written(&text_buffer, report.write_text, &result);
+    try testing.expect(std.mem.find(u8, server, "  limit      the server: 100.0% of the requests waited for a stream, and 10.0% names the server (the tool: 23.4% late)\n") != null);
 }

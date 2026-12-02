@@ -124,7 +124,8 @@ Change this section when a step adds or renames a command.
   `src/paila` against the check of its protocol, or run the script on the installed programs.
   `zig build stall-server` installs the server.
 - Run: `zig build -Drelease` installs `zig-out/bin/paila`. A number comes from a `-Drelease`
-  build alone, with the machine written beside it.
+  build alone, with the machine written beside it. The report names its build and its machine,
+  and a build with no `-Drelease` says so on stderr first (decision 22).
 - Lint: `zig build lint` scores cognitive complexity over `build.zig`, `build`, `src` and
   `tools`, then runs the rules of `tools/lint.zig`: heap, determinism, unbounded-loop,
   relative-import, markdown, file-length, magic-numbers, static-alignment and global-state. A

@@ -81,6 +81,16 @@ pub const Histogram = struct {
         unreachable;
     }
 
+    /// The values recorded at `value_ns` or more, where `value_ns` is a whole count of
+    /// microseconds inside the linear part, so a counter starts at it.
+    pub fn count_from(histogram: *const Histogram, value_ns: u64) u64 {
+        assert(value_ns % constants.ns_per_us == 0 and value_ns / constants.ns_per_us < constants.linear_counters);
+        var counted: u64 = 0;
+        for (histogram.counts[index_of(value_ns)..]) |count| counted += count;
+        assert(counted <= histogram.count);
+        return counted;
+    }
+
     /// The mean of the values recorded, or 0 with no value.
     pub fn mean_ns(histogram: *const Histogram) u64 {
         if (histogram.count == 0) return 0;
@@ -246,6 +256,17 @@ test "design §8: p99.9 of 1,000 values is the greatest, and p99 is the tenth fr
     try testing.expectEqual(upper_bound_ns(index_of(2_000_000)), histogram.percentile_ns(.p99_9));
     try testing.expectEqual(50_000_000, histogram.percentile_ns(.p99_99));
     try testing.expectEqual((990 * 100_000 + 9 * 2_000_000 + 50_000_000) / 1000, histogram.mean_ns());
+}
+
+test "decision 21: count_from counts the values at a bound or past it, and none under it" {
+    var histogram: Histogram = undefined;
+    histogram.init();
+    try testing.expectEqual(0, histogram.count_from(100_000));
+    // 99.999 µs is under the bound, 100 µs is at it, and 50 ms is past the linear part.
+    for ([_]u64{ 0, 1_000, 99_999, 100_000, 100_999, 101_000, 2_047_000, 50_000_000 }) |value| histogram.record(value);
+    try testing.expectEqual(5, histogram.count_from(100_000));
+    try testing.expectEqual(8, histogram.count_from(0));
+    try testing.expectEqual(3, histogram.count_from(101_000));
 }
 
 test "design §8: the merge of two histograms is one histogram of both sets of values" {

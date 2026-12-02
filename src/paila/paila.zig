@@ -11,6 +11,7 @@ pub const constants = @import("constants.zig");
 
 const files = struct {
     pub const entropy = @import("entropy.zig");
+    pub const environment = @import("environment.zig");
     pub const memory = @import("memory.zig");
     pub const resolve = @import("resolve.zig");
     pub const run = @import("run.zig");
@@ -66,15 +67,25 @@ fn start(init: std.process.Init, out: *Writer, err: *Writer) !u8 {
         return constants.exit_ran;
     }
     if (options.version) {
-        try out.print("paila {s} (colibri {s})\n", .{ constants.version, constants.colibri_version });
+        try out.print("paila {s} (colibri {s}, {s})\n", .{ constants.version, constants.colibri_version, files.environment.build });
         return constants.exit_ran;
     }
-    return load(init, &options, out, err);
+    // Decision 22: a build with no -Drelease runs 20 times slower, and its output says so first.
+    if (!files.environment.measures) {
+        try err.print("paila: this is a {s} build: its numbers are no measurement, so build with -Drelease\n", .{files.environment.build});
+        try err.flush();
+    }
+    return load(init, &options, given[0..count], out, err);
 }
 
 /// Reads the URLs, finds the server, and runs the plan.
-fn load(init: std.process.Init, options: *const arguments.Options, out: *Writer, err: *Writer) !u8 {
+fn load(init: std.process.Init, options: *const arguments.Options, given: []const []const u8, out: *Writer, err: *Writer) !u8 {
     const io = init.io;
+    for (options.cores()) |core| {
+        if (worker.core_allowed(core)) continue;
+        try err.print("paila: --cpus: this process may not run on core {d}\n", .{core});
+        return constants.exit_usage;
+    }
     const bytes = options.url orelse (try read_urls(io, options.urls_file.?, err)) orelse return constants.exit_usage;
     const paths = try memory.slice([]const u8, urls.constants.urls_max);
     var line: urls.Refusal = .{};
@@ -96,7 +107,13 @@ fn load(init: std.process.Init, options: *const arguments.Options, out: *Writer,
     const crypto = stdx.crypto.init(cpu_features, secure.random());
     var tls: ?worker.Tls = null;
     if (!try files.run_tls.make(io, options, &parsed.origin, init.environ_map, crypto, err, &tls)) return constants.exit_usage;
-    const context: files.run.Context = .{ .io = io, .out = out, .err = err, .cpu_features = cpu_features };
+    const context: files.run.Context = .{
+        .io = io,
+        .out = out,
+        .err = err,
+        .cpu_features = cpu_features,
+        .environment = try files.environment.read(io, given, files.system_clock.unix_seconds(io), options.cores()),
+    };
     return switch (options.protocol) {
         .h11 => files.run.run(worker.TcpWorker, .h11, tls, &context, options, &parsed, address),
         .h2 => files.run.run(worker.TcpWorker, .h2, tls, &context, options, &parsed, address),

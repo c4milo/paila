@@ -14,7 +14,7 @@ paila 0.1.0 (ReleaseSafe): h2, 8 connections of 16 streams, 2 workers (4 asked),
   errors     closed: 1, queue full: 1, no response: 1
 
   workers    CPU 0.38, 0.38 of the plan's time, on cores 2, 3
-  limit      none: 1.0% of the requests waited for a stream, and 0.2% of the tool's own sends left late
+  limit      none: 0.9% of the requests waited for a stream, and 0.2% of the tool's own sends left late
   tail       the tool's own lateness is 250 µs at p99.9, so the latency past p99 holds it
 
   machine    Linux 6.17.0 x86_64, AMD EPYC 7763 64-Core Processor, 4 cores

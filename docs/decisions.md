@@ -541,8 +541,10 @@ The rule now:
 
 1. `tool` when a tenth or more of the tool's own sends left 100 µs late or more. Its own sends
    are those that found a free stream at their planned instant.
-2. Else `server` when a tenth or more of the planned requests waited for a stream, were
-   refused or were unanswered.
+2. Else `server` when a tenth or more of the planned requests found no free stream at their
+   planned instant: they waited in the queue, or the full queue refused them. A request that
+   waited and then had no response by the drain's end counts once (fixed on 2026-12-02: the
+   rule first added the unanswered requests too, so such a request counted twice).
 3. Else `none`.
 4. The output writes each count, each share and each limit. When the tool was not the limit and
    the p99.9 of its own lateness passes 100 µs, a `tail` line says that the latency past p99

@@ -26,16 +26,17 @@ pub const Signals = struct {
     late_not_queued: u64,
     /// The p99.9 of that lateness, which the output writes beside the verdict.
     lateness_not_queued_p99_9_ns: u64,
-    /// The requests of the plan, and those that waited in the queue, were refused, or were
-    /// unanswered.
+    /// The requests of the plan, and those of them that found no free stream at their planned
+    /// instant: they waited in the queue, or the full queue refused them. A request that waited
+    /// and then had no response by the drain's end counts once, as queued.
     planned: u64,
     queued: u64,
     refused: u64,
-    unanswered: u64,
 
-    /// The requests that waited for a stream, in the queue or past it.
+    /// The requests that found no free stream at their planned instant. The pacer gives each
+    /// request a stream, a place in the queue, or a refusal, so the sum is at most `planned`.
     pub fn waiting(signals: *const Signals) u64 {
-        return signals.queued + signals.refused + signals.unanswered;
+        return signals.queued + signals.refused;
     }
 };
 
@@ -97,7 +98,6 @@ const quiet: Signals = .{
     .planned = quiet_sent,
     .queued = 0,
     .refused = 0,
-    .unanswered = 0,
 };
 
 test "design §9: no limit when the tool sent on time and no request waited" {
@@ -107,12 +107,12 @@ test "design §9: no limit when the tool sent on time and no request waited" {
 }
 
 test "decision 21: the server was the limit when a tenth of the requests waited and the tool sent on time" {
-    for ([_][]const u8{ "queued", "refused", "unanswered" }) |field| {
+    for ([_][]const u8{ "queued", "refused" }) |field| {
         var signals = quiet;
-        inline for (.{ "queued", "refused", "unanswered" }) |name| {
+        inline for (.{ "queued", "refused" }) |name| {
             if (std.mem.eql(u8, name, field)) @field(signals, name) = quiet_sent / 10 - 1;
         }
-        // One request under a tenth is no limit, and the three kinds of wait add up.
+        // One request under a tenth is no limit, and the two kinds of wait add up.
         try testing.expectEqual(Limit.none, judge(&signals));
         try testing.expectEqual(99, waited_per_mille(&signals));
         signals.queued += 1;
@@ -122,6 +122,13 @@ test "decision 21: the server was the limit when a tenth of the requests waited 
     var none = quiet;
     none.planned = 0;
     try testing.expectEqual(0, waited_per_mille(&none));
+    // Each request of an overload waited, and the drain's end left some of them unanswered: the
+    // share is whole, and no request counts twice.
+    var each: Signals = quiet;
+    each.queued = quiet_sent / 4;
+    each.refused = quiet_sent - each.queued;
+    try testing.expectEqual(1_000, waited_per_mille(&each));
+    try testing.expectEqual(Limit.server, judge(&each));
 }
 
 test "decision 21: the tool was the limit when a tenth of its sends left late, whatever waited" {

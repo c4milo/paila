@@ -261,8 +261,9 @@ The output says which side set what the run measured, and writes what the rule r
 - `late`: of the requests that found a free stream at their planned instant, the share that
   left `tool_lateness_ns_max`, 100 µs, late or more. No wait for a stream is in that lateness,
   so it is the worker's own. `late` holds from `tool_late_share_max`, 0.1.
-- `waited`: of the planned requests, the share that waited in the queue, were refused, or were
-  unanswered. `waited` holds from `server_waited_share_max`, 0.1.
+- `waited`: of the planned requests, the share that found no free stream at their planned
+  instant: they waited in the queue, or the full queue refused them. A request that waited and
+  then had no response counts once. `waited` holds from `server_waited_share_max`, 0.1.
 
 | `late` | `waited` | The line says |
 | --- | --- | --- |

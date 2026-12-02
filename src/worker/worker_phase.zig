@@ -46,8 +46,8 @@ pub fn open(worker: anytype) !void {
                     .h3 => .{ .h11 = false, .h2 = false, .prefer = .quic },
                 },
             },
-            // One datagram a send, and no ECN codepoint: the adapter's features.
-            .datagram = if (!speaks_quic) .{} else if (ipv4) .{ .ipv4 = .{} } else .{ .ipv6 = .{} },
+            // The adapter's features (decision 20): segments on Linux, and the ECN codepoint.
+            .datagram = if (!speaks_quic) .{} else if (ipv4) .{ .ipv4 = .{ .segments = datagram.features.segments, .ecn = datagram.features.ecn } } else .{ .ipv6 = .{ .segments = datagram.features.segments, .ecn = datagram.features.ecn } },
             .now = .{ .unix_seconds = options.unix_seconds, .monotonic_ns = worker.now_ns },
         }, connection);
     }

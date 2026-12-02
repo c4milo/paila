@@ -473,3 +473,53 @@ The alternatives refused:
   the name, and a person then resolves it by hand.
 
 Cost: a fourth package, and a module of the program that imports Rotor.
+
+## Decision 20
+
+**The UDP sockets of h3 do what colibri's own client does.** The owner asked for it on
+2026-12-02. Step 8's adapter named no feature of its sockets, so:
+
+- colibri's client set no ECN codepoint, and the adapter passed none that arrived. The server
+  marked 2 packets of each connection, got no count back, and stopped (RFC 9000 §13.4.2).
+- Each send carried one datagram.
+- No socket coalesced what arrived, so the kernel cut each batch that the server sent.
+
+The adapter now names both features of a host, and opens each socket as colibri's own Rotor host
+opens it:
+
+1. **ECN.** It sets the codepoint that colibri names on each send, and passes the codepoint of
+   each datagram that arrives (RFC 9000 §13.4).
+2. **Segments, on Linux.** colibri gives the datagrams of one turn as one send, and the kernel
+   cuts it into datagrams of one length (UDP_SEGMENT).
+3. **Coalesced receives, on Linux.** The kernel gives the datagrams that the server sent as one
+   batch in one receive (UDP_GRO), and Rotor hands each over by itself. A receive buffer holds
+   65,535 bytes for it, Rotor's `coalesced_bytes_max`. It held 2,048.
+
+Why: a server that the tool loads must run the paths that a real client makes it run. colibri's
+own client does all three, and so does quinn, which oha speaks h3 through. On the loopback
+device a server's coalesced receive runs only when the client sends segments, and the server
+pays to cut its own batches when the client does not coalesce.
+
+What it changes, measured (docs/performance.md, "What the UDP adapter's batches change"):
+
+- **GET requests with a short path: nothing.** Each request is one datagram, and each response
+  is one, so no send has a second segment. The lateness and the latency are the same.
+- **Requests that fill most of a datagram: the server answers about 20% more a second** on 8
+  and on 16 connections, with its core full both ways. Step 8's adapter understated the server.
+- **One connection past the server's rate answers about 40% fewer.** A batch arrives whole, so
+  the server works on all of it while the client waits, and then the client works while the
+  server waits. With one datagram a send the two overlap. More than one connection restores the
+  overlap.
+
+The alternatives refused:
+
+- **ECN alone.** It costs nothing and changes no rate. It lost because the server's coalesced
+  receive would then never run on the loopback device, where the judge measures.
+- **A flag for each feature.** A flag is a way to measure a server under a client that no
+  program is. The command line stays as it is.
+- **Segments off, to keep the one-connection rate.** That rate is the tool's and the server's
+  turns added, and no load of the benchmark has that shape.
+
+Cost: each worker that speaks h3 maps about 16 MiB for its 256 receive buffers, where it mapped
+0.6 MiB. A buffer's pages are touched only as far as a receive fills them.
+

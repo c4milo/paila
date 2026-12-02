@@ -24,6 +24,10 @@ readonly ready_tries=100
 # streams of h2, or the depth of an h11 pipeline.
 readonly streams=4
 readonly streams_max=16
+# The connections of the run that reads the kernel's UDP counters: a handshake each.
+readonly datagram_connections=16
+# The parts of 10 bytes in the path of the run that sends batches: a path of 900 bytes.
+readonly long_path_parts=90
 
 # The version each run speaks, the flag that names it, and the version of the other route.
 case "$protocol" in
@@ -200,6 +204,33 @@ trust_runs() {
   refused 2 "cannot be read" --cacert "$scratch/none.pem" -q 200 -z 1s "${shape[@]}" --output-format json "$origin:$port/ok"
 }
 
+# The UDP datagrams that the kernel delivered and sent, and the IP packets that carried ECT(0).
+datagram_counts() {
+  awk '/^Udp: [A-Z]/ { for (i = 2; i <= NF; i++) { if ($i == "InDatagrams") into = i; if ($i == "OutDatagrams") out = i } }
+       /^Udp: [0-9]/ { printf "%s %s ", $into, $out }' /proc/net/snmp
+  awk '/^IpExt: [A-Z]/ { for (i = 2; i <= NF; i++) if ($i == "InECT0Pkts") marked = i }
+       /^IpExt: [0-9]/ { print $marked }' /proc/net/netstat
+}
+
+# The UDP sockets of h3 (decision 20), by the kernel's counters, which Linux alone has: each
+# datagram carries ECT(0), and the sockets coalesce what the server sends as one batch.
+datagram_runs() {
+  if [ ! -r /proc/net/snmp ] || [ ! -r /proc/net/netstat ]; then return 0; fi
+  local before after
+  before="$(datagram_counts)"
+  run -q 1000 -z 1s -c "$datagram_connections" --output-format json "$origin:$port/ok" >"$scratch/datagrams.json"
+  after="$(datagram_counts)"
+  python3 "$check" datagrams "$scratch/datagrams.json" 1000 "$datagram_connections" "$before" "$after"
+  # A rate far past the server's, with a path that fills most of a datagram: each turn of the
+  # one connection has several datagrams to send, and they go out as one batch of segments.
+  local path
+  path="$(printf 'a1b2c3d4e5%.0s' $(seq "$long_path_parts"))"
+  before="$(datagram_counts)"
+  run -q 2000000 -z 1s -c 1 -p "$streams_max" --output-format json "$origin:$port/$path" >"$scratch/batches.json"
+  after="$(datagram_counts)"
+  python3 "$check" batches "$scratch/batches.json" 2000000 404 "$before" "$after"
+}
+
 # A server that never stalls. The first URL answers 200 to the check's version alone, so the
 # run shows which version it spoke.
 start_server
@@ -210,6 +241,7 @@ if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
 run -q 4000 -z 1s -c 4 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/wide.json"
 python3 "$check" plain "$scratch/wide.json" 4000 4 "$spoken"
+if [ "$spoken" = h3 ]; then datagram_runs; fi
 stop_server
 
 if [ "$over_tls" = 0 ]; then

@@ -90,8 +90,8 @@ test-<module>`.
   links it.
 - `docs/` is the design set.
 - `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
-  several test servers on one port, and `no_uring.c`, which runs the program on epoll for
-  callgrind. No check runs them.
+  several test servers on one port, `h3_full.sh`, which loads h3 with requests that fill a
+  datagram, and `no_uring.c`, which runs the program on epoll for callgrind. No check runs them.
 
 ## Ask before
 
@@ -117,6 +117,7 @@ Change this section when a step adds or renames a command.
   protocol against the server and holds each run's JSON to `tools/run_check.py`: INV-1, each
   end of a request, the version spoken, and check 2 of design §14. Over TLS and h3 the server holds
   the test-only identity of `tools/testdata/tls/`, and the script runs the checks of the trust.
+  Over h3 on Linux it also reads the kernel's UDP and ECN counters around two runs (decision 20).
   It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each
   protocol. Each check runs after the one before it, and under `zig build test` after each
   other step, since check 2 holds a run to times. Measure a mutation of `src/worker` or

@@ -129,6 +129,39 @@ cores 2 and 3, one each. Over h2 in cleartext:
 - The tool keeps its rate to about 600,000 req/s in this layout, and few requests wait up to
   400,000.
 
+### What the UDP adapter's batches change
+
+Decision 20 gave the h3 adapter ECN, segmented sends and coalesced receives. On the container,
+with the server on core 1 and the tool on cores 2 and 3, two rounds each, in turns with a build
+of the commit before it:
+
+- **GET requests with a short path, on 8 connections of 16 streams:** no change. The lateness
+  p50 of the requests that did not wait is 31 µs to 35 µs before and 30 µs to 38 µs after. The
+  latency p50 is 85 µs and 90 µs at 50,000 req/s both ways, and 121 µs and 122 µs before against
+  122 µs and 125 µs after at 100,000 req/s. Each request is one datagram and each response is
+  one: the kernel delivered 2.0 datagrams a request at 50,000 req/s.
+- **ECN:** before, 16 of about 498,000 packets carried ECT(0), 2 for each connection. After,
+  each packet carries it.
+
+`bench/h3_full.sh` offers 2,000,000 req/s with a path of 900 bytes, so a connection's turn has
+several datagrams to send:
+
+| Shape | Before, req/s | Server's core | After, req/s | Server's core |
+| --- | ---: | ---: | ---: | ---: |
+| 1 × 16 | 116,813 and 119,561 | 0.92 and 0.95 | 71,625 and 67,979 | 0.52 and 0.53 |
+| 8 × 16 | 120,223 and 121,251 | 0.98 | 140,300 and 148,173 | 0.97 and 0.98 |
+| 16 × 16 | 116,422 and 115,916 | 0.97 | 138,218 and 141,060 | 0.97 and 0.96 |
+
+- **On 8 and 16 connections the server answers 17% to 22% more.** Its core is full both ways, so
+  the gain is the server's: it takes a batch in one receive. On 1 × 16 the kernel delivered
+  61,591 datagrams for 492,672 requests after, and 487,205 for 637,666 before.
+- **On one connection the rate falls 40%, and the server's core is half idle.** A batch arrives
+  whole. The server answers all of it while the client waits, and then the client builds the
+  next batch while the server waits. With one datagram a send the two overlap. Each feature
+  alone shows it: ECN alone answers 114,043 to 119,374 req/s, ECN with coalescing 108,206 to
+  111,614, and ECN with segments 66,830 to 67,589. Against a server whose socket does not
+  coalesce, the full adapter answers 115,599 and 120,051.
+
 ## Pitfalls
 
 | Symptom | Cause | Rule |

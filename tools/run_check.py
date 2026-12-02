@@ -8,10 +8,16 @@
     python3 tools/run_check.py halves <json> <requests> <status>
     python3 tools/run_check.py overload <json> <requests> <connections>
     python3 tools/run_check.py streams <json> <requests> <connections>
+    python3 tools/run_check.py datagrams <json> <requests> <connections> <before> <after>
+    python3 tools/run_check.py batches <json> <requests> <status> <before> <after>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
 second, so the latency from the plan holds each stall, and the latency from each send does not.
+`datagrams` is an h3 run on Linux between two readings of the kernel's counters: the UDP
+datagrams delivered, the UDP datagrams sent, and the IP packets that carried ECT(0). `batches`
+is an h3 run past the server's rate whose requests each fill most of a datagram, between two
+such readings.
 """
 
 import json
@@ -28,6 +34,14 @@ P999_FROM_PLAN_MIN = 0.040
 P99_FROM_SEND_MAX = 0.010
 # The least total time of the overload run: its plan of 1 s, and most of its drain of 5 s.
 DRAIN_TOTAL_MIN = 4.0
+# The least share of an h3 run's delivered datagrams that carry ECT(0), when both ends mark
+# theirs. A client that marks none leaves the share at a half or under.
+ECT0_SHARE_MIN = 0.9
+# The least count of marked packets for each datagram the kernel delivers, in a run whose
+# requests go out as batches. The kernel counts each segment of a batch as a packet, and it
+# delivers a whole batch to the server as one datagram. A client that sends each datagram in a
+# call of its own leaves the two counts alike.
+BATCH_SEGMENTS_MIN = 2
 # The causes a request may end for with no response (docs/design.md §11.1).
 CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "queue full", "no response"}
 
@@ -182,6 +196,34 @@ def dies(data, count, connections):
         fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
 
 
+def datagrams(data, count, connections, before, after):
+    """The UDP sockets of h3 do what colibri's own client does (docs/decisions.md, decision 20)."""
+    plain(data, count, connections, "h3")
+    delivered, sent, marked = (later - earlier for earlier, later in zip(before, after))
+    # RFC 9000 §13.4: each end marks its datagrams ECT(0), the client's among them.
+    if marked < ECT0_SHARE_MIN * delivered:
+        fail(f"{marked} packets carried ECT(0), and the kernel delivered {delivered} datagrams")
+    # The server sends its handshake as one batch of datagrams. A socket that coalesces takes
+    # the batch as one datagram. For one that does not, the kernel cuts the batch, and delivers
+    # two datagrams more for each connection than the two ends sent.
+    if delivered - sent >= connections:
+        fail(f"the kernel delivered {delivered} datagrams and the two ends sent {sent}: no socket coalesced")
+
+
+def batches(data, count, status, before, after):
+    """The client sends the datagrams of one turn as one batch (docs/decisions.md, decision 20)."""
+    own = data["paila"]
+    invariant(own)
+    requests = own["requests"]
+    if requests["planned"] != count or requests["answered"] == 0 or requests["failed"] != 0:
+        fail(f"the run past the server's rate ended with {requests}")
+    if set(data["statusCodeDistribution"]) != {str(status)}:
+        fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
+    delivered, _, marked = (later - earlier for earlier, later in zip(before, after))
+    if marked < BATCH_SEGMENTS_MIN * delivered:
+        fail(f"{marked} packets for {delivered} delivered datagrams: the client sent no batch of segments")
+
+
 def main():
     mode, path, count, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
     data = json.loads(pathlib.Path(path).read_text())
@@ -201,6 +243,9 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode in ("datagrams", "batches"):
+        counters = [[int(part) for part in reading.split()] for reading in sys.argv[5:7]]
+        (datagrams if mode == "datagrams" else batches)(data, count, last, *counters)
     else:
         fail(f"unknown mode {mode}")
 

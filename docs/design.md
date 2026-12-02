@@ -729,6 +729,21 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
     adapter then submits the receive again, so a client's one receive goes on. The kernel of
     this container ends none in the check, so that choice is a function of its own with a unit
     test.
+  - Changed on 2026-12-02 (decision 20). The adapter names both features of a host: it sets and
+    passes each datagram's ECN codepoint, and on Linux it sends the datagrams of one turn as one
+    send of segments and opens each socket with coalescing. A receive buffer holds 65,535 bytes
+    on Linux, where it held 2,048. On Linux the h3 check reads the kernel's counters around two
+    more runs. In a run of 16 connections, at least 9 of 10 delivered datagrams carry ECT(0),
+    and the kernel delivers no more datagrams than the two ends sent. In a run of one connection
+    past the server's rate, with a path of 900 bytes, the kernel counts at least 2 packets for
+    each datagram it delivers.
+    Mutations, each CAUGHT. Against `zig build test-worker`: a send that names ECT(1) for
+    ECT(0); a receive that reads a codepoint the kernel did not report; a received CE that
+    reads as ECT(0); a send that drops its segment length; a send that sets no codepoint flag;
+    features that name no ECN; and no socket that coalesces. Against the h3 check: a client's
+    configuration that names no ECN, which halts in colibri; one that names no segments; a
+    receive that passes no codepoint, after which the server stops its marks; a send that
+    carries no codepoint; and a send of segments that goes out as one datagram.
   - Mutations, each CAUGHT. Against the h3 check: a worker asked for h3 that speaks h2; TCP
     workers for h3; a send's record never freed; a send that stamps no request; and a datagram
     given to the client with another sender. Against `zig build test-worker`: a receive that

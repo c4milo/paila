@@ -4,7 +4,13 @@
 //! `receive_datagram` stays in flight: Rotor ends a multishot receive now and then, and this file
 //! submits it again, so the client sees one receive that goes on. Each function takes the worker
 //! (`worker.zig`).
+//!
+//! The adapter does what colibri's own client does on a UDP socket (decision 20). It reads and
+//! sets each datagram's ECN codepoint (RFC 9000 §13.4). On Linux the kernel coalesces the
+//! datagrams that one peer sent together into one receive (UDP_GRO), and cuts one send into
+//! datagrams of one length (UDP_SEGMENT).
 const std = @import("std");
+const builtin = @import("builtin");
 const assert = std.debug.assert;
 const rotor = @import("rotor");
 const colibri = @import("colibri");
@@ -15,15 +21,31 @@ const cycle = @import("worker_cycle.zig");
 const server = colibri.server;
 
 const group_options: rotor.datagram.GroupOptions = .{};
-/// The bytes of one receive buffer: the loop's prefix and one datagram, a multiple of 8.
-pub const buffer_bytes: u32 = std.mem.alignForward(u32, rotor.datagram.prefix_bytes(group_options) + constants.datagram_bytes_max, @alignOf(u64));
+/// The bytes of one receive buffer: the loop's prefix and `datagram_buffer_bytes`, a multiple
+/// of 8.
+pub const buffer_bytes: u32 = std.mem.alignForward(u32, rotor.datagram.prefix_bytes(group_options) + constants.datagram_buffer_bytes, @alignOf(u64));
 /// The bytes and the alignment of the group's memory, which the main thread maps.
 pub const group_bytes = rotor.buffers.group_bytes(constants.datagram_buffers, buffer_bytes);
 pub const group_alignment = rotor.buffers.group_alignment;
 
-/// A buffer holds one datagram, so the kernel coalesces none. The client's configuration names
-/// the adapter's features: one datagram a send, and no ECN codepoint.
-const socket_options: rotor.sync.DatagramOptions = .{ .coalesce = false };
+/// Whether the kernel coalesces what a socket receives, and cuts what it sends into segments:
+/// Linux alone.
+const batches = builtin.os.tag == .linux;
+
+/// Each socket reports each datagram's codepoint, and on Linux the kernel coalesces what arrives.
+const socket_options: rotor.sync.DatagramOptions = .{ .control = true, .coalesce = batches };
+
+/// What the adapter does on a client's UDP socket, which the client's configuration names: a
+/// send of equal segments in one call on Linux, and each datagram's ECN codepoint both ways.
+pub const features: Features = .{ .segments = batches, .ecn = true };
+/// The two features a host names for a UDP socket. colibri's root gives their struct no name.
+pub const Features = struct { segments: bool, ecn: bool };
+
+comptime {
+    // Rotor turns the coalescing off for a socket whose buffers hold less than the longest
+    // coalesced receive (Rotor's decision 15).
+    if (batches) assert(constants.datagram_buffer_bytes >= rotor.constants.coalesced_bytes_max);
+}
 
 /// One send in flight on a connection's UDP socket: where it goes, which Rotor reads until the
 /// send's event, and the client's operation.
@@ -68,21 +90,49 @@ pub fn receive(worker: anytype, connection: anytype, id: colibri.OperationId, so
     adapter.submit_one(worker, connection, .receive_datagram, socket, id, operation);
 }
 
-/// Submits one `send_datagram`, with a record of where it goes.
+/// Submits one `send_datagram`, with a record of where it goes and how.
 pub fn send(worker: anytype, connection: anytype, id: colibri.OperationId, named: anytype) void {
-    // The adapter's features ask for one datagram a send, with no codepoint.
-    assert(named.segment_bytes == 0);
+    // The client asks for segments only of a host whose features name them.
+    assert(features.segments or named.segment_bytes == 0);
     const descriptor = connection.descriptors[@intFromEnum(named.socket)].?;
     const record = free_send(connection);
-    record.* = .{ .id = id, .to = .{
-        .peer = rotor_address(named.to),
-        .local = undefined,
-        .segment_bytes = 0,
-        .ecn = .not_ect,
-        .flags = .{ .peer = true },
-    } };
+    record.* = .{ .id = id, .to = outbound(named.to, named.ecn, named.segment_bytes) };
     adapter.submit_one(worker, connection, .send_datagram, named.socket, id, .send_to(0, descriptor, named.bytes, &record.to));
     cycle.send_submitted(worker, connection);
+}
+
+/// Where a send goes, with the codepoint the client named (RFC 9000 §13.4.1). With
+/// `segment_bytes` above 0 the kernel cuts the send into datagrams of that length.
+fn outbound(to: server.Address, ecn: server.Ecn, segment_bytes: u16) rotor.datagram.Outbound {
+    const codepoint = sent_ecn(ecn);
+    return .{
+        .peer = rotor_address(to),
+        .local = undefined,
+        .segment_bytes = segment_bytes,
+        .ecn = codepoint,
+        .flags = .{ .peer = true, .ecn = codepoint != .not_ect },
+    };
+}
+
+/// Rotor's name for a codepoint of colibri's (RFC 3168 §5).
+fn sent_ecn(ecn: server.Ecn) rotor.datagram.Ecn {
+    return switch (ecn) {
+        .not_ect => .not_ect,
+        .ect_0 => .ect0,
+        .ect_1 => .ect1,
+        .ecn_ce => .ce,
+    };
+}
+
+/// The codepoint a datagram arrived with, or Not-ECT when the kernel reported none.
+fn received_ecn(from: *const rotor.datagram.Received) server.Ecn {
+    if (!from.flags.ecn) return .not_ect;
+    return switch (from.ecn) {
+        .not_ect => .not_ect,
+        .ect0 => .ect_0,
+        .ect1 => .ect_1,
+        .ce => .ecn_ce,
+    };
 }
 
 fn free_send(connection: anytype) *Send {
@@ -128,7 +178,7 @@ pub fn received(worker: anytype, connection: anytype, socket: u8, id: colibri.Op
             connection.client.complete(&.{
                 .id = id,
                 .more = true,
-                .result = .{ .datagram = .{ .bytes = delivery.bytes, .from = colibri_address(delivery.from.peer) } },
+                .result = .{ .datagram = .{ .bytes = delivery.bytes, .from = colibri_address(delivery.from.peer), .ecn = received_ecn(&delivery.from) } },
             }, worker.now_ns);
             connection.dirty = true;
         }
@@ -198,5 +248,42 @@ test "an address keeps its bytes, its port and its scope both ways" {
     try std.testing.expectEqual(16, round.len);
     try std.testing.expectEqual(7, round.scope_id);
     try std.testing.expectEqual(1, round.octets[15]);
-    try std.testing.expect(buffer_bytes % @alignOf(u64) == 0 and buffer_bytes >= constants.datagram_bytes_max);
+    try std.testing.expect(buffer_bytes % @alignOf(u64) == 0 and buffer_bytes >= constants.datagram_buffer_bytes);
+}
+
+test "decision 20: a send carries the client's codepoint and its segment length" {
+    const to: server.Address = .init(&.{ 127, 0, 0, 1 }, 8443);
+    const plain = outbound(to, .not_ect, 0);
+    try std.testing.expectEqual(rotor.datagram.Ecn.not_ect, plain.ecn);
+    // Rotor sets no codepoint for a send whose flag is clear.
+    try std.testing.expect(plain.flags.peer and !plain.flags.ecn);
+    try std.testing.expectEqual(0, plain.segment_bytes);
+    try std.testing.expectEqual(8443, plain.peer.port);
+    const marked = outbound(to, .ect_0, segment_len);
+    try std.testing.expectEqual(rotor.datagram.Ecn.ect0, marked.ecn);
+    try std.testing.expect(marked.flags.ecn);
+    try std.testing.expectEqual(segment_len, marked.segment_bytes);
+}
+/// The length of a QUIC datagram that fills its path's least size (RFC 9000 §14). Test-only.
+const segment_len: u16 = 1_200;
+
+test "decision 20: each codepoint keeps its meaning both ways" {
+    // RFC 3168 §5: Not-ECT is 00, ECT(1) is 01, ECT(0) is 10 and CE is 11.
+    const pairs = [_]struct { server.Ecn, rotor.datagram.Ecn }{ .{ .not_ect, .not_ect }, .{ .ect_0, .ect0 }, .{ .ect_1, .ect1 }, .{ .ecn_ce, .ce } };
+    for (pairs) |pair| {
+        try std.testing.expectEqual(pair[1], sent_ecn(pair[0]));
+        var from: rotor.datagram.Received = .{ .peer = rotor_address(.init(&.{ 127, 0, 0, 1 }, 1)), .local = undefined, .segment_bytes = 0, .ecn = pair[1], .flags = .{ .ecn = true } };
+        try std.testing.expectEqual(pair[0], received_ecn(&from));
+        // A datagram whose codepoint the kernel did not report counts as Not-ECT.
+        from.flags.ecn = false;
+        try std.testing.expectEqual(server.Ecn.not_ect, received_ecn(&from));
+    }
+}
+
+test "decision 20: the adapter names both features, and its buffers hold a coalesced receive" {
+    try std.testing.expect(features.ecn);
+    try std.testing.expectEqual(builtin.os.tag == .linux, features.segments);
+    try std.testing.expectEqual(builtin.os.tag == .linux, socket_options.coalesce);
+    const payload = buffer_bytes - rotor.datagram.prefix_bytes(group_options);
+    if (builtin.os.tag == .linux) try std.testing.expect(payload >= rotor.constants.coalesced_bytes_max);
 }

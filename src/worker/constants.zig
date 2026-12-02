@@ -1,4 +1,5 @@
 //! The named limits of a worker (docs/design.md §7 and §12).
+const builtin = @import("builtin");
 
 /// Nanoseconds in a millisecond and in a second.
 pub const ns_per_ms: u64 = 1_000_000;
@@ -64,9 +65,12 @@ pub const socket_operations_max: u32 = 6;
 /// The receive buffers of a worker's UDP sockets, which one tick may fill: the events of a tick.
 pub const datagram_buffers: u16 = 256;
 
-/// The bytes of one datagram a worker takes. colibri sends and takes QUIC datagrams of 1,500
-/// bytes at most, and a longer one is dropped, as a lost one is.
-pub const datagram_bytes_max: u32 = 2_048;
+/// The bytes one receive buffer holds (decision 20). On Linux the kernel coalesces the datagrams
+/// of one peer into one receive of 65,535 bytes at most, Rotor's `coalesced_bytes_max`, and Rotor
+/// turns that off for a socket whose buffers hold less. On another system a buffer holds one
+/// datagram: colibri sends and takes QUIC datagrams of 1,500 bytes at most, and a longer one is
+/// dropped, as a lost one is.
+pub const datagram_buffer_bytes: u32 = if (builtin.os.tag == .linux) 65_535 else 2_048;
 
 /// The cycles of one run: a bound on the worker's loop that no run meets.
 pub const cycles_max: u64 = 1 << 48;

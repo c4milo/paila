@@ -7,9 +7,10 @@ pub const ns_per_s: u64 = 1_000_000_000;
 /// The connections one worker holds. A tag of an operation names a connection in 16 bits.
 pub const connections_max: u32 = 1_024;
 
-/// The requests one h2 connection holds at once: colibri's `client.constants.limits.requests_max`
-/// (decision 2).
-pub const h2_streams_max: u16 = 16;
+/// The requests one connection holds at once: colibri's `client.constants.limits.requests_max`
+/// (decision 2). An h2 connection runs them as streams, and an h11 connection sends them one
+/// after another before the first response, a pipeline (RFC 9112 §9.3.2, decision 18).
+pub const streams_max: u16 = 16;
 
 /// The bytes of one response's body. A longer body ends `too_large` (decision 16).
 pub const response_body_bytes_max: u32 = 16_384;

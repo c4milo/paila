@@ -26,6 +26,7 @@ recall. A recalled fact was not checked in this work.
 | [15](#decision-15) | The JSON keeps oha's members and adds one object | adopted, ruled 2026-12-01 |
 | [16](#decision-16) | A response body is bounded in version one | adopted, ruled 2026-12-01 |
 | [17](#decision-17) | A worker keeps its progress counters always | adopted, ruled 2026-12-01 |
+| [18](#decision-18) | `-p` over h11 is the depth of a pipeline | adopted, 2026-12-02 |
 
 ## Decision 1
 
@@ -413,3 +414,30 @@ The alternatives refused:
 - **Each worker prints.** A write to a terminal can block a loop.
 
 Cost: a few adds for each request that no run without `--progress` reads.
+
+## Decision 18
+
+**`-p` over h11 is the depth of a pipeline.** With `-p` above 1, an h11 connection sends up to
+`-p` requests before the first response (RFC 9112 §9.3.2). colibri's client does it: a pool of
+one connection pipelines (colibri decision 88), up to `h11.constants.limits.pipeline_depth_max`,
+which is 16. With no `-p`, a connection holds one request, as before.
+
+Why: the owner asked on 2026-12-02 whether the tool can pipeline. With one request on a
+connection, the test server's core fills near 160,000 req/s before the tool does. A pipeline of
+16 on 8 connections keeps pace at 500,000 req/s (design §13 step 6b).
+
+What a pipeline changes in a run:
+
+- The responses of a connection come in the order of its requests. One slow response delays
+  each one after it, and each latency holds that wait.
+- The server may read several requests in one read.
+
+The alternatives refused:
+
+- **`-p` over h11 stays refused.** One request on a connection is what oha sends and what the
+  bench's h11 shape holds. It stays the default. A refusal leaves out a load that an h11 server
+  must take (RFC 9112 §9.3.2).
+- **A flag of its own, such as `--pipeline`.** It gives a second name to the requests of a
+  connection at once.
+
+Cost: an h11 client holds 16 slots where it held one.

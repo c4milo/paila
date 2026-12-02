@@ -54,7 +54,6 @@ pub const ParseError = error{
     MissingConnections,
     MissingUrl,
     UrlAndFile,
-    StreamsNeedMultiplexing,
     InsecureNeedsPin,
 };
 
@@ -79,7 +78,6 @@ pub fn message(err: ParseError) []const u8 {
         error.MissingConnections => "-c <connections> is required",
         error.MissingUrl => "a URL or --urls-from-file <file> is required",
         error.UrlAndFile => "give a URL or --urls-from-file, not both",
-        error.StreamsNeedMultiplexing => "-p needs --http2 or --http-version 3: an h11 connection holds one request",
         error.InsecureNeedsPin => "--insecure needs --pin <sha256>: colibri verifies each server, by a pin or by anchors",
     };
 }
@@ -226,7 +224,6 @@ fn require(options: *const Options) ParseError!void {
     if (options.rate == 0) return error.MissingRate;
     if (options.seconds == 0) return error.MissingSeconds;
     if (options.connections == 0) return error.MissingConnections;
-    if (options.protocol == .h11 and options.streams > 1) return error.StreamsNeedMultiplexing;
     if (options.insecure and options.pins_count == 0) return error.InsecureNeedsPin;
     assert(options.streams >= 1 and options.streams <= constants.streams_max);
 }
@@ -383,7 +380,13 @@ test "design §10: -q, -z, -c and a URL are required, and a URL excludes a file"
     try expect_refusal(error.MissingConnections, "", &.{ "-q", "1", "-z", "1s", "http://127.0.0.1/" });
     try expect_refusal(error.MissingUrl, "", &.{ "-q", "1", "-z", "1s", "-c", "1" });
     try expect_refusal(error.UrlAndFile, "", &.{ "-q", "1", "-z", "1s", "-c", "1", "--urls-from-file", "f", "http://127.0.0.1/" });
-    try expect_refusal(error.StreamsNeedMultiplexing, "", &.{ "-q", "1", "-z", "1s", "-c", "1", "-p", "2", "http://127.0.0.1/" });
+}
+
+test "decision 18: -p over h11 is the depth of each connection's pipeline" {
+    var refusal: Refusal = .{};
+    const options = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "-p", "2", "http://127.0.0.1/" }, &refusal);
+    try testing.expectEqual(Protocol.h11, options.protocol);
+    try testing.expectEqual(2, options.streams);
 }
 
 test "decision 9: --insecure needs a pin, and a pin is 64 hex digits, eight at most" {

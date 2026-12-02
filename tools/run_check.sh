@@ -17,19 +17,23 @@ readonly protocol="$3"
 readonly check="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/run_check.py"
 # The requests the script waits for, 0.1 s apart, before it gives up on a server.
 readonly ready_tries=100
-# The streams of one h2 connection in each run but the widest.
+# The streams of one h2 connection in each run but the widest, and the most of a connection:
+# streams of h2, or the depth of an h11 pipeline.
 readonly streams=4
+readonly streams_max=16
 
 # Sets `shape` to the flags of a run that holds <window> requests at once, and `connections` to
 # the connections it opens: over h11 one connection for each request, and over h2 up to `streams`
-# requests on each.
+# requests on each. `version` holds the flag that names the protocol.
 window() {
   case "$protocol" in
     h11)
+      version=()
       connections=$1
       shape=(-c "$connections")
       ;;
     h2)
+      version=(--http2)
       local each=$(($1 < streams ? $1 : streams))
       connections=$(($1 / each))
       shape=(--http2 -c "$connections" -p "$each")
@@ -117,11 +121,9 @@ python3 "$check" status "$scratch/missing.json" 200 404
 case "$protocol" in h11) other=h2 ;; *) other=h11 ;; esac
 "$paila" -q 200 -z 1s "${shape[@]}" --output-format json "http://127.0.0.1:${port}/${other}" >"$scratch/other.json"
 python3 "$check" status "$scratch/other.json" 200 505
-if [ "$protocol" = h2 ]; then
-  # The most streams of a connection: 16 requests at once on each of 4.
-  "$paila" -q 4000 -z 1s --http2 -c 4 -p 16 --output-format json "http://127.0.0.1:${port}/ok" >"$scratch/wide.json"
-  python3 "$check" plain "$scratch/wide.json" 4000 4 h2
-fi
+# The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
+"$paila" -q 4000 -z 1s "${version[@]}" -c 4 -p "$streams_max" --output-format json "http://127.0.0.1:${port}/ok" >"$scratch/wide.json"
+python3 "$check" plain "$scratch/wide.json" 4000 4 "$protocol"
 stop_server
 
 # A port with no server: no connection passes its preamble, and the plan does not start.
@@ -152,12 +154,10 @@ window 2
 python3 "$check" stall "$scratch/stall.json" 6000 "$connections"
 stop_server
 
-if [ "$protocol" = h2 ]; then
-  # One connection holds its 16 streams at once: each stall leaves 16 requests in flight, so the
-  # p99.9 from the send holds the stall, and the p99 does not.
-  start_server 50 1000
-  "$paila" -q 2000 -z 3s --http2 -c 1 -p 16 --output-format json "http://127.0.0.1:${port}/ok" >"$scratch/streams.json"
-  python3 "$check" streams "$scratch/streams.json" 6000 1
-  stop_server
-fi
+# One connection holds its 16 requests at once: each stall leaves 16 requests in flight, so the
+# p99.9 from the send holds the stall, and the p99 does not.
+start_server 50 1000
+"$paila" -q 2000 -z 3s "${version[@]}" -c 1 -p "$streams_max" --output-format json "http://127.0.0.1:${port}/ok" >"$scratch/streams.json"
+python3 "$check" streams "$scratch/streams.json" 6000 1
+stop_server
 echo "run_check.sh: each check passed over $protocol"

@@ -50,22 +50,20 @@ pub fn backend_name() []const u8 {
     return @tagName(rotor.backend());
 }
 
-/// The client of one h11 connection: one TCP connection that holds one request.
-pub const H11Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = 1 }, .hosted);
-pub const H11Worker = Worker(H11Client, 1);
-
-/// The client of one h2 connection: one TCP connection that holds `h2_streams_max` requests at
-/// once. colibri's pool opens one h2 connection (colibri decision 125), so each connection of a
-/// worker is a client of its own.
-pub const H2Client = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = constants.h2_streams_max }, .hosted);
-pub const H2Worker = Worker(H2Client, constants.h2_streams_max);
+/// The client of one connection over TCP: one TCP connection that holds `streams_max` requests
+/// at once. Over h2 they are streams. Over h11 the client sends them one after another, since a
+/// pool of one connection pipelines (colibri decision 88). A pool opens one h2 connection
+/// (colibri decision 125), so each connection of a worker is a client of its own.
+pub const TcpClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = constants.streams_max }, .hosted);
+pub const TcpWorker = Worker(TcpClient, constants.streams_max);
 
 /// The protocol each connection of a worker speaks.
 pub const Protocol = enum { h11, h2 };
 
 comptime {
-    // colibri holds no more requests on one connection.
-    assert(constants.h2_streams_max <= client.constants.limits.requests_max);
+    // colibri holds no more requests on one connection, and no deeper pipeline.
+    assert(constants.streams_max <= client.constants.limits.requests_max);
+    assert(constants.streams_max <= colibri.h11.constants.limits.pipeline_depth_max);
 }
 
 /// What the main thread gives each worker.

@@ -92,11 +92,12 @@ fn load(io: std.Io, options: *const arguments.Options, out: *Writer, err: *Write
         return constants.exit_usage;
     };
     const context: files.run.Context = .{ .io = io, .out = out, .err = err };
-    return switch (options.protocol) {
-        .h11 => files.run.run(worker.H11Worker, .h11, &context, options, &parsed, address),
-        .h2 => files.run.run(worker.H2Worker, .h2, &context, options, &parsed, address),
+    const protocol: worker.Protocol = switch (options.protocol) {
+        .h11 => .h11,
+        .h2 => .h2,
         .h3 => unreachable,
     };
+    return files.run.run(worker.TcpWorker, protocol, &context, options, &parsed, address);
 }
 
 fn usage_error(err: *Writer, message: []const u8, argument: []const u8) !u8 {

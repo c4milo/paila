@@ -58,8 +58,10 @@ Each term below has one meaning in this project, and the code uses the same word
 - **The preamble.** Before the start, each connection sends one GET and waits for its response.
   So each connection is open, and its TLS handshake is complete, before the plan runs. The
   preamble's requests enter no histogram.
-- **The window.** The requests that the tool may have in flight at once: for h11 one for each
-  connection, and for h2 and h3 `-p` streams for each connection.
+- **The window.** The requests that the tool may have in flight at once: `-p` for each
+  connection, 1 when absent. Over h2 and h3 they are streams. Over h11 they are a pipeline: the
+  connection sends them one after another before the first response (RFC 9112 §9.3.2,
+  decision 18).
 - **The queue.** A request whose planned instant came while its worker's window was full waits in
   that worker's queue, oldest first. The queue holds `queue_requests_max` requests.
 - **The send instant.** The reading of the loop's clock at the start of the tick that hands the
@@ -95,9 +97,10 @@ own hosts run on.
   (colibri decision 159). A worker holds its share of the connections, each a client of its own.
   An h2 pool opens one connection (RFC 9113 §9.1), and a pool holds one QUIC connection, so one
   client is one connection for each protocol.
-- **Three client types.** h11: `.{ .quic = false, .tcp_connections = 1, .requests = 1 }`. h2, in
-  cleartext and over TLS: the same with `.requests` at the streams of a connection. h3:
-  `.{ .quic = true, .tcp_connections = 1, .requests = <streams> }`, with `protocols` that allow h3
+- **Two client types.** h11 and h2, in cleartext and over TLS:
+  `.{ .quic = false, .tcp_connections = 1, .requests = 16 }`, with `protocols` that allow one of
+  the two. A pool of one connection pipelines over h11 (colibri decision 88). h3:
+  `.{ .quic = true, .tcp_connections = 1, .requests = 16 }`, with `protocols` that allow h3
   alone.
 - **The calls.** `init`, `request`, `turn`, `complete`, `shutdown`, `stopped` and `deinit`, and
   the handler's `on_finished` and `on_connected`. The tool calls no other name of the client.
@@ -281,7 +284,7 @@ paila [flags] [<url>]
 | `-z <n>s` | The seconds of the plan. |
 | `-q <rate>` | The requests a second, for all workers together. Required. |
 | `-c <connections>` | The connections. Required. |
-| `-p <streams>` | The streams of each h2 or h3 connection. 1 when absent. |
+| `-p <requests>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
 | `--http2` | h2: prior knowledge for `http`, and ALPN `h2` for `https`. |
 | `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
 | `--cacert <file>` | A PEM bundle of CA certificates, in place of the system's trust store. |
@@ -438,7 +441,7 @@ owner accepted the values below on 2026-12-01.
 | --- | ---: | --- |
 | `workers_max` | 64 | The worker threads. |
 | `connections_max` | 1,024 | `-c`. |
-| `streams_max` | 16 | `-p`: the requests one colibri client connection holds (question 2). |
+| `streams_max` | 16 | `-p`: the requests one colibri client connection holds, and the depth of its h11 pipeline (question 2). |
 | `rate_max` | 10,000,000 | `-q`. |
 | `seconds_max` | 3,600 | `-z`. |
 | `urls_max` | 4,096 | The lines of the URL file. |
@@ -636,6 +639,26 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   - The server's core is at 0.83 at 100,000 req/s under the tool, and at 0.23 under oha. The
     tool sends each request at its planned instant, so each one comes in a read of its own. oha
     sends them in groups.
+- **Step 6b, a pipeline over h11.** The owner asked on 2026-12-02 whether the tool can pipeline
+  (decision 18). **Check:** the runs of step 6 with `-p`, over h11.
+  - Met on 2026-12-02. `-p` over h11 is the depth of each connection's pipeline, and one client
+    type serves h11 and h2. `zig build h11-check` gains the two runs of step 6 with 16 requests
+    on a connection: 4 connections, and one connection against the server that stalls.
+  - Mutations: `-p` over h11 refused, against `zig build test-arguments`; one request on a
+    connection whatever `-p` asks, and a client that holds 8 requests, against `zig build
+    h11-check`. Each is CAUGHT.
+  - **What a trial measured** in the container of step 5, on 8 connections with a pipeline of
+    16. These are not the judge's numbers:
+
+    | Rate, req/s | Reached | Lateness p50 | Lateness p99 | Latency p50 | Latency p99 |
+    | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 160,000 | 159,997 | 22 µs | 97 µs | 66 µs | 360 µs |
+    | 320,000 | 319,989 | 35 µs | 1.17 ms | 110 µs | 1.35 ms |
+    | 500,000 | 499,923 | 59 µs | 936 µs | 149 µs | 1.08 ms |
+    | 800,000 | 799,968 | 113 µs | 60.6 ms | 212 µs | 60.7 ms |
+
+  - With one request on a connection, the server's core fills near 160,000 req/s before the
+    tool does: wrk reaches 140,697 req/s against it. So that run finds no ceiling of the tool.
 - **Step 7, h2 over TLS.** `--insecure` as question 3 rules. **Check:** the checks of step 5, and
   a server with another key ends each request `failed`.
 - **Step 8, h3.** **Check:** the checks of step 5 over h3.

@@ -10,12 +10,15 @@ const worker = @import("worker");
 pub const constants = @import("constants.zig");
 
 const files = struct {
+    pub const entropy = @import("entropy.zig");
     pub const memory = @import("memory.zig");
     pub const resolve = @import("resolve.zig");
     pub const run = @import("run.zig");
     pub const run_progress = @import("run_progress.zig");
     pub const run_summary = @import("run_summary.zig");
+    pub const run_tls = @import("run_tls.zig");
     pub const system_clock = @import("system_clock.zig");
+    pub const trust_store = @import("trust_store.zig");
     pub const usage = @import("usage.zig");
 };
 
@@ -66,38 +69,54 @@ fn start(init: std.process.Init, out: *Writer, err: *Writer) !u8 {
         try out.print("paila {s} (colibri {s})\n", .{ constants.version, constants.colibri_version });
         return constants.exit_ran;
     }
-    return load(init.io, &options, out, err);
+    return load(init, &options, out, err);
 }
 
 /// Reads the URLs, finds the server, and runs the plan.
-fn load(io: std.Io, options: *const arguments.Options, out: *Writer, err: *Writer) !u8 {
-    const bytes = options.url orelse read: {
-        const room = try memory.slice(u8, constants.urls_file_bytes_max);
-        break :read std.Io.Dir.cwd().readFile(io, options.urls_file.?, room) catch |failure| {
-            try err.print("paila: {s}: {t}\n", .{ options.urls_file.?, failure });
-            return constants.exit_usage;
-        };
-    };
+fn load(init: std.process.Init, options: *const arguments.Options, out: *Writer, err: *Writer) !u8 {
+    const io = init.io;
+    const bytes = options.url orelse (try read_urls(io, options.urls_file.?, err)) orelse return constants.exit_usage;
     const paths = try memory.slice([]const u8, urls.constants.urls_max);
     var line: urls.Refusal = .{};
     const parsed = urls.parse(bytes, paths, &line) catch |failure| {
         try err.print("paila: URL {d}: {s}\n", .{ line.line, urls.message(failure) });
         return constants.exit_usage;
     };
-    // What this build speaks: steps 7 and 8 of docs/design.md add TLS and h3.
+    // What this build speaks: step 8 of docs/design.md adds h3.
     if (options.protocol == .h3) return usage_error(err, "this build speaks h11 and h2: h3 is step 8 of docs/design.md", "");
-    if (parsed.origin.scheme == .https) return usage_error(err, "this build speaks cleartext alone: TLS is step 7 of docs/design.md", "");
     const address = files.resolve.address(io, &parsed.origin) catch |failure| {
         try err.print("paila: {s}: {t}\n", .{ parsed.origin.host, failure });
         return constants.exit_usage;
     };
-    const context: files.run.Context = .{ .io = io, .out = out, .err = err };
+    // The program's one random source and one `stdx.crypto.Context`, which each TLS value holds.
+    // Both stay in this frame while the run lasts.
+    var secure: files.entropy.SecureRandom = .{ .io = io };
+    const cpu_features: stdx.platform.CpuFeatures = .detect();
+    const crypto = stdx.crypto.init(cpu_features, secure.random());
+    var tls: ?worker.Tls = null;
+    if (!try files.run_tls.make(io, options, &parsed.origin, init.environ_map, crypto, err, &tls)) return constants.exit_usage;
+    const context: files.run.Context = .{ .io = io, .out = out, .err = err, .cpu_features = cpu_features };
     const protocol: worker.Protocol = switch (options.protocol) {
         .h11 => .h11,
         .h2 => .h2,
         .h3 => unreachable,
     };
-    return files.run.run(worker.TcpWorker, protocol, &context, options, &parsed, address);
+    return files.run.run(worker.TcpWorker, protocol, tls, &context, options, &parsed, address);
+}
+
+/// The whole URL file at `path`, or null once it has printed why the file cannot serve. A read
+/// that fills the room may have left URLs in the file, and the tool skips no URL silently.
+fn read_urls(io: std.Io, path: []const u8, err: *Writer) !?[]const u8 {
+    const room = try memory.slice(u8, constants.urls_file_bytes_max);
+    const bytes = std.Io.Dir.cwd().readFile(io, path, room) catch |failure| {
+        try err.print("paila: {s}: {t}\n", .{ path, failure });
+        return null;
+    };
+    if (bytes.len == room.len) {
+        try err.print("paila: {s}: the file holds over {d} bytes\n", .{ path, room.len - 1 });
+        return null;
+    }
+    return bytes;
 }
 
 fn usage_error(err: *Writer, message: []const u8, argument: []const u8) !u8 {

@@ -20,6 +20,8 @@ pub const Context = struct {
     io: std.Io,
     out: *std.Io.Writer,
     err: *std.Io.Writer,
+    /// The CPU's features, which the program detects once.
+    cpu_features: stdx.platform.CpuFeatures,
 };
 
 /// Runs the plan of `options` against `address` with workers of type `Worker`, and returns the
@@ -27,6 +29,7 @@ pub const Context = struct {
 pub fn run(
     comptime Worker: type,
     protocol: worker_module.Protocol,
+    tls: ?worker_module.Tls,
     context: *const Context,
     options: *const arguments.Options,
     parsed: *const urls.Parsed,
@@ -50,7 +53,8 @@ pub fn run(
             .authority = parsed.origin.authority,
             .address = address,
             .port = parsed.origin.port,
-            .cpu_features = .detect(),
+            .cpu_features = context.cpu_features,
+            .tls = tls,
             .unix_seconds = system_clock.unix_seconds(context.io),
             .start_ns = &start,
         }, options.connections);

@@ -22,6 +22,7 @@ const files = struct {
     pub const cpu_time = @import("cpu_time.zig");
     pub const error_kind = @import("error_kind.zig");
     pub const tally = @import("tally.zig");
+    pub const trust = @import("trust.zig");
     pub const worker_adapter = @import("worker_adapter.zig");
     pub const worker_cycle = @import("worker_cycle.zig");
     pub const worker_exchange = @import("worker_exchange.zig");
@@ -37,6 +38,9 @@ pub const Tally = files.tally.Tally;
 pub const Counters = files.counters.Counters;
 pub const ErrorKind = files.error_kind.ErrorKind;
 pub const bound_of_most = files.counters.bound_of_most;
+/// The TLS value of a run, and the calls that make one (`trust.zig`).
+pub const trust = files.trust;
+pub const Tls = files.trust.Tls;
 pub const no_start = files.worker_phase.no_start;
 
 /// What the main thread names of colibri and Rotor through this module: a server's address, an
@@ -84,6 +88,8 @@ pub const Options = struct {
     address: client.Address,
     port: u16,
     cpu_features: stdx.platform.CpuFeatures,
+    /// How each connection judges the server, or null for cleartext.
+    tls: ?Tls,
     /// The seconds since 1970, which a TLS trust judges dates at.
     unix_seconds: u64,
     /// The start of the plan on the loops' clock. The main thread stores it once each worker's

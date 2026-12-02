@@ -27,6 +27,7 @@ pub const text =
     \\  -h, --help              this text
     \\  -V, --version           the version
     \\
-    \\This build speaks h11 and h2 in cleartext. TLS and h3 are steps 7 and 8 of docs/design.md.
+    \\This build speaks h11 and h2, in cleartext and over TLS. An https URL is checked against
+    \\the system's trust store, or the bundle of --cacert. h3 is step 8 of docs/design.md.
     \\
 ;

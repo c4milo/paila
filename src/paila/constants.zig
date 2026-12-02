@@ -42,4 +42,20 @@ pub const lookup_addresses_max: u32 = 16;
 /// The exit status: the plan ran, the plan could not start, and a wrong argument.
 pub const exit_ran: u8 = 0;
 pub const exit_not_started: u8 = 1;
+/// The bytes of the CA bundle the program reads: Mozilla's roots take under a quarter of it.
+pub const trust_store_bytes_max: usize = 1 << 20;
+
+/// The variable that names the system's trust store, as OpenSSL reads it.
+pub const trust_store_variable = "SSL_CERT_FILE";
+
+/// Where a system keeps its trust store as one PEM bundle, in the order the program tries them:
+/// Debian and Ubuntu, Fedora and RHEL, openSUSE, and Alpine, macOS and the BSDs. The list is
+/// recalled from Go's `crypto/x509`, and not read from it in this work.
+pub const trust_store_paths = [_][]const u8{
+    "/etc/ssl/certs/ca-certificates.crt",
+    "/etc/pki/tls/certs/ca-bundle.crt",
+    "/etc/ssl/ca-bundle.pem",
+    "/etc/ssl/cert.pem",
+};
+
 pub const exit_usage: u8 = 2;

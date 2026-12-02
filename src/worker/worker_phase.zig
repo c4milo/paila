@@ -31,9 +31,11 @@ pub fn open(worker: anytype) !void {
             .pool = .{
                 .cpu_features = options.cpu_features,
                 .authority = options.authority,
+                .tls = options.tls,
                 .protocols = switch (options.protocol) {
                     .h11 => .{ .h2 = false, .h3 = false },
-                    // In cleartext, a client that speaks h2 alone starts with its preface (RFC 9113 §3.3).
+                    // In cleartext, a client that speaks h2 alone starts with its preface (RFC 9113
+                    // §3.3). Over TLS, the pool offers the one protocol in ALPN (RFC 7301 §3.1).
                     .h2 => .{ .h11 = false, .h3 = false },
                 },
             },

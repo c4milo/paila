@@ -300,12 +300,19 @@ paila [flags] [<url>]
 - With neither `--http2` nor `--http-version`, the tool speaks h11.
 - **Trust (decision 9).** For an `https` URL the tool verifies each server:
   - By default against the operating system's trust store. The tool reads the file that
-    `SSL_CERT_FILE` names, or else the first of `trust_store_paths` that exists. The server
-    name is the URL's host, and the dates are judged at the system's clock.
-  - With `--cacert`, against that bundle in place of the system's.
+    `SSL_CERT_FILE` names, or else the first of `trust_store_paths` that it can read. An empty
+    `SSL_CERT_FILE` names none. The server name is the URL's host, and the dates are judged at
+    the system's clock.
+  - With `--cacert`, against that bundle in place of the system's. A named bundle that cannot
+    be read stops the run: no other stands in for it.
+  - A bundle holds `trust_store_bytes_max` bytes and 256 certificates at most, which is
+    colibri's `tls.constants.limits.anchors_max`.
   - With `--pin` too, the chain must also carry a pinned key.
   - With `--insecure`, by the pinned keys alone. `--insecure` with no `--pin` stops with a
     message that says so.
+  - A chain is checked against a DNS name of the certificate, and against no address. So an
+    `https` URL whose host is an address needs `--insecure --pin`, and the run stops otherwise.
+  - The run resumes no session, so a client keeps no ticket.
 - **The host.** A URL's host is an IP address or a name. The tool resolves a name once, at the
   start, with the system's resolver, and each connection goes to the first address.
 - The tool refuses an unknown flag, a flag given twice with two values, and a value outside its
@@ -661,6 +668,42 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
     tool does: wrk reaches 140,697 req/s against it. So that run finds no ceiling of the tool.
 - **Step 7, h2 over TLS.** `--insecure` as question 3 rules. **Check:** the checks of step 5, and
   a server with another key ends each request `failed`.
+  - Met on 2026-12-02, in the container of step 5, for h11 and h2. Each client gets one TLS
+    value, with the program's one `stdx.crypto.Context` over the system's entropy. A pool offers
+    the one protocol of the run in ALPN. `zig build h11-tls-check` and `zig build h2-tls-check`
+    run `tools/run_check.sh` against `stall_server --tls`, which holds the test-only identity of
+    `tools/testdata/tls/`. Each runs the version route, the run of 16 requests on a connection
+    and check 2 with `--cacert`, and these runs of the trust:
+    - `--insecure --pin` with an address as the host: each request gets 200.
+    - A pin of another key, under `--insecure` and beside the anchors: the plan does not start.
+    - The anchors and the right pin: each request gets 200.
+    - The system's trust store, which does not hold the test CA: the plan does not start.
+    - A chain check with an address as the host, a bundle that is a key, and a bundle that
+      does not exist: each stops with status 2 and its message.
+  - A server with another key fails each connection's preamble, so the plan does not start and
+    no request ends `failed`: the check holds that form.
+  - Under `zig build test` the four protocol checks run after each other step. One run failed
+    check 2's times while a module compiled beside it.
+  - The step found two reads that cut a file silently: Zig's `readFile` returns the part that
+    fits its buffer. A CA bundle and a URL file that fill their rooms now stop the run.
+  - Mutations, each CAUGHT. Against `zig build test-paila`: the environment's store before
+    `--cacert`; an empty variable that names a store; a bundle that fills its room; and a named
+    bundle that falls back to the system's. Against the check of a TLS protocol: a client with
+    no TLS value; anchors that drop their pins; a chain check that takes an address; `--insecure`
+    that checks the chain; a chain checked against another name; and a worker asked for h2 that
+    speaks h11. Against `zig build h11-check`: a URL file that fills its room.
+  - **What the step measured** over h2 with TLS, on 32 connections of 16 streams, as step 6
+    measured. These are a container's numbers, and not the judge's:
+
+    | Rate, req/s | Reached | Lateness p50 | Lateness p99 | Latency p50 | Latency p99 |
+    | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 100,000 | 99,999 | 25 µs | 2.14 ms | 76 µs | 2.71 ms |
+    | 240,000 | 239,978 | 47 µs | 1.36 ms | 395 µs | 2.69 ms |
+    | 320,000 | 319,953 | 147 µs | 1.51 ms | 585 µs | 2.34 ms |
+    | 400,000 | 399,939 | 293 µs | 32.5 ms | 925 µs | 33.6 ms |
+
+  - oha 1.16.0 with `--insecure` against the same server, on 8 connections of 64 streams: it
+    reaches 160,000 req/s with a p50 of 1.04 ms, and 229,399 of 240,000.
 - **Step 8, h3.** **Check:** the checks of step 5 over h3.
 - **Step 9, `--progress`.** **Check:** the counters agree with the final report, and check 5 on
   the judge.

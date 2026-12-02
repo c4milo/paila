@@ -3,9 +3,10 @@
 //! request over that version alone, and 505 to another. It serves h11 and h2 in cleartext on colibri's own loop,
 //! binds a port that the system chooses, and prints `listening on port <port>`.
 //!
-//!   stall_server [<stall ms> [<period ms>]]
+//!   stall_server [--tls] [<stall ms> [<period ms>]]
 //!
-//! With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
+//! With `--tls` it serves h11 and h2 over TLS, as ALPN selects, under the test-only identity of
+//! `tools/testdata/tls/`. With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
 //! inside a route, so no connection is read or answered while it lasts. This program is
 //! developer tooling: paila never links it, so it may read a clock.
 const std = @import("std");
@@ -55,6 +56,12 @@ const routes = .{
 const Router = server.Router(App, routes, .{ .requests = requests, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
 const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = 0 }, .private);
 
+/// The test-only identity: the leaf's certificate and then the CA's, and the leaf's key.
+const identity_chain_pem = @embedFile("testdata/tls/identity.chain.pem");
+const identity_key_pem = @embedFile("testdata/tls/identity.key.pem");
+/// The memory of each connection's TLS session.
+var tls_buffer: [server.Config.tls_buffer_len(connections)]u8 = undefined;
+
 var router: Router align(@alignOf(Router)) = undefined;
 var http_server: Server align(@alignOf(Server)) = undefined;
 var app: App align(@alignOf(App)) = undefined;
@@ -62,7 +69,10 @@ var app: App align(@alignOf(App)) = undefined;
 pub fn main(init: std.process.Init) !void {
     var arguments = std.process.Args.Iterator.init(init.minimal.args);
     _ = arguments.next();
-    const stall_ms = if (arguments.next()) |text| try std.fmt.parseInt(u32, text, 10) else 0;
+    var first = arguments.next();
+    const with_tls = if (first) |text| std.mem.eql(u8, text, "--tls") else false;
+    if (with_tls) first = arguments.next();
+    const stall_ms = if (first) |text| try std.fmt.parseInt(u32, text, 10) else 0;
     const period_ms = if (arguments.next()) |text| try std.fmt.parseInt(u32, text, 10) else period_ms_default;
     if (period_ms == 0 or stall_ms >= period_ms) return error.StallNotShorterThanPeriod;
     app = .{
@@ -72,11 +82,15 @@ pub fn main(init: std.process.Init) !void {
         .period_ns = @as(i96, period_ms) * ns_per_ms,
     };
     router.init();
+    const cpu_features: stdx.platform.CpuFeatures = .detect();
+    // This thread runs the TLS sessions.
+    _ = stdx.platform.set_data_independent_timing(cpu_features, true);
     try http_server.init(&.{
         .host = "127.0.0.1",
         .port = 0,
+        .identity = if (with_tls) .{ .chain = identity_chain_pem, .key = identity_key_pem } else null,
         .unix_seconds = @intCast(std.Io.Clock.real.now(init.io).toSeconds()),
-        .engine = .{ .cpu_features = .detect() },
+        .engine = .{ .tls_buffer = if (with_tls) &tls_buffer else &.{}, .cpu_features = cpu_features },
     }, &router, &app);
     defer http_server.deinit();
 

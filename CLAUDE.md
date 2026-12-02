@@ -24,7 +24,8 @@ If you are about to do something a document refused, say so and stop. Do not rev
    unanswered, and the output counts each (design §2, INV-1).
 3. **An instant is a value.** `histogram`, `plan`, `arguments`, `urls`, `verdict` and `report`
    read no clock, make no system call and allocate nothing. A worker takes each instant from its
-   loop. The `determinism` lint rule names the two files that may read a clock.
+   loop. The `determinism` lint rule names the files that may read a clock or a random source:
+   two read a clock, and one holds the entropy of the TLS sessions.
 4. **No allocation after the start.** The main thread maps each worker's memory once. The
    `heap` lint rule names the one file that maps.
 5. **Workers share nothing.** A worker owns its loop, its connections, its queue and its
@@ -82,8 +83,9 @@ test-<module>`.
 - `src/<module>/` is one Zig module, whose root is `src/<module>/<module>.zig`. Design §4 is the
   graph. A module can `@import` only what the build gives it.
 - Each module owns its `constants.zig`.
-- `tools/` holds paila's configuration of pepegrillo's lint, complexity score and commit linter.
-  The program never links it.
+- `tools/` holds paila's configuration of pepegrillo's lint, complexity score and commit linter,
+  and the protocol checks with their test-only server and its TLS identity. The program never
+  links it.
 - `docs/` is the design set.
 
 ## Ask before
@@ -100,16 +102,19 @@ Change this section when a step adds or renames a command.
 
 - Build: `zig build`. `-Drelease` builds ReleaseSafe; assertions stay on.
 - Test: `zig build test` runs the lint, the format check, the hook check, each module's tests,
-  the tools' own tests, `zig build h11-check` and `zig build h2-check`. `zig build
-  test-<module>` and `zig build test-tools` run one target alone.
-- Protocol checks: `zig build h11-check` and `zig build h2-check` build the program and
-  `tools/stall_server.zig`, a test-only server on colibri's own loop, and run
+  the tools' own tests, and last the four protocol checks. `zig build test-<module>` and `zig
+  build test-tools` run one target alone.
+- Protocol checks: `zig build h11-check`, `h2-check`, `h11-tls-check` and `h2-tls-check` build
+  the program and `tools/stall_server.zig`, a test-only server on colibri's own loop, and run
   `tools/run_check.sh <paila> <stall_server> <protocol>`. The script runs the program over that
   protocol against the server and holds each run's JSON to `tools/run_check.py`: INV-1, each
-  end of a request, the version spoken, and check 2 of design §14. It needs bash and python3,
-  binds ports that the system chooses, and takes about 30 s for each protocol. `h2-check` runs
-  after `h11-check`, since check 2 holds a run to times. Measure a mutation of `src/worker` or
-  `src/paila` against the check of its protocol. `zig build stall-server` installs the server.
+  end of a request, the version spoken, and check 2 of design §14. Over TLS the server holds
+  the test-only identity of `tools/testdata/tls/`, and the script runs the checks of the trust.
+  It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each
+  protocol. Each check runs after the one before it, and under `zig build test` after each
+  other step, since check 2 holds a run to times. Measure a mutation of `src/worker` or
+  `src/paila` against the check of its protocol, or run the script on the installed programs.
+  `zig build stall-server` installs the server.
 - Run: `zig build -Drelease` installs `zig-out/bin/paila`. A number comes from a `-Drelease`
   build alone, with the machine written beside it.
 - Lint: `zig build lint` scores cognitive complexity over `build.zig`, `build`, `src` and

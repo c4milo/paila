@@ -66,6 +66,7 @@ pub fn run(
             .method = options.method_named(),
             .headers = context.parts.headers,
             .body = context.parts.body,
+            .grpc = options.grpc,
             .address = address,
             .port = parsed.origin.port,
             .cpu_features = context.cpu_features,

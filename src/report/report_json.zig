@@ -6,6 +6,7 @@ const assert = std.debug.assert;
 const histogram = @import("histogram");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
+const grpc = @import("report_grpc.zig");
 const report = @import("report.zig");
 const verdict = @import("verdict");
 
@@ -109,6 +110,7 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print("    \"requests\": {{ \"planned\": {d}, \"sent\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d}, \"queued\": {d} }},\n", .{
         counts.planned, counts.sent, counts.answered, counts.failed, counts.refused, counts.unanswered, counts.queued,
     });
+    try grpc.json(if (result.grpc) |*counted| counted else null, writer);
     try lateness(result, writer);
     const warmup = &result.warmup;
     try writer.print("    \"warmup\": {{ \"seconds\": {d}, \"requests\": {{ \"planned\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d} }} }},\n", .{

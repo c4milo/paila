@@ -1,6 +1,7 @@
 //! A test-only server for check 2 of docs/design.md §14: it answers `GET /ok` with 200 and
 //! `ok\n`, and stops for a time once a period. `GET /h11`, `GET /h2` and `GET /h3` answer the
-//! same to a request over that version alone, and 505 to another. It serves h11 and h2 in
+//! same to a request over that version alone, and 505 to another. `POST /grpc` and
+//! `POST /grpc-unavailable` answer gRPC calls (decision 31). It serves h11 and h2 in
 //! cleartext on colibri's own loop, and prints `listening on port <port>`.
 //!
 //!   stall_server [--tls] [--port <port>] [<stall ms> [<period ms>]]
@@ -61,6 +62,8 @@ const routes = .{
         .{ .get, "/h3", h3_alone },
         .{ .post, "/post", post_checked },
         .{ .put, "/post", post_checked },
+        .{ .post, "/grpc", grpc_call },
+        .{ .post, "/grpc-unavailable", grpc_unavailable },
     },
 };
 /// The bytes of the body and of the headers that `/post` reads.
@@ -194,6 +197,39 @@ fn h3_alone(state: *App, context: *server.RequestContext, request: *const server
 
 fn other_version(response: *server.Response) !void {
     response.status = .http_version_not_supported;
+    try response.end();
+}
+
+/// The bytes before a gRPC message: its Compressed-Flag and its Message-Length (gRPC's "gRPC over
+/// HTTP2", "Requests", Length-Prefixed-Message), and the longest message `/grpc` reads.
+const grpc_prefix_bytes = 5;
+const grpc_message_bytes_max = 64;
+/// One empty message, the answer of `/grpc`.
+const grpc_empty_message = [_]u8{0} ** grpc_prefix_bytes;
+
+/// Answers a gRPC call with one empty message and, in its trailers, grpc-status 0 when the call
+/// was one, and 3, INVALID_ARGUMENT, when it was not (gRPC's "gRPC over HTTP2", "Responses"). A
+/// call is a POST of a content type that starts with `application/grpc`, with `te: trailers`,
+/// whose body is one Length-Prefixed-Message (its "Requests").
+fn grpc_call(_: *App, _: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    var held: [grpc_prefix_bytes + grpc_message_bytes_max]u8 = undefined;
+    const len = try request.body.readSliceShort(&held);
+    const typed = request.headers.find("content-type");
+    const te = request.headers.find("te");
+    const framed = len >= grpc_prefix_bytes and held[0] == 0 and
+        std.mem.readInt(u32, held[1..grpc_prefix_bytes], .big) == len - grpc_prefix_bytes;
+    const call = framed and typed != null and std.mem.startsWith(u8, typed.?.value, "application/grpc") and
+        te != null and std.mem.eql(u8, te.?.value, "trailers");
+    try response.header("content-type", "application/grpc");
+    try response.body().writeAll(&grpc_empty_message);
+    try response.trailers(&.{.{ .name = "grpc-status", .value = if (call) "0" else "3" }});
+}
+
+/// Answers with grpc-status 14, UNAVAILABLE, in its head alone: a Trailers-Only response (gRPC's
+/// "gRPC over HTTP2", "Responses").
+fn grpc_unavailable(_: *App, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    try response.header("content-type", "application/grpc");
+    try response.header("grpc-status", "14");
     try response.end();
 }
 

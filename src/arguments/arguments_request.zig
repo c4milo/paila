@@ -63,6 +63,28 @@ fn add_named(options: *Options, name: []const u8, value: []const u8) ParseError!
     assert(options.headers_count <= constants.headers_max);
 }
 
+/// The content type of a gRPC call, and the start of each other one that gRPC names (gRPC's
+/// "gRPC over HTTP2", "Requests", Content-Type).
+const grpc_content_type = "application/grpc";
+const grpc_method = "POST";
+
+/// The checks of `--grpc` (decision 31), once each flag is read. A call with no content type
+/// gets `application/grpc`.
+pub fn require_grpc(options: *Options) ParseError!void {
+    if (!options.grpc) return;
+    // gRPC's "gRPC over HTTP2", "Outline": gRPC runs over HTTP/2 framing, which h3 also carries.
+    if (options.protocol == .h11) return error.GrpcOverH11;
+    // gRPC's "gRPC over HTTP2", "Requests": the method of a call is POST.
+    if (options.method) |method| if (!std.mem.eql(u8, method, grpc_method)) return error.GrpcMethod;
+    for (0..options.headers_count) |index| {
+        if (!std.mem.eql(u8, options.header_name(index), "content-type")) continue;
+        // gRPC's "Requests": Content-Type is "application/grpc" [("+proto" / "+json" / {custom})].
+        if (!std.mem.startsWith(u8, options.header_value(index), grpc_content_type)) return error.GrpcContentType;
+        return;
+    }
+    try add_named(options, "content-type", grpc_content_type);
+}
+
 /// The DEL control (RFC 9110 §5.5), which no field value holds.
 const delete = 0x7f;
 
@@ -119,4 +141,34 @@ test "decision 24: a run holds 16 headers, and refuses one more" {
     for (0..constants.headers_max) |_| try add_header(&options, "x-one: 1");
     try testing.expectError(error.TooManyHeaders, add_header(&options, "x-one: 1"));
     try testing.expectError(error.TooManyHeaders, add_content_type(&options, "a/b"));
+}
+
+test "decision 31: --grpc speaks h2 unless h3 is named, and refuses h11" {
+    var refusal: arguments.Refusal = .{};
+    const base = [_][]const u8{ "-r", "1", "-d", "1s", "-c", "1", "--grpc", "http://h/s.Service/Call" };
+    const plain = try arguments.parse(&base, &refusal);
+    try testing.expect(plain.grpc);
+    try testing.expectEqual(arguments.Protocol.h2, plain.protocol);
+    try testing.expectEqualStrings("POST", plain.method_named());
+    try testing.expectEqual(1, plain.headers_count);
+    try testing.expectEqualStrings("content-type", plain.header_name(0));
+    try testing.expectEqualStrings("application/grpc", plain.header_value(0));
+    try testing.expectEqual(arguments.Protocol.h3, (try arguments.parse(&(base ++ .{ "--http-version", "3" }), &refusal)).protocol);
+    try testing.expectError(error.GrpcOverH11, arguments.parse(&(base ++ .{ "--http-version", "1.1" }), &refusal));
+    const none = try arguments.parse(&.{ "-r", "1", "-d", "1s", "-c", "1", "http://h/" }, &refusal);
+    try testing.expect(!none.grpc and none.protocol == .h11 and none.headers_count == 0);
+}
+
+test "decision 31: a gRPC call is a POST of a gRPC content type" {
+    var refusal: arguments.Refusal = .{};
+    const base = [_][]const u8{ "-r", "1", "-d", "1s", "-c", "1", "--grpc", "http://h/s.Service/Call" };
+    const typed = try arguments.parse(&(base ++ .{ "-X", "POST", "--content-type", "application/grpc+proto" }), &refusal);
+    try testing.expectEqual(1, typed.headers_count);
+    try testing.expectEqualStrings("application/grpc+proto", typed.header_value(0));
+    try testing.expectError(error.GrpcMethod, arguments.parse(&(base ++ .{ "-X", "GET" }), &refusal));
+    try testing.expectError(error.GrpcContentType, arguments.parse(&(base ++ .{ "--content-type", "application/json" }), &refusal));
+    // The content type it adds counts among the 16 headers.
+    const full = [_][]const u8{ "-H", "x-a: 1" } ** constants.headers_max;
+    try testing.expectError(error.TooManyHeaders, arguments.parse(&(base ++ full), &refusal));
+    try testing.expectError(error.UnknownFlag, arguments.parse(&(base ++ .{"--grpc=1"}), &refusal));
 }

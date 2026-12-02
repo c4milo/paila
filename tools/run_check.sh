@@ -250,6 +250,24 @@ posted_runs() {
   refused 2 "the file holds over $body_bytes_max bytes" "${trust[@]}" --body-file "$scratch/long.bin" -r 200 -d 1s "${shape[@]}" "$origin:$port/post"
 }
 
+# gRPC calls (decision 31): over h2 and h3, each response's grpc-status counts, from its trailers
+# or from its head alone. Over h11 the tool refuses --grpc.
+grpc_runs() {
+  window 2
+  if [ "$spoken" = h11 ]; then
+    refused 2 "gRPC runs over h2 or h3" --grpc --http-version 1.1 -r 200 -d 1s "${shape[@]}" "$origin:$port/grpc"
+    return
+  fi
+  run -r 200 -d 1s "${shape[@]}" --grpc --body "a gRPC message" --format json "$origin:$port/grpc" >"$scratch/grpc.json"
+  python3 "$check" grpc "$scratch/grpc.json" 200 0
+  # A warm-up's calls count in no status (decision 23).
+  run -r 200 -d 1s --warmup 1s "${shape[@]}" --grpc --format json "$origin:$port/grpc-unavailable" >"$scratch/grpc_head.json"
+  python3 "$check" grpc "$scratch/grpc_head.json" 200 14
+  # A server that answers no gRPC status: `/post` answers 400 to the call.
+  run -r 200 -d 1s "${shape[@]}" --grpc --format json "$origin:$port/post" >"$scratch/grpc_none.json"
+  python3 "$check" grpc "$scratch/grpc_none.json" 200 none
+}
+
 # The patterns of a plan's instants (decision 25). Each run's rows hold the requests that the
 # pattern planned in each second.
 pattern_runs() {
@@ -388,6 +406,7 @@ window 4
 run -r 1000 -d 2s --warmup 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/warmed.json"
 python3 "$check" warmed "$scratch/warmed.json" 2000 1000
 posted_runs
+grpc_runs
 pattern_runs
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.

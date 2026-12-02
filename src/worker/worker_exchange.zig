@@ -7,6 +7,7 @@ const colibri = @import("colibri");
 const plan = @import("plan");
 const constants = @import("constants.zig");
 const ErrorKind = @import("error_kind.zig").ErrorKind;
+const grpc_status = @import("grpc_status.zig");
 
 const client = colibri.client;
 
@@ -64,8 +65,13 @@ pub fn hand(worker: anytype, connection: anytype, send: *const plan.Send, preamb
     slot.sent_ns = 0;
     const options = &worker.options;
     slot.request = .{ .method = options.method, .path = options.paths[send.url], .headers = options.headers, .body = options.body };
-    // An empty headers buffer drops the response's headers, which the tool does not read.
+    // An empty headers buffer drops the response's headers, which the tool reads under --grpc
+    // alone (decision 31). A trailers buffer also makes the request carry `te: trailers`.
     slot.response = .{ .body = &slot.body };
+    if (options.grpc) {
+        slot.response.headers = .{ .buffer = &slot.headers };
+        slot.response.trailers = .{ .buffer = &slot.trailers };
+    }
     if (send.queued and !preamble and worker.tally.measured(send.planned_ns)) worker.tally.queue_wait.record(worker.now_ns - send.planned_ns);
     slot.id = connection.client.request(&slot.request, &slot.response) catch {
         slot.state = .free;
@@ -127,6 +133,7 @@ pub fn finished(worker: anytype, connection: anytype, ended: client.Finished) vo
     worker.tally.count_end(slot.planned_ns, if (answered) .answered else .failed);
     if (answered) {
         answered_at(worker, slot, state == .sent, @intFromEnum(ended.response.status));
+        if (worker.options.grpc and worker.tally.measured(slot.planned_ns)) worker.tally.count_grpc(grpc_status.of(ended.response));
     } else worker.tally.count_error_at(slot.planned_ns, .of(ended.response.result));
     const next = worker.pacer.finished(connection.index, if (answered) .answered else .failed) orelse return;
     dispatch(worker, next);

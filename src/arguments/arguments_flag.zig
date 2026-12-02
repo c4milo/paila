@@ -28,6 +28,7 @@ pub const Flag = enum {
     content_type,
     body,
     body_file,
+    grpc,
     http_version,
     pin_only,
     cacert,
@@ -67,6 +68,7 @@ pub const Flag = enum {
         .{ "--content-type", .content_type },
         .{ "--body", .body },
         .{ "--body-file", .body_file },
+        .{ "--grpc", .grpc },
         .{ "--http-version", .http_version },
         .{ "--pin-only", .pin_only },
         .{ "--cacert", .cacert },
@@ -96,7 +98,7 @@ pub const Flag = enum {
             .cacert, .pin, .workers, .cpus, .format, .color, .progress => true,
             .method, .header, .content_type, .body, .body_file => true,
             .bursts, .arrivals, .seed, .ramp_to, .timeout => true,
-            .pin_only, .busy_poll, .help, .version => false,
+            .pin_only, .busy_poll, .grpc, .help, .version => false,
         };
     }
 };
@@ -135,15 +137,17 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .color => options.color = try value_module.color_of(value),
         .progress => options.progress = try value_module.progress_of(value),
         .pin_only => options.pin_only = true,
+        .grpc => options.grpc = true,
         .busy_poll => options.busy_poll = true,
         .help => options.help = true,
         .version => options.version = true,
     }
 }
 
-/// The protocol that `--http-version` names: h11 with none.
-pub fn protocol_chosen(seen: *const Seen) Protocol {
-    return seen.http_version orelse .h11;
+/// The protocol that `--http-version` names. With none, h11, or h2 for `--grpc`, since gRPC runs
+/// over HTTP/2 (gRPC's "gRPC over HTTP2", "Outline").
+pub fn protocol_chosen(seen: *const Seen, grpc: bool) Protocol {
+    return seen.http_version orelse if (grpc) .h2 else .h11;
 }
 
 const testing = std.testing;

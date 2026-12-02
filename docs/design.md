@@ -328,6 +328,7 @@ paila [flags] [<url>]
 | `--content-type <type>` | The header `content-type`. It counts among the 16. |
 | `--body <text>` | The body of each request, as given. |
 | `--body-file <file>` | The body of each request, from a file of 1 MiB at most. Not with `--body`. |
+| `--grpc` | Each request is a gRPC call (decision 31): a POST over h2, or h3 when it is named, of `content-type: application/grpc` unless `--content-type` names another gRPC type, with `te: trailers`. Its body is the message of `--body` or `--body-file`, framed as one gRPC message, or an empty one. Each response's `grpc-status` counts. Not with `--http-version 1.1`. |
 | `--cacert <file>` | A PEM bundle of CA certificates, in place of the system's trust store. |
 | `--pin <sha256>` | The SHA-256 of a server key's SubjectPublicKeyInfo, in hex. It may repeat. |
 | `--pin-only` | Judge no chain, date or name, and trust the keys that `--pin` names. |
@@ -434,6 +435,7 @@ units, and `bench/report_latency.py` reads them unchanged:
       "planned": 200000, "sent": 200000, "answered": 200000,
       "failed": 0, "refused": 0, "unanswered": 0, "queued": 0
     },
+    "grpcStatusDistribution": null,
     "fromSendPercentiles": {
       "p50": 0.000097, "p99": 0.000291, "p99.9": 0.000860, "max": 0.002098
     },
@@ -507,6 +509,10 @@ exact bytes of one fixed result: each time has nine digits after the point.
   (decision 26).
 - `method`, `headers` and `bodyBytes` say what each request carried: its method, the count of
   its headers of the command line, and the bytes of its body (decision 24).
+- `grpcStatusDistribution` is `null` for a run with no `--grpc`. Under `--grpc` it holds each
+  gRPC status with a count over 0, as `{ "0": 1490, "3": 10 }`, and `none` for the answered
+  requests whose response carried no `grpc-status` of 0 to 16 (decision 31). A request whose
+  response did not arrive whole counts in `errorDistribution`, as before.
 - `warmup` holds the seconds of `--warmup` and how their requests ended. No other member
   holds them, but `perSecond`: `requests`, `summary`, each percentile and each histogram count
   the measured seconds alone, and `summary.total` starts at the first of them (decision 23).
@@ -557,6 +563,9 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
   timeout of `-t` when the run has one.
 - A run whose request is no plain GET has a `request` line under the first: its method, its
   headers of the command line and the bytes of its body.
+- A run with `--grpc` has a `grpc` line under `status`: each gRPC status with a count, by its
+  number and its name, as `0 OK: 1,490, 3 INVALID_ARGUMENT: 10`, and `none` for the responses
+  with no status (decision 31).
 - `queue` gives the p99 wait of the requests that left the queue. A request that the drain's end
   found in the queue never left it: when no request left, the line says so (decision 27).
 - With `--warmup`, a `warm-up` line follows `reached`: its seconds, its requests and those
@@ -617,6 +626,7 @@ owner accepted the values below on 2026-12-01.
 | `queue_requests_max` | 262,144 | One worker's queue: 4 MiB. |
 | `requests_max` | 870,000,000,000 | One plan: the most rate for a day and a warm-up. |
 | `response_body_bytes_max` | 16,384 | One response's body. |
+| `grpc_section_bytes_max` | 4,096 | The header section, and the trailer section, of one gRPC response that a slot holds under `--grpc`. A section past it ends the request `too_large` (decision 31). |
 | `start_margin_ns` | 10 ms | From the last preamble's end to the start. |
 | `preamble_ns_max` | 10 s | The preamble, which is colibri's connect bound. |
 | `drain_ns_max` | 5 s | The wait for responses after the last planned instant. |
@@ -1114,6 +1124,30 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     new names; `-d` that names the body; `-s` and `-X` that name nothing; `--progress` that takes
     no value; and an empty form for `--progress`. Against `test-paila`: `--progress lines` that
     draws the live line. Against `h11-check`: `--progress lines` that prints nothing.
+  - **11j, gRPC calls (decision 31).** The owner asked for gRPC on 2026-12-02, after a load of
+    connect-zig's ELIZA server counted each failed gRPC call as a 200. `--grpc` sends each
+    request as a gRPC call over h2 or h3, and the output counts each response's `grpc-status`.
+    **Check:** the unit tests of `arguments`, `paila`, `worker` and `report`. In the protocol
+    checks over h2, h2 over TLS and h3, the test server's `POST /grpc` answers grpc-status 0 in
+    its trailers to a call that carries `application/grpc`, `te: trailers` and one framed message,
+    and 3 to another. Its `POST /grpc-unavailable` answers 14 in its head alone. `/post` answers
+    no gRPC status. Each run's `grpcStatusDistribution` must hold each request in that code, or
+    in `none`. Over h11 `--grpc --http-version 1.1` must stop with status 2. A run against
+    connect-zig's ELIZA server, by hand, counted `0 OK` over h2 and h3 for a sentence, and `3
+    INVALID_ARGUMENT` for an empty one.
+    Met on 2026-12-02, in the container of step 5: each check passed over h11, h2, h11 over TLS,
+    h2 over TLS and h3.
+    Mutations, each CAUGHT. Against `test-worker`: the head's status over the trailers'; no
+    status read from a head alone; a code of 17 taken; a missing status counted as OK; a merge
+    that drops the codes or the missing statuses. Against `test-paila`: a body sent unframed, a
+    length written least significant byte first, and a Compressed-Flag of 1. Against
+    `test-arguments`: no content type added, h11 with no version, h11 taken, a GET taken,
+    another content type taken, and a call with no body sent as a GET. Against `test-report`:
+    the JSON's `none` dropped, its member always null, and no text line or terminal row.
+    Against `h2-check`: no status counted, no room for the trailers or for the head, a summary
+    that passes no counts, workers never told of `--grpc`, and a warm-up's calls counted. The
+    last was NOT CAUGHT until a gRPC run of the check took a warm-up. A loop that refused each
+    byte that is no digit was NOT CAUGHT, since the parse refuses those bytes too: it is gone.
 
 ## 14. The checks the tool must pass
 

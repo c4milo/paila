@@ -55,6 +55,10 @@ pub const Tally = struct {
     /// The instant a request left the queue minus its planned instant.
     queue_wait: Histogram,
     statuses: [constants.status_codes]u64,
+    /// Under `--grpc`, the answered requests of each gRPC status, and those whose response
+    /// carried no status that is a code (decision 31).
+    grpc_statuses: [constants.grpc_codes]u64,
+    grpc_missing: u64,
     errors: [ErrorKind.count]u64,
     /// The requests of the measured seconds, and of the warm-up before them, which no histogram
     /// and no other count of the tally holds (decision 23).
@@ -98,6 +102,8 @@ pub const Tally = struct {
         tally.send_lateness_not_queued.init();
         tally.queue_wait.init();
         tally.statuses = @splat(0);
+        tally.grpc_statuses = @splat(0);
+        tally.grpc_missing = 0;
         tally.errors = @splat(0);
         tally.counts = .{};
         tally.sent = 0;
@@ -178,6 +184,8 @@ pub const Tally = struct {
         tally.send_lateness_not_queued.merge(&other.send_lateness_not_queued);
         tally.queue_wait.merge(&other.queue_wait);
         for (&tally.statuses, &other.statuses) |*count, added| count.* += added;
+        for (&tally.grpc_statuses, &other.grpc_statuses) |*count, added| count.* += added;
+        tally.grpc_missing += other.grpc_missing;
         for (&tally.errors, &other.errors) |*count, added| count.* += added;
         inline for (@typeInfo(plan.Counts).@"struct".fields) |field| {
             @field(tally.counts, field.name) += @field(other.counts, field.name);
@@ -200,6 +208,16 @@ pub const Tally = struct {
 
     pub fn count_status(tally: *Tally, status: u32) void {
         tally.statuses[@min(status, constants.status_codes - 1)] += 1;
+    }
+
+    /// Counts the gRPC status of an answered request: its code, or null for none.
+    pub fn count_grpc(tally: *Tally, code: ?u8) void {
+        const known = code orelse {
+            tally.grpc_missing += 1;
+            return;
+        };
+        assert(known < constants.grpc_codes);
+        tally.grpc_statuses[known] += 1;
     }
 
     /// INV-1 (docs/design.md §2): each planned request ended in one way, and the causes the
@@ -270,6 +288,25 @@ test "design §8: the merge adds each count, and keeps the latest end and the lo
     try testing.expectEqual(12_000, first.preamble_ns);
     try testing.expectEqual(15, first.cpu_ns);
     try testing.expect(first.holds_invariant());
+}
+
+test "decision 31: each gRPC status counts in its code, a missing one apart, and the merge adds both" {
+    first.init(&first_rows);
+    second.init(&second_rows);
+    first.count_grpc(0);
+    first.count_grpc(0);
+    first.count_grpc(16);
+    first.count_grpc(null);
+    second.count_grpc(3);
+    second.count_grpc(null);
+    first.merge(&second);
+    try testing.expectEqual(2, first.grpc_statuses[0]);
+    try testing.expectEqual(1, first.grpc_statuses[3]);
+    try testing.expectEqual(1, first.grpc_statuses[constants.grpc_codes - 1]);
+    try testing.expectEqual(2, first.grpc_missing);
+    var total: u64 = 0;
+    for (first.grpc_statuses) |count| total += count;
+    try testing.expectEqual(4, total);
 }
 
 test "INV-1: a request that ended in no way, or in a way the output does not name, breaks it" {

@@ -37,6 +37,9 @@ pub fn message(err: ParseError) []const u8 {
         error.BurstsTooFast => "the bursts send more than 10,000,000 requests a second",
         error.RateUnderOne => "a rate is 1 request a second or more; for 1 each 2 s, give --bursts 1/2s",
         error.WholeSeconds => "the plan's rows are seconds, so its time is whole seconds",
+        error.GrpcOverH11 => "gRPC runs over h2 or h3: give --http-version 2 or 3, or none",
+        error.GrpcMethod => "a gRPC call is a POST",
+        error.GrpcContentType => "a gRPC call's content type starts with application/grpc",
     };
 }
 

@@ -17,6 +17,15 @@ pub const streams_max: u16 = 16;
 /// The bytes of one response's body. A longer body ends `too_large` (decision 16).
 pub const response_body_bytes_max: u32 = 16_384;
 
+/// The bytes of a gRPC response's header section, and of its trailer section, that one slot
+/// holds (decision 31). colibri copies each field line with its name, its value and 4 bytes, and
+/// ends an exchange whose section does not fit `too_large`. A run without `--grpc` gives colibri
+/// no room, and colibri drops both sections.
+pub const grpc_section_bytes_max: u32 = 4_096;
+
+/// The codes of a gRPC status, 0 to 16 (gRPC's "Status codes and their use in gRPC").
+pub const grpc_codes: u32 = 17;
+
 /// From the last preamble's end to the start of the plan, so each worker reads the start before
 /// it comes.
 pub const start_margin_ns: u64 = 10 * ns_per_ms;

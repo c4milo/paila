@@ -85,6 +85,17 @@ pub const table_values: u32 = 4;
 /// The bytes of one number as the report writes it, a time with its unit or a count with commas.
 pub const number_bytes_max: u32 = 32;
 
+/// The codes of a gRPC status, 0 to 16, and the name of each (gRPC's "Status codes and their use
+/// in gRPC"), which the report writes under `--grpc` (decision 31).
+pub const grpc_codes: u32 = 17;
+pub const grpc_code_names = [_][]const u8{
+    "OK",                 "CANCELLED",           "UNKNOWN",        "INVALID_ARGUMENT",
+    "DEADLINE_EXCEEDED",  "NOT_FOUND",           "ALREADY_EXISTS", "PERMISSION_DENIED",
+    "RESOURCE_EXHAUSTED", "FAILED_PRECONDITION", "ABORTED",        "OUT_OF_RANGE",
+    "UNIMPLEMENTED",      "INTERNAL",            "UNAVAILABLE",    "DATA_LOSS",
+    "UNAUTHENTICATED",
+};
+
 /// The first digit of each class of status: 2xx, 3xx, 4xx and 5xx.
 pub const status_class_success: u32 = 2;
 pub const status_class_redirect: u32 = 3;

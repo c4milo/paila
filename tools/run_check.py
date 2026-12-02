@@ -133,6 +133,19 @@ def posted(data, count, status, method):
         fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
 
 
+def grpc(data, count, code):
+    """A run of gRPC calls (decision 31): each request answered, and each one's grpc-status `code`,
+    or `none` for a response that carried none."""
+    own = data["paila"]
+    answered = own["requests"]["answered"]
+    if own["requests"]["planned"] != count or answered != count:
+        fail(f"the run planned {own['requests']['planned']} and answered {answered} of {count}")
+    if own["grpcStatusDistribution"] != {code: count}:
+        fail(f"grpcStatusDistribution is {own['grpcStatusDistribution']}, and not {{{code!r}: {count}}}")
+    if own["method"] != "POST":
+        fail(f"a gRPC call went as {own['method']}")
+
+
 def patterned(data, name, rows_expected):
     """A run of one pattern (decision 25): each request answered, and each second's row holds
     the requests that the pattern planned in it."""
@@ -336,6 +349,8 @@ def main():
     if mode == "same-plan":
         return same_plan(data, json.loads(pathlib.Path(sys.argv[3]).read_text()))
     # The mode of decision 26 takes a timeout in seconds.
+    if mode == "grpc":
+        return grpc(data, int(sys.argv[3]), sys.argv[4])
     if mode == "timed-out":
         return timed_out(data, int(sys.argv[3]), float(sys.argv[4]))
     count, last = int(sys.argv[3]), int(sys.argv[4])

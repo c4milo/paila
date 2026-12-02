@@ -8,6 +8,7 @@ const verdict = @import("verdict");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
 const paint = @import("report_paint.zig");
+const grpc = @import("report_grpc.zig");
 const report = @import("report.zig");
 const text = @import("report_text.zig");
 
@@ -203,6 +204,7 @@ fn answers(result: *const Result, writer: *Writer) Writer.Error!void {
         try format.count(writer, entry.count);
     }
     try writer.writeAll("\n");
+    if (result.grpc) |*counted| try grpc.painted(counted, writer);
     try paint.label(writer, "errors");
     if (result.errors.len == 0) try paint.painted(writer, .dim, "none");
     for (result.errors, 0..) |entry, index| {

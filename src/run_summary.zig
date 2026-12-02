@@ -103,6 +103,7 @@ pub fn write(
         .send_lateness_not_queued = &sum.send_lateness_not_queued,
         .queue_wait = &sum.queue_wait,
         .statuses = named_statuses(sum, statuses),
+        .grpc = if (options.grpc) .{ .codes = sum.grpc_statuses, .missing = sum.grpc_missing } else null,
         .errors = named_errors(sum, errors),
         .preamble_requests = sum.preamble_requests,
         .preamble_ns = sum.preamble_ns,
@@ -135,6 +136,11 @@ fn environment_of(context: anytype, workers: usize) report.Environment {
     var held = context.environment;
     if (held.worker_cores) |cores| held.worker_cores = cores[0..workers];
     return held;
+}
+
+comptime {
+    // The report names each code that a worker counts (decision 31).
+    std.debug.assert(report.constants.grpc_codes == worker_module.constants.grpc_codes);
 }
 
 /// Each status that a response carried, in rising order.

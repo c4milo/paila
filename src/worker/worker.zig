@@ -21,6 +21,7 @@ const files = struct {
     pub const counters = @import("counters.zig");
     pub const cpu_time = @import("cpu_time.zig");
     pub const error_kind = @import("error_kind.zig");
+    pub const grpc_status = @import("grpc_status.zig");
     pub const placement = @import("placement.zig");
     pub const tally = @import("tally.zig");
     pub const trust = @import("trust.zig");
@@ -120,6 +121,8 @@ pub const Options = struct {
     method: []const u8 = "GET",
     headers: []const Header = &.{},
     body: []const u8 = "",
+    /// `--grpc`: each response's grpc-status counts (decision 31).
+    grpc: bool = false,
     /// The server's address, with port 0, and the origin's port.
     address: client.Address,
     port: u16,
@@ -167,6 +170,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             request: client.Request,
             response: client.Response,
             body: [constants.response_body_bytes_max]u8,
+            /// The response's header and trailer sections, under `--grpc` alone (decision 31).
+            headers: [constants.grpc_section_bytes_max]u8,
+            trailers: [constants.grpc_section_bytes_max]u8,
         };
 
         /// One connection: its client, the sockets and the operations of the adapter, and the

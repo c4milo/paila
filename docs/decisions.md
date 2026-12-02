@@ -39,6 +39,7 @@ recall. A recalled fact was not checked in this work.
 | [28](#decision-28) | A worker wakes before each planned instant, and `--busy-poll` never sleeps | ruled 2026-12-02 |
 | [29](#decision-29) | A terminal gets the report in color, laid out for a person, and a live progress line | ruled 2026-12-02, amended 2026-12-02 |
 | [30](#decision-30) | paila's flags have names of their own | ruled 2026-12-02 |
+| [31](#decision-31) | `--grpc` sends gRPC calls and counts each gRPC status | ruled 2026-12-02 |
 
 ## Decision 1
 
@@ -925,3 +926,42 @@ The alternative refused:
 
 Cost: each script and document that names a flag changes with it. The step records of design §13
 keep the names they ran with.
+
+## Decision 31
+
+**`--grpc` sends gRPC calls and counts each gRPC status.** The owner asked for it on 2026-12-02. A
+load of connect-zig's ELIZA server over gRPC counted 1,500 failed calls as 1,500 responses of
+200, since a gRPC server answers 200 and puts the call's status in `grpc-status`.
+
+1. **The request.** `--grpc` makes each request a gRPC call (gRPC's "gRPC over HTTP2",
+   "Requests"): a POST, over h2 unless `--http-version 3` names h3, with `content-type:
+   application/grpc` unless `--content-type` names another gRPC type, as
+   `application/grpc+proto`. The body of `--body` or `--body-file` is the message, which the
+   tool frames as one Length-Prefixed-Message, uncompressed. With no body the call carries one
+   empty message. The tool reads no schema: the person gives the message's bytes.
+2. **The response.** The tool gives colibri's client room for each response's header section
+   and trailer section, `grpc_section_bytes_max` bytes each, so the request carries `te:
+   trailers`. A call's status is the `grpc-status` of its trailers, or of its head when the
+   server answered with a head alone, a Trailers-Only response. A response with none, or with
+   one that is no code of 0 to 16, counts as `none`.
+3. **The output.** The JSON's `grpcStatusDistribution` holds each code's count, and `null` for a
+   run with no `--grpc`. The text and the terminal have a `grpc` line under `status`. A call
+   with a status other than 0 is still answered: the tool counts what the server said, as it
+   counts a 503, and the verdict reads the same signals.
+4. **Over h11 the tool refuses `--grpc`.** gRPC runs over HTTP/2 framing ("Outline"), and h3
+   carries the same frames.
+
+The alternatives refused:
+
+- **gRPC detected from the content type**, with no flag. A person who loads a gRPC server
+  would then frame the body by hand, and a typo in the type would count no status, silently.
+- **A call with a status other than 0 counted as failed.** `failed` means no response arrived,
+  and a gRPC error is the server's answer. The `grpc` line says how many there were.
+- **Room for each response's sections in every run.** colibri ends an exchange whose section
+  does not fit `too_large`, so a server with long headers would fail requests that a run
+  without `--grpc` reads whole. The room is given under `--grpc` alone.
+- **gRPC-Web and streaming calls.** gRPC-Web puts the status in the body, and a streaming call
+  holds many messages. Each needs another reader, and no consumer has asked for them.
+
+Cost: 8 KiB of mapped memory more for each slot, which a run without `--grpc` never writes, and
+a look for `grpc-status` in each response's sections under `--grpc`.

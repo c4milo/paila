@@ -6,6 +6,7 @@ const assert = std.debug.assert;
 
 pub const constants = @import("constants.zig");
 const flag_module = @import("arguments_flag.zig");
+const request = @import("arguments_request.zig");
 const message_module = @import("arguments_message.zig");
 
 const Flag = flag_module.Flag;
@@ -58,6 +59,8 @@ pub const Options = struct {
     headers_count: u32 = 0,
     body: ?[]const u8 = null,
     body_file: ?[]const u8 = null,
+    /// `--grpc`: each request is a gRPC call, and each response's grpc-status counts (decision 31).
+    grpc: bool = false,
     /// The trust of an `https` run (decision 9).
     /// `--pin-only`: the pinned keys alone, and no chain, date or name.
     pin_only: bool = false,
@@ -82,10 +85,10 @@ pub const Options = struct {
         return options.pins[0..options.pins_count];
     }
 
-    /// The method of each request: the one of `-X`, or POST with a body, or GET.
+    /// The method of each request: the one of `-X`, or POST with a body or `--grpc`, or GET.
     pub fn method_named(options: *const Options) []const u8 {
         if (options.method) |method| return method;
-        return if (options.body != null or options.body_file != null) "POST" else "GET";
+        return if (options.body != null or options.body_file != null or options.grpc) "POST" else "GET";
     }
 
     /// The name of header `index`, in lowercase, and its value.
@@ -132,6 +135,9 @@ pub const ParseError = error{
     ManyUrls,
     RateUnderOne,
     WholeSeconds,
+    GrpcOverH11,
+    GrpcMethod,
+    GrpcContentType,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
@@ -160,8 +166,9 @@ pub fn parse(arguments: []const []const u8, refusal: *Refusal) ParseError!Option
     }
     refusal.* = .{};
     if (options.help or options.version) return options;
-    options.protocol = flag_module.protocol_chosen(&seen);
+    options.protocol = flag_module.protocol_chosen(&seen, options.grpc);
     try require(&options);
+    try request.require_grpc(&options);
     // Bursts set the rate: their requests over their period, and 1 at the least.
     if (options.burst_count > 0) {
         options.rate = @max(1, @as(u64, @intCast(@as(u128, options.burst_count) * constants.ns_per_s / options.burst_period_ns)));

@@ -318,3 +318,19 @@ test "design §11.1: a run with no request planned or none answered writes a rat
     const server = written(&text_buffer, report.write_text, &result);
     try testing.expect(std.mem.find(u8, server, "  limit      the server: 100.0% of the requests waited for a stream or a connection, and 10.0% names the server (the tool: 23.4% late)\n") != null);
 }
+
+test "decision 31: a run with --grpc has its statuses in the JSON, the text and the terminal" {
+    var buffer: [8192]u8 = undefined;
+    var result = fixed_result();
+    var grpc: report.Grpc = .{ .codes = @splat(0), .missing = 1 };
+    grpc.codes[0] = 990;
+    grpc.codes[14] = 6;
+    result.grpc = grpc;
+    const json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "\n    \"grpcStatusDistribution\": { \"0\": 990, \"14\": 6, \"none\": 1 },\n") != null);
+    const plain = written(&buffer, report.write_text, &result);
+    try testing.expect(std.mem.find(u8, plain, "\n  status     200: 996, 503: 1\n  grpc       0 OK: 990, 14 UNAVAILABLE: 6, none: 1\n  errors") != null);
+    const painted = written(&buffer, report.write_terminal, &result);
+    try testing.expect(std.mem.find(u8, painted, "grpc") != null);
+    try testing.expect(std.mem.find(u8, painted, "14 UNAVAILABLE") != null);
+}

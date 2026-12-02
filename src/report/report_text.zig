@@ -4,6 +4,7 @@ const assert = std.debug.assert;
 const histogram = @import("histogram");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
+const grpc = @import("report_grpc.zig");
 const report = @import("report.zig");
 const verdict = @import("verdict");
 
@@ -27,6 +28,10 @@ pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
     try queue_wait(result, writer);
     try writer.writeAll("\n\n  status     ");
     try statuses(result, writer);
+    if (result.grpc) |*counted| {
+        try writer.writeAll("\n  grpc       ");
+        try grpc.text(counted, writer);
+    }
     try writer.writeAll("\n  errors     ");
     try errors(result, writer);
     try connected(result, writer);

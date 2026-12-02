@@ -14,6 +14,7 @@ const files = struct {
     pub const report_text = @import("report_text.zig");
     pub const report_paint = @import("report_paint.zig");
     pub const report_terminal = @import("report_terminal.zig");
+    pub const report_grpc = @import("report_grpc.zig");
 };
 
 /// How the planned requests of a run ended (docs/design.md §2).
@@ -28,6 +29,9 @@ pub const Counts = struct {
     /// The requests that waited in a queue, whatever became of them.
     queued: u64,
 };
+
+/// The answered requests of each gRPC status under `--grpc` (decision 31).
+pub const Grpc = files.report_grpc.Grpc;
 
 /// The responses that carried one status.
 pub const StatusCount = struct { status: u16, count: u64 };
@@ -79,6 +83,9 @@ pub const Result = struct {
     queue_wait: *const histogram.Histogram,
     /// Each status with a response, in rising order, and each cause with a count over 0.
     statuses: []const StatusCount,
+    /// Under `--grpc`, the requests of each gRPC status, and null for a run without it
+    /// (decision 31).
+    grpc: ?Grpc = null,
     errors: []const ErrorCount,
     /// The requests of the preamble, one a connection, and the time they took together.
     preamble_requests: u32,

@@ -34,6 +34,8 @@ pub const text =
     \\  --content-type <type>      the header content-type
     \\  --body <text>              the body of each request
     \\  --body-file <file>         the body of each request, from a file of 1 MiB at most
+    \\  --grpc                     each request is a gRPC call over h2 or h3, whose message is
+    \\                             the body; each response's grpc-status counts
     \\
     \\The trust
     \\  --cacert <file>            a PEM bundle in place of the system's trust store

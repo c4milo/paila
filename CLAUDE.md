@@ -158,6 +158,10 @@ Change this section when a step adds or renames a command.
 - Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
   `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
   pepegrillo's hook, and `zig build test` fails when the two differ.
+- CI: `.github/workflows/ci.yml` runs `zig build test` and `zig build h11-check -Drelease` on
+  GitHub's x86-64 and arm64 Linux runners, on each push to main and each pull request to main. A
+  pull request also runs `zig build lint-commits`. A new check joins `zig build test`, never the
+  workflow file.
 - Packages: the first build fetches colibri, stdx, Rotor, cocuyo and pepegrillo into
   `zig-pkg/`. A bump is `zig fetch --save=<name> git+https://github.com/c4milo/<name>#<commit>`;
   keep `.lazy = true` on pepegrillo, and copy its new hook.

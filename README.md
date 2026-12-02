@@ -1,5 +1,6 @@
 # paila
 
+[![CI](https://github.com/c4milo/paila/actions/workflows/ci.yml/badge.svg)](https://github.com/c4milo/paila/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Zig 0.16](https://img.shields.io/badge/zig-0.16.0-f7a41d.svg)](https://ziglang.org/download/)
 

@@ -955,8 +955,9 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
 No step needs what colibri v0.25.0 lacks: the tool speaks h11, h2 and h3. The bench's shape of
 64 streams on a connection waits for question 2.
 
-What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its commits `bac3087`
-and `56024ad`:
+What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its commits `56d427a`
+and `a6eb267` on colibri's main. The runs below measured the same changes as `bac3087` and
+`56024ad`, before the branch was rebuilt on main:
 
 - `bench/run_latency_paila.sh` builds the tool at a pinned commit, from github.com, which is
   public, so the workflow needs no token (question 1).

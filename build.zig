@@ -174,6 +174,8 @@ fn add_check_run(
     run.addArtifactArg(stall_server);
     run.addArg(protocol);
     run.setCwd(b.path("."));
+    // The script names NO_COLOR for each run it makes (decision 29), so the build leaves it be.
+    run.color = .manual;
     if (previous) |step| run.step.dependOn(step);
     return &run.step;
 }

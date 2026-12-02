@@ -1,0 +1,25 @@
+[1;38;5;231;48;5;99m paila [0m [38;5;245m0.1.0[0m[38;5;245m · [0m[38;5;245mReleaseSafe[0m[38;5;245m · [0m[1;38;5;141mh2[0m[38;5;245m · 8 connections × 16 streams · 2 workers of 4 asked · io_uring[0m
+  [38;5;245mrequest[0m    [1;38;5;231mPOST[0m[38;5;245m · 2 headers of the command line · a body of 1,234 bytes[0m
+
+  [38;5;245moffered[0m    [1m200 req/s[0m[38;5;245m for 5 s · 1,000 requests[0m
+  [38;5;245mreached[0m    [1m191 req/s[0m  [38;5;42m● 997 answered[0m  [38;5;203m● 1 failed[0m  [38;5;215m● 1 refused[0m  [38;5;215m● 1 unanswered[0m
+  [38;5;245mwarm-up[0m    [38;5;245m1 s before them · 200 requests, 199 answered, in no number below[0m
+
+[38;5;240m  ╭────────────────────────────────────────────────────────╮[0m
+[38;5;240m  │ [0m           [38;5;245mp50        p99        p99.9      max        [0m[38;5;240m│
+[0m[38;5;240m  │ [0m[38;5;205mlatency[0m    101 µs     2.10 ms    50.0 ms    50.0 ms    [38;5;240m│
+[0m[38;5;240m  │ [0m[38;5;81mfrom send[0m  96.9 µs    96.9 µs    48.5 ms    48.5 ms    [38;5;240m│
+[0m[38;5;240m  │ [0m[38;5;141mlateness[0m   4.99 µs    19.9 µs    1.50 ms    1.50 ms    [38;5;240m│
+[0m[38;5;240m  ╰────────────────────────────────────────────────────────╯[0m
+  [38;5;245mqueue[0m      8[38;5;245m requests waited[0m[38;5;245m, p99 [0m1.50 ms
+  [38;5;245mconnected[0m  8[38;5;245m at the start · [0m3[38;5;245m after it[0m[38;5;245m · [0m2[38;5;245m requests waited for a new one[0m[38;5;245m · a timeout of [0m2.00 s[38;5;245m from each send[0m
+  [38;5;245mstatus[0m     [38;5;42m200[0m 996  [38;5;203m503[0m 1
+  [38;5;245merrors[0m     [38;5;203mclosed[0m 1  [38;5;203mqueue full[0m 1  [38;5;203mno response[0m 1
+
+  [1;38;5;16;48;5;42m LIMIT · NONE [0m  [38;5;245mneither share reached its limit[0m
+  [38;5;245mwaited[0m     [38;5;203m█[0m[38;5;240m░░░░░░░░░[0m[38;5;245m│[0m[38;5;240m░░░░░░░░░░[0m  [1m1.1%[0m[38;5;245m of [0m10.0%[38;5;245m · [0m11[38;5;245m of [0m1,000[38;5;245m planned found no free stream or connection
+[0m  [38;5;245mlate[0m       [38;5;240m░░░░░░░░░░[0m[38;5;245m│[0m[38;5;240m░░░░░░░░░░[0m  [1m0.2%[0m[38;5;245m of [0m10.0%[38;5;245m · [0m2[38;5;245m of [0m992[38;5;245m own sends left [0m100 µs[38;5;245m late or more
+[0m  [38;5;245mtail[0m       [38;5;141mthe tool's own lateness is 250 µs at p99.9, so the latency past p99 holds it[0m
+
+  [38;5;245mworkers[0m    [38;5;245mCPU [0m0.38, 0.38[38;5;245m of the plan's time[0m[38;5;245m, on cores 2, 3[0m
+  [38;5;245mmachine[0m    [38;5;245mLinux 6.17.0 x86_64 · AMD EPYC 7763 64-Core Processor · 4 cores[0m

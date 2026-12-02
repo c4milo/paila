@@ -16,6 +16,7 @@ const request_parts = @import("request_parts.zig");
 const system_clock = @import("system_clock.zig");
 const progress = @import("run_progress.zig");
 const summary = @import("run_summary.zig");
+const terminal = @import("terminal.zig");
 
 pub const Context = struct {
     io: std.Io,
@@ -27,6 +28,8 @@ pub const Context = struct {
     environment: report.Environment,
     /// What each request carries beside its URL (decision 24).
     parts: request_parts.Parts,
+    /// What the run writes to a terminal (decision 29).
+    forms: terminal.Forms = .{},
 };
 
 /// Runs the plan of `options` against `address` with workers of type `Worker`, and returns the
@@ -74,7 +77,7 @@ pub fn run(
     for (workers, threads) |made, *thread| thread.* = try std.Thread.spawn(.{}, Worker.run, .{made});
 
     const started = store_start(Worker, context, workers, &start, options.connections);
-    if (started and options.progress) progress.watch(Worker, context, workers);
+    if (started and options.progress) progress.watch(Worker, context, workers, options.warmup_seconds + options.seconds);
     for (threads) |thread| thread.join();
     for (workers, 0..) |made, index| {
         const failure = made.failure orelse continue;

@@ -20,6 +20,7 @@ const files = struct {
     pub const run_summary = @import("run_summary.zig");
     pub const run_tls = @import("run_tls.zig");
     pub const system_clock = @import("system_clock.zig");
+    pub const terminal = @import("terminal.zig");
     pub const trust_store = @import("trust_store.zig");
     pub const usage = @import("usage.zig");
 };
@@ -116,6 +117,7 @@ fn load(init: std.process.Init, options: *const arguments.Options, given: []cons
         .err = err,
         .cpu_features = cpu_features,
         .environment = try files.environment.read(io, given, files.system_clock.unix_seconds(io), options.cores()),
+        .forms = files.terminal.forms(io, init.environ_map, options),
     };
     return switch (options.protocol) {
         .h11 => files.run.run(worker.TcpWorker, .h11, tls, &context, options, &parsed, address),

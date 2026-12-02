@@ -16,6 +16,9 @@ pub const Counters = struct {
     lateness_sum_ns: Count = .init(0),
     /// The requests sent whose lateness was under each decade's bound, and past the last.
     lateness_decades: [constants.lateness_decades]Count = @splat(.init(0)),
+    /// The requests answered whose latency was under each decade's bound, and past the last: the
+    /// live progress line reads its p99 from them (decision 29).
+    latency_decades: [constants.lateness_decades]Count = @splat(.init(0)),
 
     /// What the worker holds between two stores: plain counts of its own.
     pub const Local = struct {
@@ -24,6 +27,13 @@ pub const Counters = struct {
         answered: u64 = 0,
         lateness_sum_ns: u64 = 0,
         lateness_decades: [constants.lateness_decades]u64 = @splat(0),
+        latency_decades: [constants.lateness_decades]u64 = @splat(0),
+
+        /// Counts one response that ended `latency_ns` after its request's planned instant.
+        pub fn count_answered(local: *Local, latency_ns: u64) void {
+            local.answered += 1;
+            local.latency_decades[decade_of(latency_ns)] += 1;
+        }
 
         /// Counts one request sent `lateness_ns` after its planned instant.
         pub fn count_sent(local: *Local, lateness_ns: u64) void {
@@ -40,6 +50,7 @@ pub const Counters = struct {
         counters.answered.store(local.answered, .monotonic);
         counters.lateness_sum_ns.store(local.lateness_sum_ns, .monotonic);
         for (&counters.lateness_decades, local.lateness_decades) |*decade, count| decade.store(count, .monotonic);
+        for (&counters.latency_decades, local.latency_decades) |*decade, count| decade.store(count, .monotonic);
     }
 
     /// Loads the counts, on the main thread.
@@ -51,6 +62,7 @@ pub const Counters = struct {
             .lateness_sum_ns = counters.lateness_sum_ns.load(.monotonic),
         };
         for (&local.lateness_decades, &counters.lateness_decades) |*count, *decade| count.* = decade.load(.monotonic);
+        for (&local.latency_decades, &counters.latency_decades) |*count, *decade| count.* = decade.load(.monotonic);
         return local;
     }
 };
@@ -74,14 +86,16 @@ pub fn decade_bound_ns(decade: u32) ?u64 {
     return bound_ns;
 }
 
-/// The bound under which 99.9% of `sent` requests left, from the counts of each decade over
-/// one second. Null when the second sent none, or when the bound is past the last decade.
-pub fn bound_of_most(decades: *const [constants.lateness_decades]u64) ?u64 {
+/// The bound under which all but one in `one_in` of the requests counted in `decades` fell: 1,000
+/// for 99.9% of a second's lateness, 100 for 99% of its latency. Null when the decades count
+/// none, or when the bound is past the last decade.
+pub fn bound_of_most(decades: *const [constants.lateness_decades]u64, one_in: u64) ?u64 {
+    assert(one_in > 1);
     var sent: u64 = 0;
     for (decades) |count| sent += count;
     if (sent == 0) return null;
-    // 99.9% of the requests, rounded up: all but one in a thousand.
-    const target = sent - sent / most_divisor;
+    // The share of the requests, rounded up: all but one in `one_in`.
+    const target = sent - sent / one_in;
     var running: u64 = 0;
     for (decades, 0..) |count, decade| {
         running += count;
@@ -90,8 +104,9 @@ pub fn bound_of_most(decades: *const [constants.lateness_decades]u64) ?u64 {
     unreachable;
 }
 
-/// One request in this many may leave past the bound that `bound_of_most` gives.
-const most_divisor = 1_000;
+/// One request in this many may pass the bound of a lateness and of a latency.
+pub const lateness_one_in: u64 = 1_000;
+pub const latency_one_in: u64 = 100;
 
 const testing = std.testing;
 
@@ -112,22 +127,24 @@ test "design §11.3: a lateness counts in its decade" {
 
 test "design §11.3: the bound under which 99.9% of a second's requests left" {
     var decades: [constants.lateness_decades]u64 = @splat(0);
-    try testing.expectEqual(null, bound_of_most(&decades));
+    try testing.expectEqual(null, bound_of_most(&decades, lateness_one_in));
     decades[1] = 9_990;
     decades[4] = 10;
     // Ten in 10,000 are late: exactly one in a thousand, which the bound leaves out.
-    try testing.expectEqual(10_000, bound_of_most(&decades).?);
+    try testing.expectEqual(10_000, bound_of_most(&decades, lateness_one_in).?);
     decades[4] = 11;
-    try testing.expectEqual(10_000_000, bound_of_most(&decades).?);
+    try testing.expectEqual(10_000_000, bound_of_most(&decades, lateness_one_in).?);
     decades[7] = 1_000;
-    try testing.expectEqual(null, bound_of_most(&decades));
+    try testing.expectEqual(null, bound_of_most(&decades, lateness_one_in));
 }
 
 test "decision 17: the main thread loads what the worker stored" {
     var counters: Counters = .{};
     var local: Counters.Local = .{};
     local.planned = 5;
-    local.answered = 3;
+    local.count_answered(50_000);
+    local.count_answered(5_000_000);
+    local.count_answered(5_000_000);
     local.count_sent(4_000);
     local.count_sent(250_000);
     counters.publish(&local);
@@ -138,4 +155,16 @@ test "decision 17: the main thread loads what the worker stored" {
     try testing.expectEqual(254_000, loaded.lateness_sum_ns);
     try testing.expectEqual(1, loaded.lateness_decades[1]);
     try testing.expectEqual(1, loaded.lateness_decades[3]);
+    try testing.expectEqual(1, loaded.latency_decades[2]);
+    try testing.expectEqual(2, loaded.latency_decades[4]);
+}
+
+test "decision 29: the bound under which 99% of a second's latencies fell" {
+    var decades: [constants.lateness_decades]u64 = @splat(0);
+    decades[3] = 99;
+    decades[5] = 1;
+    // One in a hundred is past the decade under 1 ms, which the bound leaves out.
+    try testing.expectEqual(1_000_000, bound_of_most(&decades, latency_one_in).?);
+    decades[5] = 2;
+    try testing.expectEqual(100_000_000, bound_of_most(&decades, latency_one_in).?);
 }

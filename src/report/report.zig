@@ -12,6 +12,8 @@ const files = struct {
     pub const report_format = @import("report_format.zig");
     pub const report_json = @import("report_json.zig");
     pub const report_text = @import("report_text.zig");
+    pub const report_paint = @import("report_paint.zig");
+    pub const report_terminal = @import("report_terminal.zig");
 };
 
 /// How the planned requests of a run ended (docs/design.md §2).
@@ -147,11 +149,16 @@ pub const Progress = struct {
     /// requests left. Null when the second sent none, or when some left past the last decade.
     lateness_mean_ns: u64,
     lateness_under_ns: ?u64,
+    /// The decade under which 99% of the last second's latencies fell, or null (decision 29).
+    latency_under_ns: ?u64 = null,
 };
 
 pub const write_json = files.report_json.write;
 pub const write_text = files.report_text.write;
 pub const write_progress = files.report_text.write_progress;
+pub const write_terminal = files.report_terminal.write;
+pub const write_progress_live = files.report_terminal.write_progress_live;
+pub const erase_progress_live = files.report_terminal.erase_progress_live;
 
 test {
     std.testing.refAllDecls(files);

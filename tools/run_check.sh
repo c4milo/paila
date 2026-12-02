@@ -11,6 +11,8 @@
 # collide. Over TLS the server holds the test-only identity of tools/testdata/tls/, and the
 # script runs the checks of the trust in place of those that no protocol changes.
 set -euo pipefail
+# tools/run_check.py imports the files beside it: Python writes no cache of them into the tree.
+export PYTHONDONTWRITEBYTECODE=1
 
 readonly paila="$1"
 readonly stall_server="$2"
@@ -201,6 +203,31 @@ woke_runs() {
   python3 "$check" woke "$scratch/polled.json" 50 1
 }
 
+# A terminal (decision 29): color and the live line, and each way to turn them off. Each run
+# names its environment, whatever the caller's holds.
+painted_runs() {
+  local url="$origin:$port/ok" flags=(-q 200 -z 1s -c 2 --progress)
+  local tty=(env -u NO_COLOR TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out")
+  "${tty[@]}" "$paila" "${flags[@]}" "$url"
+  python3 "$check" painted "$scratch/tty.out" 1 1
+  NO_COLOR=1 TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  python3 "$check" painted "$scratch/tty.out" 0 0
+  # https://no-color.org: an empty NO_COLOR asks for nothing.
+  NO_COLOR= TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  python3 "$check" painted "$scratch/tty.out" 1 1
+  env -u NO_COLOR TERM=dumb python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$url"
+  python3 "$check" painted "$scratch/tty.out" 0 0
+  "${tty[@]}" "$paila" "${flags[@]}" --color never "$url"
+  python3 "$check" painted "$scratch/tty.out" 0 0
+  "${tty[@]}" "$paila" "${flags[@]}" --no-tui "$url"
+  python3 "$check" painted "$scratch/tty.out" 1 0
+  # A pipe gets the plain text, and --color always colors it there, NO_COLOR or not.
+  env -u NO_COLOR "$paila" "${flags[@]}" "$url" >"$scratch/piped.out" 2>&1
+  python3 "$check" painted "$scratch/piped.out" 0 0
+  NO_COLOR=1 "$paila" "${flags[@]}" --color always "$url" >"$scratch/piped.out" 2>&1
+  python3 "$check" painted "$scratch/piped.out" 1 0
+}
+
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT
 # with the header, the content type and the body of the check, and 400 to another.
 posted_runs() {
@@ -246,6 +273,7 @@ cleartext_runs() {
   if [ "$spoken" = h11 ]; then placed_run; fi
   if [ "$spoken" = h11 ]; then reconnect_run; fi
   if [ "$spoken" = h11 ]; then woke_runs; fi
+  if [ "$spoken" = h11 ]; then painted_runs; fi
   # One URL from a file, with the flags that colibri's bench/run_latency.sh passes.
   printf '%s:%s/ok\n\n%s:%s/ok\n' "$origin" "$port" "$origin" "$port" >"$scratch/urls.txt"
   window 4

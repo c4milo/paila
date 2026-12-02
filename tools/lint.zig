@@ -113,6 +113,7 @@ const undefined_fill = rules.undefined_fill.Rule(.{
         .{ .path = "src/paila/paila.zig", .variable = "err_buffer" },
         .{ .path = "src/paila/paila.zig", .variable = "given" },
         .{ .path = "src/report/report_format.zig", .variable = "digits" },
+        .{ .path = "src/report/report_terminal.zig", .variable = "room" },
     },
 });
 

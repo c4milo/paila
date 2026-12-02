@@ -37,6 +37,7 @@ pub const Flag = enum {
     worker_threads,
     cpus,
     output_format,
+    color,
     busy_poll,
     progress,
     latency_correction,
@@ -80,6 +81,7 @@ pub const Flag = enum {
         .{ "--worker-threads", .worker_threads },
         .{ "--cpus", .cpus },
         .{ "--output-format", .output_format },
+        .{ "--color", .color },
         .{ "--busy-poll", .busy_poll },
         .{ "--progress", .progress },
         .{ "--latency-correction", .latency_correction },
@@ -100,7 +102,7 @@ pub const Flag = enum {
     pub fn takes_value(flag: Flag) bool {
         return switch (flag) {
             .urls_from_file, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
-            .cacert, .pin, .worker_threads, .cpus, .output_format => true,
+            .cacert, .pin, .worker_threads, .cpus, .output_format, .color => true,
             .method, .header, .content_type, .body, .body_file => true,
             .burst_delay, .burst_rate, .arrivals, .seed, .ramp_to, .timeout => true,
             .http2, .insecure, .busy_poll, .progress, .latency_correction, .no_tui, .help, .version => false,
@@ -142,13 +144,15 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .body_file => options.body_file = try value_module.non_empty(value),
         .cpus => try value_module.add_cores(options, value),
         .output_format => options.output_format = try value_module.format_of(value),
+        .color => options.color = try value_module.color_of(value),
         .insecure => options.insecure = true,
         .busy_poll => options.busy_poll = true,
         .progress => options.progress = true,
+        .no_tui => options.no_tui = true,
         .help => options.help = true,
         .version => options.version = true,
-        // Accepted: paila always times from the plan, and has no live terminal UI.
-        .latency_correction, .no_tui => {},
+        // Accepted: paila always times from the plan.
+        .latency_correction => {},
     }
 }
 
@@ -157,4 +161,21 @@ pub fn protocol_chosen(seen: *const Seen) ParseError!Protocol {
     const version = seen.http_version orelse return if (seen.http2) .h2 else .h11;
     if (seen.http2 and version != .h2) return error.ConflictingProtocols;
     return version;
+}
+
+const testing = std.testing;
+
+test "decision 29: --color takes auto, always or never, and --no-tui is kept" {
+    var refusal: arguments.Refusal = .{};
+    const least = [_][]const u8{ "-q", "1", "-z", "1s", "-c", "1", "http://127.0.0.1:8080/" };
+    const plain = try arguments.parse(&least, &refusal);
+    try testing.expectEqual(arguments.Color.auto, plain.color);
+    try testing.expect(!plain.no_tui);
+    inline for (.{ .{ "always", arguments.Color.always }, .{ "never", arguments.Color.never }, .{ "auto", arguments.Color.auto } }) |entry| {
+        const options = try arguments.parse(&(least ++ .{ "--color", entry[0], "--no-tui" }), &refusal);
+        try testing.expectEqual(entry[1], options.color);
+        try testing.expect(options.no_tui);
+    }
+    try testing.expectError(error.InvalidValue, arguments.parse(&(least ++ .{ "--color", "yes" }), &refusal));
+    try testing.expectEqualStrings("auto, always or never", arguments.form(.color));
 }

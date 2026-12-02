@@ -42,6 +42,8 @@ pub const Row = files.tally.Row;
 pub const Counters = files.counters.Counters;
 pub const ErrorKind = files.error_kind.ErrorKind;
 pub const bound_of_most = files.counters.bound_of_most;
+pub const lateness_one_in = files.counters.lateness_one_in;
+pub const latency_one_in = files.counters.latency_one_in;
 /// The TLS value of a run, and the calls that make one (`trust.zig`).
 pub const trust = files.trust;
 pub const Tls = files.trust.Tls;

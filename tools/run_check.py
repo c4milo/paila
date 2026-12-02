@@ -17,6 +17,7 @@
     python3 tools/run_check.py reconnected <json> <requests> <connections>
     python3 tools/run_check.py unanswered <json> <requests> 0
     python3 tools/run_check.py woke <json> <requests> <1 with --busy-poll, else 0>
+    python3 tools/run_check.py painted <text> <1 for color, else 0> <1 for the live line, else 0>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -34,6 +35,9 @@ import os
 import pathlib
 import sys
 
+from run_check_common import all_answered, fail, invariant
+from run_check_ends import dies, overload, reconnected, timed_out, unanswered
+
 # The stall of tools/run_check.sh, in seconds, and the bounds check 2 holds a run to. 5% of the
 # plan falls in a stall, so the p99 from the plan is in the last 10 ms of one, and the p99 from
 # each send is not in one at all.
@@ -41,8 +45,6 @@ STALL = 0.050
 P99_FROM_PLAN_MIN = 0.030
 P999_FROM_PLAN_MIN = 0.040
 P99_FROM_SEND_MAX = 0.010
-# The least total time of the overload run: its plan of 1 s, and most of its drain of 5 s.
-DRAIN_TOTAL_MIN = 4.0
 # The least share of an h3 run's delivered datagrams that carry ECT(0), when both ends mark
 # theirs. A client that marks none leaves the share at a half or under.
 ECT0_SHARE_MIN = 0.9
@@ -54,64 +56,12 @@ BATCH_SEGMENTS_MIN = 2
 # The share by which a second of random instants may differ from the rate: a second of a
 # Poisson process at 1,000 req/s has a spread of about 32 requests, so 10% is about 3 of them.
 RANDOM_ROW_SPREAD = 0.1
-# How far past its timeout a response from the send may come: the scan's tenth, and the run's
-# own lateness (decision 26).
-TIMEOUT_SLACK = 1.5
-# The least latency from the plan of the slowest answered request in the run with a timeout:
-# the queue holds requests through the stall of 300 ms, and they are answered after it.
-SLOWEST_OF_TIMEOUT_RUN = 0.2
-# The most requests that time out in that run. Each of its 2 streams ends a request about each
-# 100 ms of a stall, in 2 or 3 stalls, and over h11 each end closes the connection, whose next
-# request then waits for a new one: 8 to 26 in the container. A timeout from the plan ends a
-# request of the queue at each scan, about 80.
-TIMEOUTS_MAX = 50
-# The responses of a connection of tools/closing_server.py.
-CLOSING_RESPONSES = 50
 # Decision 28: at a low rate the p50 of the tool's own lateness stays under the verdict's limit
 # in a ReleaseSafe build, and a worker's CPU share passes half only where it busy-polls. A Debug
 # build spends about 190 µs of its own on each send, measured on 2026-12-02, so the limit holds a
 # ReleaseSafe build alone: `zig build h11-check -Drelease`.
 WOKE_LATENESS_P50_MAX = 0.000100
 BUSY_POLL_SHARE_MIN = 0.5
-# The causes a request may end for with no response (docs/design.md §11.1).
-CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "queue full", "no response"}
-
-
-def fail(message):
-    print(f"run_check.py: {message}")
-    sys.exit(1)
-
-
-def invariant(own):
-    """INV-1 of docs/design.md §2: each planned request ended in exactly one way."""
-    requests = own["requests"]
-    ended = requests["answered"] + requests["failed"] + requests["refused"] + requests["unanswered"]
-    if requests["planned"] != ended:
-        fail(f"INV-1 does not hold: {requests}")
-    if requests["sent"] < requests["answered"]:
-        fail(f"more requests answered than sent: {requests}")
-
-
-def all_answered(data, count, status):
-    """Each of `count` requests was sent and answered with `status`, and none ended another way."""
-    own = data["paila"]
-    invariant(own)
-    requests = own["requests"]
-    expected = {"planned": count, "sent": count, "answered": count, "failed": 0, "refused": 0, "unanswered": 0}
-    for name, value in expected.items():
-        if requests[name] != value:
-            fail(f"requests.{name} is {requests[name]}, and the run expects {value}")
-    if data["statusCodeDistribution"] != {str(status): count}:
-        fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
-    if data["errorDistribution"] != {}:
-        fail(f"errorDistribution is {data['errorDistribution']}")
-    if data["summary"]["successRate"] != 1.0:
-        fail(f"successRate is {data['summary']['successRate']}")
-    if own["limit"] not in ("tool", "server", "none"):
-        fail(f"limit is {own['limit']}")
-    percentiles = data["latencyPercentiles"]
-    if not 0.0 < percentiles["p50"] <= percentiles["p99"] <= percentiles["p99.9"] <= data["summary"]["slowest"]:
-        fail(f"the latency percentiles are not in order: {percentiles}")
 
 
 def plain(data, count, connections, protocol):
@@ -210,55 +160,6 @@ def same_plan(first, second):
         fail(f"two runs of one seed planned {rows[0]} and {rows[1]}")
 
 
-def timed_out(data, count, timeout):
-    """A run against a server that stops for 300 ms each second, with a timeout (decision 26):
-    the requests that the stall holds end `timeout`, and no response from a send is later than
-    the timeout and its scan."""
-    own = data["paila"]
-    invariant(own)
-    timeouts = data["errorDistribution"].get("timeout", 0)
-    if timeouts == 0 or own["requests"]["failed"] != timeouts or own["requests"]["planned"] != count:
-        fail(f"{timeouts} requests timed out, and the run ended {own['requests']}")
-    if own["timeout"] != timeout or own["fromSendPercentiles"]["max"] > TIMEOUT_SLACK * timeout:
-        fail(f"timeout is {own['timeout']}, and a response from its send took {own['fromSendPercentiles']['max']} s")
-    # A timeout counts from the send: a request that waited in the queue through a stall is
-    # answered after it, so its latency from the plan passes the timeout.
-    if data["summary"]["slowest"] <= SLOWEST_OF_TIMEOUT_RUN:
-        fail(f"no answered request waited past the timeout: the slowest took {data['summary']['slowest']} s")
-    # A stream ends at most one request each timeout through a stall.
-    if timeouts > TIMEOUTS_MAX:
-        fail(f"{timeouts} requests timed out: a timeout counts from the send, not from the plan")
-
-
-def reconnected(data, count, connections):
-    """A run against a server that closes each connection after 50 responses (decision 26): each
-    request is answered, on connections that the clients opened again."""
-    all_answered(data, count, 200)
-    own = data["paila"]
-    opened = own["connectionsOpened"]
-    if opened["atStart"] != connections or opened["afterStart"] < count // CLOSING_RESPONSES - connections:
-        fail(f"connectionsOpened is {opened} for {count} requests over {connections} connections")
-    # A request that found its connection closed waited for the server, not for the tool
-    # (decision 21): the verdict counts it with the waits.
-    signals = own["limitSignals"]
-    if signals["waited"] <= own["requests"]["queued"] + own["requests"]["refused"]:
-        fail(f"no request waited for a new connection: {signals}, {own['requests']}")
-
-
-def unanswered(data, count):
-    """A run whose server answered no request of the plan (decision 27): each request timed out,
-    and the report says so."""
-    own = data["paila"]
-    invariant(own)
-    if own["requests"]["answered"] != 0 or data["errorDistribution"].get("timeout", 0) != count:
-        fail(f"the run ended {own['requests']} with {data['errorDistribution']}")
-    # Each timeout closes its connection, so each later send waits for a new one or in the queue:
-    # only the first request of each connection is the tool's own send (decision 21).
-    signals = own["limitSignals"]
-    if signals["sentNotQueued"] > own["connectionsOpened"]["atStart"] or signals["waited"] < count // 2:
-        fail(f"the tool's own sends include waits for a connection: {signals}")
-
-
 def woke(data, count, busy_poll):
     """A run at a low rate (decision 28): each send leaves on time, since a worker's timed wait
     ends before each planned instant, and a worker holds its core only under --busy-poll."""
@@ -270,6 +171,31 @@ def woke(data, count, busy_poll):
     shares = [worker["share"] for worker in own["workerCpu"]]
     if (min(shares) >= BUSY_POLL_SHARE_MIN) != busy_poll:
         fail(f"the workers' CPU shares are {shares}, and --busy-poll is {busy_poll}")
+
+
+# The escape that starts each color, the one that erases a line for the live progress line, and
+# the name's badge that starts the report in a terminal.
+ESCAPE = b"\x1b["
+ERASE_LINE = b"\r\x1b[2K"
+BADGE = b"\x1b[1;38;5;231;48;5;99m paila "
+
+
+def painted(raw, color, live):
+    """The text of a run in a terminal (decision 29): in color or plain, with the live line or
+    with one progress line a second, and the report's verdict either way."""
+    if (ESCAPE in raw) != color:
+        fail(f"the output {'lacks' if color else 'holds'} escape codes: {raw[-300:]!r}")
+    if (ERASE_LINE in raw) != live:
+        fail(f"the output {'lacks' if live else 'holds'} the live line: {raw[:300]!r}")
+    # The live line is erased once the run ends, so the report starts on a line of its own.
+    if live and ERASE_LINE + BADGE not in raw:
+        fail(f"the report does not follow an erased line: {raw[raw.find(BADGE) - 200:raw.find(BADGE) + 40]!r}")
+    verdict = b"LIMIT \xc2\xb7 " if color else b"  limit      "
+    if verdict not in raw:
+        fail(f"the output holds no verdict: {raw[-500:]!r}")
+    # Without the live line, --progress writes one plain line a second.
+    if not live and b" s  sent " not in raw:
+        fail(f"the output holds no progress line: {raw[:500]!r}")
 
 
 def recorded(own):
@@ -370,52 +296,6 @@ def halves(data, count, other):
         fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
 
 
-def overload(data, count, connections):
-    """The rate is far past the connection: the queue refuses, and the drain leaves requests."""
-    own = data["paila"]
-    invariant(own)
-    requests = own["requests"]
-    if requests["planned"] != count or own["connections"] != connections:
-        fail(f"the run planned {requests['planned']} requests on {own['connections']} connections")
-    if requests["answered"] == 0 or requests["refused"] == 0 or requests["unanswered"] == 0:
-        fail(f"the run does not show a full queue and a drain with requests left: {requests}")
-    errors = data["errorDistribution"]
-    if errors.get("queue full") != requests["refused"] or errors.get("no response") != requests["unanswered"]:
-        fail(f"the causes {errors} do not name the requests {requests}")
-    if requests["queued"] < requests["unanswered"] or requests["failed"] != 0:
-        fail(f"the requests left were not all queued ones: {requests}")
-    if data["summary"]["successRate"] >= 0.5 or own["limit"] == "none":
-        fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
-    # The responses went on to the drain's end, which the total time holds.
-    if data["summary"]["total"] < DRAIN_TOTAL_MIN:
-        fail(f"the total time, {data['summary']['total']} s, does not hold the drain")
-
-
-def dies(data, count, connections):
-    """The server ended in the middle of the run: some requests were answered, and each other one
-    ended with a named cause."""
-    own = data["paila"]
-    invariant(own)
-    requests = own["requests"]
-    if requests["planned"] != count or own["connections"] != connections:
-        fail(f"the run planned {requests['planned']} requests on {own['connections']} connections")
-    lost = requests["failed"] + requests["refused"] + requests["unanswered"]
-    if requests["answered"] == 0 or lost == 0:
-        fail(f"the run does not show the server's end: {requests}")
-    if data["statusCodeDistribution"] != {"200": requests["answered"]}:
-        fail(f"statusCodeDistribution is {data['statusCodeDistribution']}")
-    named = sum(data["errorDistribution"].values())
-    if named != lost or not set(data["errorDistribution"]) <= CAUSES:
-        fail(f"the causes {data['errorDistribution']} do not name the {lost} requests with no response")
-    if data["summary"]["successRate"] >= 1.0 or own["limit"] == "none":
-        fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
-    # Each request refused at its connect found its connection closed, so it waited for the
-    # server (decision 21), whatever side the verdict names first.
-    refused_at_connect = data["errorDistribution"].get("refused", 0)
-    if own["limitSignals"]["waited"] < refused_at_connect:
-        fail(f"{refused_at_connect} requests were refused at a connect, and waited is {own['limitSignals']['waited']}")
-
-
 def datagrams(data, count, connections, before, after):
     """The UDP sockets of h3 do what colibri's own client does (docs/decisions.md, decision 20)."""
     plain(data, count, connections, "h3")
@@ -446,6 +326,9 @@ def batches(data, count, status, before, after):
 
 def main():
     mode, path = sys.argv[1], sys.argv[2]
+    # The mode of decision 29 reads the bytes that a terminal got, and no JSON.
+    if mode == "painted":
+        return painted(pathlib.Path(path).read_bytes(), sys.argv[3] == "1", sys.argv[4] == "1")
     data = json.loads(pathlib.Path(path).read_text())
     # The two modes of decision 25 take no count of requests.
     if mode == "patterned":

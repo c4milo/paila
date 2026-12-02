@@ -30,6 +30,10 @@ pub const progress_period_ms: u64 = 1_000;
 /// How long the main thread sleeps at once inside that time, so it ends soon after the run.
 pub const progress_step_ms: u64 = 20;
 
+/// The time between two redraws of the live progress line in a terminal: ten a second
+/// (decision 29).
+pub const live_redraw_ms: u64 = 100;
+
 /// The progress lines of the longest run: a plan of an hour and its drain.
 pub const progress_lines_max: u64 = 3_700;
 

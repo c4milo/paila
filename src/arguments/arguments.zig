@@ -15,6 +15,8 @@ const Seen = flag_module.Seen;
 pub const Protocol = enum { h11, h2, h3 };
 
 pub const OutputFormat = enum { text, json };
+/// `--color`: whether the text goes to a terminal in color (decision 29).
+pub const Color = enum { auto, always, never };
 
 /// The SHA-256 of a server key's SubjectPublicKeyInfo.
 pub const Pin = [constants.pin_len]u8;
@@ -67,7 +69,10 @@ pub const Options = struct {
     output_format: OutputFormat = .text,
     /// `--busy-poll`: the workers never block in the kernel (decision 28).
     busy_poll: bool = false,
+    color: Color = .auto,
     progress: bool = false,
+    /// `--no-tui`: `--progress` prints one line a second, in a terminal too (decision 29).
+    no_tui: bool = false,
     help: bool = false,
     version: bool = false,
 

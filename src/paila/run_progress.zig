@@ -8,11 +8,13 @@ const system_clock = @import("system_clock.zig");
 
 const Local = worker_module.Counters.Local;
 
-/// Prints one line a second to stderr until each worker has ended.
-pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker) void {
+/// Prints one line a second to stderr until each worker has ended, or in a terminal redraws one
+/// line in place (decision 29). `plan_s` counts the warm-up's seconds and the plan's.
+pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32) void {
+    if (context.forms.live) return watch_live(Worker, context, workers, plan_s);
     var previous: Local = .{};
     for (1..constants.progress_lines_max) |second| {
-        if (!sleep_a_period(Worker, context.io, workers)) return;
+        if (!sleep_steps(Worker, context.io, workers, period_steps)) return;
         const now = total(Worker, workers);
         report.write_progress(&line(@intCast(second), &previous, &now), context.err) catch {};
         context.err.flush() catch {};
@@ -20,9 +22,36 @@ pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker) 
     }
 }
 
-/// Sleeps one period in short steps. False when each worker ended before the period did.
-fn sleep_a_period(comptime Worker: type, io: std.Io, workers: []const *Worker) bool {
-    for (0..constants.progress_period_ms / constants.progress_step_ms) |_| {
+/// The live line: a redraw each `live_redraw_ms`, with the totals of the last whole second. The
+/// line is erased when each worker has ended, so the report starts on a clean line.
+fn watch_live(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32) void {
+    var previous: Local = .{};
+    var shown = line(0, &previous, &previous);
+    var frame: u64 = 0;
+    defer {
+        report.erase_progress_live(context.err) catch {};
+        context.err.flush() catch {};
+    }
+    for (1..constants.progress_lines_max) |second| {
+        for (0..constants.progress_period_ms / constants.live_redraw_ms) |_| {
+            if (!sleep_steps(Worker, context.io, workers, redraw_steps)) return;
+            frame += 1;
+            report.write_progress_live(&shown, frame, plan_s, context.err) catch {};
+            context.err.flush() catch {};
+        }
+        const now = total(Worker, workers);
+        shown = line(@intCast(second), &previous, &now);
+        previous = now;
+    }
+}
+
+/// The steps of one period, and of one redraw of the live line.
+const period_steps = constants.progress_period_ms / constants.progress_step_ms;
+const redraw_steps = constants.live_redraw_ms / constants.progress_step_ms;
+
+/// Sleeps `steps` short steps. False when each worker ended before they did.
+fn sleep_steps(comptime Worker: type, io: std.Io, workers: []const *Worker, steps: u64) bool {
+    for (0..steps) |_| {
         system_clock.sleep_ms(io, constants.progress_step_ms);
         var running = false;
         for (workers) |made| running = running or !made.done.load(.acquire);
@@ -41,6 +70,7 @@ fn total(comptime Worker: type, workers: []const *Worker) Local {
         sum.answered += loaded.answered;
         sum.lateness_sum_ns += loaded.lateness_sum_ns;
         for (&sum.lateness_decades, loaded.lateness_decades) |*decade, count| decade.* += count;
+        for (&sum.latency_decades, loaded.latency_decades) |*decade, count| decade.* += count;
     }
     return sum;
 }
@@ -50,13 +80,16 @@ pub fn line(second: u32, previous: *const Local, now: *const Local) report.Progr
     const sent = now.sent - previous.sent;
     var decades = now.lateness_decades;
     for (&decades, previous.lateness_decades) |*decade, before| decade.* -= before;
+    var latencies = now.latency_decades;
+    for (&latencies, previous.latency_decades) |*decade, before| decade.* -= before;
     return .{
         .elapsed_s = second,
         .sent = now.sent,
         .answered = now.answered,
         .rate = sent,
         .lateness_mean_ns = if (sent == 0) 0 else (now.lateness_sum_ns - previous.lateness_sum_ns) / sent,
-        .lateness_under_ns = worker_module.bound_of_most(&decades),
+        .lateness_under_ns = worker_module.bound_of_most(&decades, worker_module.lateness_one_in),
+        .latency_under_ns = worker_module.bound_of_most(&latencies, worker_module.latency_one_in),
     };
 }
 
@@ -66,12 +99,14 @@ test "design §11.3: a line gives the totals, and the rate and the lateness of i
     previous.answered = 90;
     previous.lateness_sum_ns = 400_000;
     previous.lateness_decades[1] = 100;
+    previous.latency_decades[5] = 90;
     var now: Local = previous;
     now.sent = 350;
     now.answered = 340;
     now.lateness_sum_ns = 400_000 + 250 * 20_000;
     now.lateness_decades[1] = 100;
     now.lateness_decades[2] = 250;
+    now.latency_decades[3] = 250;
     const made = line(7, &previous, &now);
     try std.testing.expectEqual(7, made.elapsed_s);
     try std.testing.expectEqual(350, made.sent);
@@ -80,8 +115,11 @@ test "design §11.3: a line gives the totals, and the rate and the lateness of i
     try std.testing.expectEqual(20_000, made.lateness_mean_ns);
     // Each request of this second left in the decade under 100 µs: the first second's do not count.
     try std.testing.expectEqual(100_000, made.lateness_under_ns.?);
+    // Each response of this second ended under 1 ms, whatever the first second's did.
+    try std.testing.expectEqual(1_000_000, made.latency_under_ns.?);
     const idle = line(8, &now, &now);
     try std.testing.expectEqual(0, idle.rate);
     try std.testing.expectEqual(0, idle.lateness_mean_ns);
     try std.testing.expectEqual(null, idle.lateness_under_ns);
+    try std.testing.expectEqual(null, idle.latency_under_ns);
 }

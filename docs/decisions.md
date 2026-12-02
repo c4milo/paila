@@ -37,6 +37,7 @@ recall. A recalled fact was not checked in this work.
 | [26](#decision-26) | A timeout from the send, a count of connections, and a day | ruled 2026-12-02 |
 | [27](#decision-27) | Values that a person types, and messages that say what to do | ruled 2026-12-02 |
 | [28](#decision-28) | A worker wakes before each planned instant, and `--busy-poll` never sleeps | ruled 2026-12-02 |
+| [29](#decision-29) | A terminal gets the report in color, laid out for a person, and a live progress line | ruled 2026-12-02 |
 
 ## Decision 1
 
@@ -835,3 +836,46 @@ cores, none held, 8% to 19% of the tool's own sends left late at 1,000 req/s, ag
 before, so a run pins the workers apart from the server with `--cpus`.
 So a rule that reads a load tool's CPU time as its limit, as `bench/report_latency.py` does for
 oha, reads paila's `limit` instead (decision 21).
+
+## Decision 29
+
+**A terminal gets the report in color, laid out for a person, and a live progress line.** The
+owner chose it on 2026-12-02 from two mockups: the plain lines in color, and a layout in the
+manner of Charm's command-line tools. The owner chose the layout.
+
+1. **Where.** The text goes to stdout in the terminal's form when stdout is a terminal,
+   `NO_COLOR` is unset or empty, and `TERM` is not `dumb`. `--color always` gives that form
+   anywhere, and `--color never` nowhere. A pipe, a file and the JSON get the bytes they got
+   before.
+2. **The layout.** The name in a badge, with the build, the version spoken and the run's shape.
+   Each end of a request in its color, and a count of none dim. The percentiles of the latency,
+   the latency from the send and the lateness in one table, in a rounded box. The queue, the
+   connections, the statuses in the color of their class, and the errors. A badge that names
+   the limit, a bar for each of the verdict's two shares with a mark at its limit, and the tail.
+   Last, the workers and the machine. Each number of the plain text is in it, and a test holds
+   that.
+3. **Progress.** With `--progress`, stderr a terminal in color and no `--no-tui`, one line
+   redraws in place ten times a second. It holds a spinner, the plan's seconds with a bar, and
+   the last second's rate, answers, and the decade under which 99% of its latencies fell. The
+   line is erased when the run ends. Elsewhere `--progress` prints one line a second, as
+   before. For that decade, a worker counts each latency in its decade, as it counts each
+   lateness (decision 17).
+4. **No dependency.** paila writes the escape codes itself, in xterm's 256 colors. The program
+   asks at its start whether stdout and stderr are terminals, and reads `NO_COLOR` and `TERM`.
+   The `report` module reads none of it: the program passes the form.
+
+The alternatives refused:
+
+- **The plain lines in color.** A terminal's text would equal a pipe's once the codes are taken
+  out, but a reader finds the verdict and the tail no faster.
+- **Charm's libraries.** They are Go, and paila adds no dependency. Their look is a few escape
+  codes and a layout.
+- **24-bit color.** It needs `COLORTERM`, and a second palette for the terminals without it.
+  The 256 colors look alike on each terminal of the last decade.
+- **The terminal's width.** The layout fits 100 columns, but for a line of many statuses,
+  errors or connections. The live line fits 80, so it never wraps and redraws on one line.
+- **A live line in a pipe, or with color off.** A log of redraws is noise, and a live line with
+  no color needs a second writer for a terminal that asked for less.
+
+Cost: a second writer of the text, which a test holds to its own bytes, and one more decade count
+for each response.

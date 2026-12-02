@@ -335,9 +335,10 @@ paila [flags] [<url>]
 | `--cpus <list>` | The core of each worker: numbers and ranges, as `2,3` or `2-5`. One worker runs on each, and `--worker-threads` may not stand beside it (decision 22). |
 | `--output-format <text \| json>` | `text` when absent. |
 | `--busy-poll` | The workers never block in the kernel: each reads a response when it lands, and holds its core for the whole run. Pin them apart from the server with `--cpus` (decision 28). |
-| `--progress` | One line a second to stderr. |
+| `--color <auto \| always \| never>` | `auto` when absent: a terminal gets the text in color, laid out for it, unless `NO_COLOR` is set or `TERM` is `dumb`. `always` and `never` decide alone (decision 29). |
+| `--progress` | One line a second to stderr, or one live line in a terminal in color (decision 29). |
 | `--latency-correction` | Accepted. The tool always times from the plan. |
-| `--no-tui` | Accepted. The tool has no live terminal UI. |
+| `--no-tui` | `--progress` prints one line a second in a terminal too, as oha's flag keeps its terminal plain. |
 | `--help`, `--version` | Print and exit. |
 
 - With neither `--http2` nor `--http-version`, the tool speaks h11.
@@ -561,6 +562,11 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
 - A build with no `-Drelease` adds a `build` line under `machine`, and names its mode in the
   first line.
 
+In a terminal the same numbers come in color, laid out for a person (decision 29): the name in a
+badge, each end of a request in its color, the percentiles in one table in a rounded box, the
+verdict in a badge with a bar for each of its shares, and the machine last. `--color` decides it,
+and `src/report/testdata/result_terminal.txt` holds its bytes for the fixed result.
+
 ### 11.3 Progress
 
 `--progress` prints one line a second to stderr. These are the lines of the run above:
@@ -578,6 +584,11 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
   is the decade under which 99.9% of the second's requests left. The workers
   run no code for the option, so the option costs them nothing (check 5).
 - A counter only rises. The main thread resets nothing and writes nothing that a worker reads.
+- In a terminal in color, with no `--no-tui`, one line redraws in place each `live_redraw_ms`
+  (decision 29): a spinner, the seconds of the plan with a bar, and the last second's rate,
+  answers, and the decade under which 99% of its latencies fell. A worker counts each latency
+  in its decade for it, beside each lateness. The line is erased when the run ends, so the
+  report starts on a line of its own.
 
 ## 12. Named limits
 
@@ -609,6 +620,8 @@ owner accepted the values below on 2026-12-01.
 | `stop_ns_max` | 1 s | The wait for the connections to close after the drain. |
 | `start_poll_ns` | 1 ms | How often a worker that waits for the start reads it. |
 | `events_per_tick_max` | 256 | The events one tick returns. |
+| `live_redraw_ms` | 100 ms | The time between two redraws of the live progress line. |
+| `bar_cells` | 20 | The cells of a share's bar in a terminal, 1% each. |
 | `turn_passes_max` | 4 | The passes of turns in one cycle. |
 | `wake_margin_ns` | 200 µs | A timed wait ends this long before its deadline, and the worker polls the rest (decision 28). |
 | `histogram_value_ns_min` | 1 µs | The least value a counter tells apart. |
@@ -1059,8 +1072,30 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     flag that sets nothing. Against `h11-check`: a wait and a run that pass no `--busy-poll`, and
     a wait that ignores it. Against `h11-check -Drelease`: a wait that blocks to the deadline,
     and an end of a request that counts no unsent one, which `h11-check` catches too once the
-    check reads `waited` beside the requests refused at a connect. Four mutants did not compile at first,
-    since Zig refuses an unused parameter, and each was written again so that it compiled.
+    check reads `waited` beside the requests refused at a connect. Four mutants did not compile
+    at first, since Zig refuses an unused parameter, and each was written again so that it
+    compiled.
+  - **11h, a terminal's report and a live progress line (decision 29).** A terminal gets the
+    text in color, laid out for a person, and `--progress` redraws one line in place. `--color`
+    and `NO_COLOR` decide the color, and `--no-tui` keeps one line a second.
+    **Check:** the unit tests of `report`, `paila`, `worker` and `arguments`. The terminal's text
+    of the fixed result is `src/report/testdata/result_terminal.txt` byte for byte, and holds
+    each number of the plain text. The live line is `src/report/testdata/progress_live.txt`. In
+    the h11 check, `tools/tty_run.py` runs the program on a pseudo-terminal. It must write color
+    and the live line, and erase the line before the report. It must write no color with
+    `NO_COLOR=1`, with `TERM=dumb` or with `--color never`, and color with an empty `NO_COLOR`.
+    `--no-tui` must give color and one progress line a second. A pipe must get the plain text,
+    and `--color always` gives color there too.
+    Met on 2026-12-02, in the container of step 5.
+    Mutations, each CAUGHT. Against `test-paila`: a choice that ignores `NO_COLOR`, a dumb
+    terminal or `--no-tui`, and a line that reads its latency from the lateness decades.
+    Against `h11-check`: an empty `NO_COLOR` that turns color off, a summary that always writes
+    the plain text, a `--progress` that never draws the live line, and a live line not erased.
+    Against `test-report`: a bar that cuts down in place of rounding. Against `test-worker`: a
+    bound that ignores its share. Against `test-arguments`: a `--color` that reads each value
+    as `auto`, and a `--no-tui` not kept. Two were NOT CAUGHT at first, until a test read the
+    live bar at 15 of 60 seconds and the heading's color of a Debug build. One more, a response
+    counted in no decade, was written again so that it compiled.
 
 ## 14. The checks the tool must pass
 

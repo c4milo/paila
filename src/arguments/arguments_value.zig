@@ -134,6 +134,13 @@ pub fn format_of(value: []const u8) ParseError!OutputFormat {
     return error.InvalidValue;
 }
 
+pub fn color_of(value: []const u8) ParseError!arguments.Color {
+    inline for (@typeInfo(arguments.Color).@"enum".fields) |field| {
+        if (std.mem.eql(u8, value, field.name)) return @enumFromInt(field.value);
+    }
+    return error.InvalidValue;
+}
+
 const hex_digits_per_byte = 2;
 
 /// `--pin <sha256>`: 64 hex digits.

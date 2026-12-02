@@ -138,7 +138,7 @@ fn connected(result: *const Result, writer: *Writer) Writer.Error!void {
 }
 
 /// The rate of the plan, in the words of its pattern (decision 25).
-fn offered(result: *const Result, writer: *Writer) Writer.Error!void {
+pub fn offered(result: *const Result, writer: *Writer) Writer.Error!void {
     switch (result.pattern) {
         .even => {
             try format.count(writer, result.rate);
@@ -225,7 +225,7 @@ fn limit(result: *const Result, writer: *Writer) Writer.Error!void {
 }
 
 /// A share in parts of a thousand, as a percentage with one digit after the point.
-fn share(writer: *Writer, per_mille: u64) Writer.Error!void {
+pub fn share(writer: *Writer, per_mille: u64) Writer.Error!void {
     try writer.print("{d}.{d}%", .{ per_mille / constants.per_cent_of_per_mille, per_mille % constants.per_cent_of_per_mille });
 }
 

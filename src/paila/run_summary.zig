@@ -113,7 +113,8 @@ pub fn write(
     };
     switch (options.output_format) {
         .json => try report.write_json(&result, context.out),
-        .text => try report.write_text(&result, context.out),
+        // A terminal gets the report in color, laid out for it (decision 29).
+        .text => if (context.forms.paint_out) try report.write_terminal(&result, context.out) else try report.write_text(&result, context.out),
     }
     return counts.answered;
 }

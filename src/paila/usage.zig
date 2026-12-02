@@ -47,9 +47,11 @@ pub const text =
     \\  --output-format <f>        text or json
     \\  --busy-poll                the workers never sleep: each reads a response when it
     \\                             lands, and holds its core
-    \\  --progress                 one line a second to stderr
+    \\  --color <when>             auto, always or never: auto colors a terminal, unless
+    \\                             NO_COLOR is set
+    \\  --progress                 one line a second to stderr, or a live line in a terminal
     \\  --latency-correction       accepted: paila always times from the plan
-    \\  --no-tui                   accepted: paila has no live terminal UI
+    \\  --no-tui                   --progress prints one line a second in a terminal too
     \\  -h, --help                 this text
     \\  -V, --version              the version
     \\

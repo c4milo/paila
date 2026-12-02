@@ -140,7 +140,7 @@ fn answered_at(worker: anytype, slot: anytype, sent: bool, status: u32) void {
     row.latency_sum_ns +|= latency_ns;
     row.latency_max_ns = @max(row.latency_max_ns, latency_ns);
     worker.tally.last_end_ns = worker.now_ns;
-    worker.local.answered += 1;
+    worker.local.count_answered(latency_ns);
     if (!worker.tally.measured(slot.planned_ns)) return;
     worker.tally.count_status(status);
     worker.tally.latency.record(latency_ns);

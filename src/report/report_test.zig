@@ -124,6 +124,81 @@ test "design §11.3: the progress line of one second" {
     try testing.expect(std.mem.endsWith(u8, writer.buffered(), "lateness mean 5.00 µs\n"));
 }
 
+test "decision 29: the terminal's text of the fixed result" {
+    const result = fixed_result();
+    try expect_written(@embedFile("testdata/result_terminal.txt"), report.write_terminal, &result);
+}
+
+test "decision 29: the terminal's text holds the numbers of the plain text" {
+    var result = fixed_result();
+    var buffer: [8192]u8 = undefined;
+    const painted = written(&buffer, report.write_terminal, &result);
+    const numbers = [_][]const u8{
+        "101 µs",
+        "2.10 ms",
+        "50.0 ms",
+        "96.9 µs",
+        "48.5 ms",
+        "4.99 µs",
+        "19.9 µs",
+        "1.50 ms",
+        "1,000",
+        "191",
+        "997",
+        "1,234",
+        "1.1%",
+        "0.2%",
+        "250 µs",
+        "2.00 s",
+        "0.38",
+        "996",
+        "11",
+        "992",
+        "io_uring",
+        "AMD EPYC 7763 64-Core Processor",
+        "Linux 6.17.0 x86_64",
+        "LIMIT · NONE",
+    };
+    for (numbers) |number| {
+        if (std.mem.indexOf(u8, painted, number) == null) return error.TestExpectedNumber;
+    }
+    // A verdict names its side in its badge, and a build that measures nothing says so.
+    result.limit = .server;
+    result.environment.build = "Debug";
+    const server = written(&buffer, report.write_terminal, &result);
+    try testing.expect(std.mem.indexOf(u8, server, "LIMIT · SERVER") != null);
+    try testing.expect(std.mem.indexOf(u8, server, "Debug: its numbers are no measurement") != null);
+    // The heading names a build that measures nothing in amber, beside the version.
+    try testing.expect(std.mem.indexOf(u8, server, "\x1b[38;5;215mDebug\x1b[0m") != null);
+}
+
+test "decision 29: the live line erases itself and draws the plan's seconds" {
+    var second: report.Progress = .{ .elapsed_s = 12, .sent = 479_976, .answered = 479_970, .rate = 39_998, .lateness_mean_ns = 3_000, .lateness_under_ns = 100_000, .latency_under_ns = 1_000_000 };
+    var buffer: [512]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try report.write_progress_live(&second, 3, 60, &writer);
+    try testing.expectEqualStrings(@embedFile("testdata/progress_live.txt"), writer.buffered());
+    // 12 of 60 seconds fill 3 of the bar's 16 cells, and the line ends with no newline.
+    try testing.expectEqual(3, std.mem.count(u8, writer.buffered(), "━"));
+    try testing.expectEqual(13, std.mem.count(u8, writer.buffered(), "─"));
+    try testing.expect(std.mem.indexOf(u8, writer.buffered(), "\n") == null);
+    // 15 of 60 seconds fill a quarter of the bar exactly: 4 cells.
+    second.elapsed_s = 15;
+    writer = .fixed(&buffer);
+    try report.write_progress_live(&second, 0, 60, &writer);
+    try testing.expectEqual(4, std.mem.count(u8, writer.buffered(), "━"));
+    // A second with no response names no p99, and a run past its plan keeps the bar full.
+    second.latency_under_ns = null;
+    second.elapsed_s = 61;
+    writer = .fixed(&buffer);
+    try report.write_progress_live(&second, 0, 60, &writer);
+    try testing.expect(std.mem.indexOf(u8, writer.buffered(), "p99") == null);
+    try testing.expectEqual(16, std.mem.count(u8, writer.buffered(), "━"));
+    writer = .fixed(&buffer);
+    try report.erase_progress_live(&writer);
+    try testing.expectEqualStrings("\r\x1b[2K", writer.buffered());
+}
+
 /// The first bytes of what `write` gives for `result`, up to `buffer.len`.
 fn written(buffer: []u8, comptime write: anytype, result: *const report.Result) []const u8 {
     var writer: std.Io.Writer = .fixed(buffer);

@@ -5,6 +5,7 @@ const assert = std.debug.assert;
 const plan = @import("plan");
 const constants = @import("constants.zig");
 const cpu_time = @import("cpu_time.zig");
+const datagram = @import("worker_datagram.zig");
 const exchange = @import("worker_exchange.zig");
 const ErrorKind = @import("error_kind.zig").ErrorKind;
 
@@ -16,6 +17,9 @@ pub const no_start = std.math.maxInt(u64);
 /// connection, so each is open before the plan runs (decision 8).
 pub fn open(worker: anytype) !void {
     const options = &worker.options;
+    const speaks_quic = comptime @TypeOf(worker.*).speaks_quic;
+    // A client that speaks h3 has a UDP socket of the family of the server's address.
+    const ipv4 = options.address.len == @sizeOf(u32);
     for (worker.memory.connections, 0..) |*connection, index| {
         connection.worker = worker;
         connection.index = @intCast(index);
@@ -26,6 +30,7 @@ pub fn open(worker: anytype) !void {
         connection.descriptors = @splat(null);
         connection.held = @splat(@splat(.{}));
         for (&connection.slots) |*slot| slot.state = .free;
+        if (speaks_quic and !datagram.open(worker, connection)) return error.DatagramSocketRefused;
         try connection.client.init(&.{
             .destination = .{ .addresses = &worker.addresses, .port = options.port },
             .pool = .{
@@ -37,8 +42,12 @@ pub fn open(worker: anytype) !void {
                     // In cleartext, a client that speaks h2 alone starts with its preface (RFC 9113
                     // §3.3). Over TLS, the pool offers the one protocol in ALPN (RFC 7301 §3.1).
                     .h2 => .{ .h11 = false, .h3 = false },
+                    // RFC 9114 §3.1: the run opens QUIC with no Alt-Svc of a TCP response.
+                    .h3 => .{ .h11 = false, .h2 = false, .prefer = .quic },
                 },
             },
+            // One datagram a send, and no ECN codepoint: the adapter's features.
+            .datagram = if (!speaks_quic) .{} else if (ipv4) .{ .ipv4 = .{} } else .{ .ipv6 = .{} },
             .now = .{ .unix_seconds = options.unix_seconds, .monotonic_ns = worker.now_ns },
         }, connection);
     }
@@ -162,6 +171,7 @@ fn stopping(worker: anytype) void {
         }
         connection.client.deinit();
         connection.stopped = true;
+        if (comptime @TypeOf(worker.*).speaks_quic) datagram.close(connection);
     }
     if (left == 0 or worker.now_ns >= worker.stop_end_ns) worker.phase = .done;
 }

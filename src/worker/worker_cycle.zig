@@ -7,6 +7,7 @@ const stdx = @import("stdx");
 const constants = @import("constants.zig");
 const adapter = @import("worker_adapter.zig");
 const cpu_time = @import("cpu_time.zig");
+const datagram = @import("worker_datagram.zig");
 const exchange = @import("worker_exchange.zig");
 const phase = @import("worker_phase.zig");
 
@@ -26,6 +27,7 @@ fn run_loop(worker: anytype) !void {
     _ = stdx.platform.set_data_independent_timing(worker.options.cpu_features, true);
     const options = Worker.loop_options(@intCast(worker.memory.connections.len));
     try worker.loop.init(worker.memory.loop, &options);
+    if (comptime Worker.speaks_quic) try datagram.start(worker);
     // The first tick reads the clock, which is 0 until then.
     _ = try worker.loop.tick(worker.memory.events, 0);
     worker.now_ns = worker.loop.now_ns();

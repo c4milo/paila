@@ -119,9 +119,10 @@ fn tool_module(b: *std.Build, pepegrillo: *std.Build.Module, root_source_file: [
 }
 
 /// The protocols `tools/run_check.sh` runs the program over, each in a step `<protocol>-check`.
-const check_protocols = [_][]const u8{ "h11", "h2", "h11-tls", "h2-tls" };
+const check_protocols = [_][]const u8{ "h11", "h2", "h11-tls", "h2-tls", "h3" };
 
-/// `zig build h11-check`, `h2-check`, `h11-tls-check` and `h2-tls-check`: tools/run_check.sh runs
+/// `zig build h11-check`, `h2-check`, `h11-tls-check`, `h2-tls-check` and `h3-check`:
+/// tools/run_check.sh runs
 /// the program over one protocol against `stall_server`, a test-only server on colibri's own
 /// loop, and holds each run's JSON to check 2 and INV-1 of docs/design.md §14. The server takes
 /// colibri with `.rotor = true`, which the program does not. `zig build stall-server` installs it.

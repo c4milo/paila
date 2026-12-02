@@ -25,6 +25,7 @@ const files = struct {
     pub const trust = @import("trust.zig");
     pub const worker_adapter = @import("worker_adapter.zig");
     pub const worker_cycle = @import("worker_cycle.zig");
+    pub const worker_datagram = @import("worker_datagram.zig");
     pub const worker_exchange = @import("worker_exchange.zig");
     pub const worker_phase = @import("worker_phase.zig");
 };
@@ -33,6 +34,7 @@ const client = colibri.client;
 const adapter = files.worker_adapter;
 const exchange = files.worker_exchange;
 const cycle_module = files.worker_cycle;
+const datagram = files.worker_datagram;
 
 pub const Tally = files.tally.Tally;
 pub const Counters = files.counters.Counters;
@@ -48,6 +50,9 @@ pub const no_start = files.worker_phase.no_start;
 pub const Address = client.Address;
 pub const Event = rotor.Event;
 pub const loop_alignment = rotor.memory_alignment;
+/// The bytes and the alignment of the receive buffers of a worker that speaks h3.
+pub const datagram_group_bytes = datagram.group_bytes;
+pub const datagram_group_alignment = datagram.group_alignment;
 
 /// The name of Rotor's backend in this process: `io_uring`, `epoll` or `kqueue`.
 pub fn backend_name() []const u8 {
@@ -59,10 +64,16 @@ pub fn backend_name() []const u8 {
 /// pool of one connection pipelines (colibri decision 88). A pool opens one h2 connection
 /// (colibri decision 125), so each connection of a worker is a client of its own.
 pub const TcpClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = constants.streams_max }, .hosted);
-pub const TcpWorker = Worker(TcpClient, constants.streams_max);
+pub const TcpWorker = Worker(TcpClient, constants.streams_max, false);
+
+/// The client of one h3 connection: one QUIC connection that holds `streams_max` requests at
+/// once, on a UDP socket of its own. Its TCP connection never opens, since the run allows h3
+/// alone.
+pub const QuicClient = colibri.Client(.{ .quic = true, .tcp_connections = 1, .requests = constants.streams_max }, .hosted);
+pub const QuicWorker = Worker(QuicClient, constants.streams_max, true);
 
 /// The protocol each connection of a worker speaks.
-pub const Protocol = enum { h11, h2 };
+pub const Protocol = enum { h11, h2, h3 };
 
 comptime {
     // colibri holds no more requests on one connection, and no deeper pipeline.
@@ -100,10 +111,13 @@ pub const Options = struct {
 pub const Phase = enum { preamble, waiting, plan, drain, stopping, done };
 
 /// A worker whose connections are clients of type `Client`, each with `streams_max` requests at
-/// once.
-pub fn Worker(comptime Client: type, comptime streams_max: u16) type {
+/// once. With `quic`, each client has a UDP socket.
+pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: bool) type {
     return struct {
         const Self = @This();
+
+        /// The worker's clients speak h3, on UDP sockets.
+        pub const speaks_quic = quic;
 
         /// One request in flight on a connection, or the room for one.
         pub const Slot = struct {
@@ -142,6 +156,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16) type {
             descriptors: [Client.sockets_max]?rotor.Descriptor,
             addresses: [Client.sockets_max]rotor.Address,
             held: [Client.sockets_max][constants.socket_operations_max]adapter.Held,
+            /// The sends in flight on the UDP socket: a client holds no more than its operations.
+            sends: [if (quic) Client.operations_max else 0]datagram.Send,
             slots: [streams_max]Slot,
             client: Client,
 
@@ -163,6 +179,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16) type {
             loop: []align(rotor.memory_alignment) u8,
             in_flight: []u16,
             entries: []plan.QueueEntry,
+            /// The receive buffers of the UDP sockets: `datagram_group_bytes`, or none over TCP.
+            datagrams: []align(datagram.group_alignment) u8,
         };
 
         pub const operations_per_turn_max = Client.operations_max + Client.sockets_max;
@@ -172,6 +190,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16) type {
         /// The server's address, in place while the clients run: each names it as its destination.
         addresses: [1]client.Address,
         loop: rotor.Loop,
+        /// The group of receive buffers of the UDP sockets, which a worker that speaks h3 has.
+        datagram_group: rotor.BufferGroup,
         pacer: plan.Pacer,
         tally: Tally,
         local: Counters.Local,
@@ -212,6 +232,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16) type {
         pub fn init(worker: *Self, options: *const Options, memory: Memory) void {
             assert(memory.connections.len > 0 and memory.connections.len <= constants.connections_max);
             assert(memory.in_flight.len == memory.connections.len);
+            assert(memory.datagrams.len == if (quic) datagram.group_bytes else 0);
             assert(options.streams > 0 and options.streams <= streams_max);
             assert(options.paths.len > 0 and options.worker < options.workers);
             worker.options = options.*;

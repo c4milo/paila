@@ -1,12 +1,12 @@
 //! A test-only server for check 2 of docs/design.md §14: it answers `GET /ok` with 200 and
-//! `ok\n`, and stops for a time once a period. `GET /h11` and `GET /h2` answer the same to a
-//! request over that version alone, and 505 to another. It serves h11 and h2 in cleartext on colibri's own loop,
+//! `ok\n`, and stops for a time once a period. `GET /h11`, `GET /h2` and `GET /h3` answer the
+//! same to a request over that version alone, and 505 to another. It serves h11 and h2 in cleartext on colibri's own loop,
 //! binds a port that the system chooses, and prints `listening on port <port>`.
 //!
 //!   stall_server [--tls] [<stall ms> [<period ms>]]
 //!
-//! With `--tls` it serves h11 and h2 over TLS, as ALPN selects, under the test-only identity of
-//! `tools/testdata/tls/`. With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
+//! With `--tls` it serves h11 and h2 over TLS, as ALPN selects, and h3 on the UDP socket of the
+//! same port, under the test-only identity of `tools/testdata/tls/`. With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
 //! inside a route, so no connection is read or answered while it lasts. This program is
 //! developer tooling: paila never links it, so it may read a clock.
 const std = @import("std");
@@ -23,6 +23,8 @@ comptime {
 /// The connections the server holds at once, and the requests: 16 on each of 32 h2 connections.
 const connections = 128;
 const requests = 512;
+/// The QUIC connections the server holds at once, with `--tls`.
+const quic_connections = 32;
 const body = "ok\n";
 const ns_per_ms = 1_000_000;
 /// A period of a second, when the command line names none.
@@ -51,10 +53,11 @@ const routes = .{
         .{ .get, "/ok", ok },
         .{ .get, "/h11", h11_alone },
         .{ .get, "/h2", h2_alone },
+        .{ .get, "/h3", h3_alone },
     },
 };
 const Router = server.Router(App, routes, .{ .requests = requests, .response_buffer_bytes = 256, .request_body_bytes = 0, .request_header_bytes = 0 });
-const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = 0 }, .private);
+const Server = colibri.Server(.{ .tcp_connections = connections, .quic_connections = quic_connections }, .private);
 
 /// The test-only identity: the leaf's certificate and then the CA's, and the leaf's key.
 const identity_chain_pem = @embedFile("testdata/tls/identity.chain.pem");
@@ -109,9 +112,10 @@ fn ok(state: *App, _: *server.RequestContext, _: *const server.Request, response
     try response.end();
 }
 
-/// The major version of h11 and of h2 (RFC 9112 §2.3, RFC 9113 §8.3.1).
+/// The major version of h11, of h2 and of h3 (RFC 9112 §2.3, RFC 9113 §8.3.1, RFC 9114 §4.3.1).
 const h11_major = 1;
 const h2_major = 2;
+const h3_major = 3;
 
 /// Answers as `/ok` does to a request over h11, and 505 to one over another version, so a check
 /// sees which version its client spoke.
@@ -123,6 +127,12 @@ fn h11_alone(state: *App, context: *server.RequestContext, request: *const serve
 /// The same for h2.
 fn h2_alone(state: *App, context: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
     if (request.version.major != h2_major) return other_version(response);
+    return ok(state, context, request, response);
+}
+
+/// The same for h3.
+fn h3_alone(state: *App, context: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    if (request.version.major != h3_major) return other_version(response);
     return ok(state, context, request, response);
 }
 

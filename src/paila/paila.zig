@@ -82,8 +82,8 @@ fn load(init: std.process.Init, options: *const arguments.Options, out: *Writer,
         try err.print("paila: URL {d}: {s}\n", .{ line.line, urls.message(failure) });
         return constants.exit_usage;
     };
-    // What this build speaks: step 8 of docs/design.md adds h3.
-    if (options.protocol == .h3) return usage_error(err, "this build speaks h11 and h2: h3 is step 8 of docs/design.md", "");
+    // RFC 9114 §3.1: h3 runs over QUIC, which TLS secures.
+    if (options.protocol == .h3 and parsed.origin.scheme != .https) return usage_error(err, "h3 needs an https URL", "");
     const address = files.resolve.address(io, &parsed.origin) catch |failure| {
         try err.print("paila: {s}: {t}\n", .{ parsed.origin.host, failure });
         return constants.exit_usage;
@@ -96,12 +96,11 @@ fn load(init: std.process.Init, options: *const arguments.Options, out: *Writer,
     var tls: ?worker.Tls = null;
     if (!try files.run_tls.make(io, options, &parsed.origin, init.environ_map, crypto, err, &tls)) return constants.exit_usage;
     const context: files.run.Context = .{ .io = io, .out = out, .err = err, .cpu_features = cpu_features };
-    const protocol: worker.Protocol = switch (options.protocol) {
-        .h11 => .h11,
-        .h2 => .h2,
-        .h3 => unreachable,
+    return switch (options.protocol) {
+        .h11 => files.run.run(worker.TcpWorker, .h11, tls, &context, options, &parsed, address),
+        .h2 => files.run.run(worker.TcpWorker, .h2, tls, &context, options, &parsed, address),
+        .h3 => files.run.run(worker.QuicWorker, .h3, tls, &context, options, &parsed, address),
     };
-    return files.run.run(worker.TcpWorker, protocol, tls, &context, options, &parsed, address);
 }
 
 /// The whole URL file at `path`, or null once it has printed why the file cannot serve. A read

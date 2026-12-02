@@ -705,13 +705,44 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
   - oha 1.16.0 with `--insecure` against the same server, on 8 connections of 64 streams: it
     reaches 160,000 req/s with a p50 of 1.04 ms, and 229,399 of 240,000.
 - **Step 8, h3.** **Check:** the checks of step 5 over h3.
+  - Met on 2026-12-02, in the container of step 5. A connection is one hosted client with QUIC,
+    which holds 16 requests, on a UDP socket of its own that the worker opens before the client
+    starts. The worker's loop has one group of 256 receive buffers of 2,048 bytes, which each
+    socket's multishot receive reads into. The adapter sends one datagram a send, and reads and
+    sets no ECN codepoint. `zig build h3-check` runs `tools/run_check.sh` over h3 against
+    `stall_server --tls`, which serves h3 on the UDP socket of its port: the version route, the
+    runs of the trust, 16 streams on each of 4 connections, and check 2.
+  - Rotor may end a multishot receive, with a datagram or because each buffer is in use. The
+    adapter then submits the receive again, so a client's one receive goes on. The kernel of
+    this container ends none in the check, so that choice is a function of its own with a unit
+    test.
+  - Mutations, each CAUGHT. Against the h3 check: a worker asked for h3 that speaks h2; TCP
+    workers for h3; a send's record never freed; a send that stamps no request; and a datagram
+    given to the client with another sender. Against `zig build test-worker`: a receive that
+    ended with a datagram and is not submitted again; one that found no buffer and ends the
+    client's; a cancel that submits again; and an address that loses its scope. The first of
+    these was NOT CAUGHT by the h3 check, and has its unit test now.
+  - Two paths have no test: a datagram longer than a buffer, which the adapter drops, and the
+    close of each UDP socket at the end.
+  - **What the step measured**, as step 6 measured. These are a container's numbers, and not
+    the judge's:
+
+    | Rate, req/s | Shape | Reached | Lateness p50 | Lateness p99 | Latency p50 | Latency p99 | Server's core |
+    | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+    | 20,000 | 32 × 16 | 20,000 | 26 µs | 258 µs | 72 µs | 834 µs | 0.45 |
+    | 80,000 | 32 × 16 | 79,994 | 53 µs | 2.33 ms | 3.07 ms | 18.6 ms | 0.91 |
+    | 160,000 | 32 × 16 | 158,940 | 696 µs | 64.0 ms | 3.44 ms | 67.1 ms | 0.94 |
+    | 160,000 | 8 × 16 | 159,966 | 62 µs | 4.87 ms | 649 µs | 5.61 ms | 0.95 |
+
+  - The server's core fills near 80,000 req/s on 32 connections, so these runs find the
+    server's limit over h3 and not the tool's. This machine has no oha with h3 to compare.
 - **Step 9, `--progress`.** **Check:** the counters agree with the final report, and check 5 on
   the judge.
 - **Step 10, the judge.** A colibri branch whose `bench/run_latency.sh` runs the tool in place of
   oha, through `bench.yml`'s `latency` input. **Check:** checks 3, 4 and 5 below.
 
-No step needs what colibri v0.25.0 lacks. The bench's shape of 64 streams on a connection waits
-for question 2.
+No step needs what colibri v0.25.0 lacks: the tool speaks h11, h2 and h3. The bench's shape of
+64 streams on a connection waits for question 2.
 
 What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
 

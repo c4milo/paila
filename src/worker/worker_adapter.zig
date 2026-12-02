@@ -11,6 +11,7 @@ const rotor = @import("rotor");
 const colibri = @import("colibri");
 const constants = @import("constants.zig");
 const cycle = @import("worker_cycle.zig");
+const datagram = @import("worker_datagram.zig");
 
 const server = colibri.server;
 const Kind = std.meta.Tag(colibri.Operation.Kind);
@@ -25,18 +26,20 @@ pub const Held = struct {
     handle: rotor.Handle = rotor.Handle.none,
 };
 
-/// The kinds of operation a socket may have in flight, in the order a socket keeps them.
-const HeldKind = enum { connect, receive, send, shutdown_send, close };
+/// The kinds of operation a socket may have in flight and a cancel may name, in the order a
+/// socket keeps them. A send of a datagram is not among them: it ends at once.
+const HeldKind = enum { connect, receive, send, shutdown_send, close, receive_datagram };
 
 /// Where a socket keeps the operation of each kind: one of `constants.socket_operations_max`.
-fn held_index(kind: Kind) usize {
+pub fn held_index(kind: Kind) usize {
     const held: HeldKind = switch (kind) {
         .connect => .connect,
         .receive => .receive,
         .send => .send,
         .shutdown_send => .shutdown_send,
         .close => .close,
-        .accept, .cancel, .receive_datagram, .send_datagram => unreachable,
+        .receive_datagram => .receive_datagram,
+        .accept, .cancel, .send_datagram => unreachable,
     };
     return @intFromEnum(held);
 }
@@ -70,13 +73,15 @@ pub fn submit(worker: anytype, connection: anytype, operation: *const colibri.Op
         },
         .close => |named| close(worker, connection, id, named.socket),
         .cancel => |named| cancel(worker, connection, named.target),
-        // A worker of h11 serves no connection and opens no UDP socket.
-        .accept, .receive_datagram, .send_datagram => unreachable,
+        .receive_datagram => |named| if (comptime @TypeOf(worker.*).speaks_quic) datagram.receive(worker, connection, id, named.socket) else unreachable,
+        .send_datagram => |named| if (comptime @TypeOf(worker.*).speaks_quic) datagram.send(worker, connection, id, named) else unreachable,
+        // A worker serves no connection.
+        .accept => unreachable,
     }
 }
 
 /// Submits one operation with its tag, and keeps its handle for a cancel.
-fn submit_one(worker: anytype, connection: anytype, kind: Kind, socket: colibri.SocketId, id: colibri.OperationId, operation: rotor.Operation) void {
+pub fn submit_one(worker: anytype, connection: anytype, kind: Kind, socket: colibri.SocketId, id: colibri.OperationId, operation: rotor.Operation) void {
     const index: u8 = @intCast(@intFromEnum(socket));
     var tagged = operation;
     tagged.user_data = user_data(connection.index, kind, index, id);
@@ -84,7 +89,7 @@ fn submit_one(worker: anytype, connection: anytype, kind: Kind, socket: colibri.
     // The loop holds each operation of each client, so it takes each one (`loop_options`).
     const taken = worker.loop.submit(&.{tagged}, &handles);
     assert(taken == 1);
-    connection.held[index][held_index(kind)] = .{ .id = id, .handle = handles[0] };
+    if (kind != .send_datagram) connection.held[index][held_index(kind)] = .{ .id = id, .handle = handles[0] };
     worker.submitted = true;
 }
 
@@ -140,7 +145,11 @@ pub fn complete(worker: anytype, event: rotor.Event) void {
     const id: colibri.OperationId = @enumFromInt(@as(u32, @truncate(event.user_data)));
     const kind: Kind = @enumFromInt(tag.kind);
     const connection = &worker.memory.connections[tag.connection];
-    // Each operation here ends with one event, so the socket holds it no longer.
+    if (comptime @TypeOf(worker.*).speaks_quic) {
+        if (kind == .receive_datagram) return datagram.received(worker, connection, tag.socket, id, event);
+        if (kind == .send_datagram) return datagram.sent(worker, connection, id, event);
+    }
+    // Each other operation ends with one event, so the socket holds it no longer.
     assert(!event.flags.more);
     connection.held[tag.socket][held_index(kind)] = .{};
     const result: colibri.Completion.Result = if (event.outcome()) |count|
@@ -161,6 +170,7 @@ fn succeeded(connection: anytype, socket: u8, kind: Kind, count: u32) colibri.Co
             connection.descriptors[socket] = null;
             return .closed;
         },
+        // The datagram operations end in `worker_datagram.zig`.
         .accept, .cancel, .receive_datagram, .send_datagram => unreachable,
     }
 }
@@ -170,6 +180,12 @@ fn succeeded(connection: anytype, socket: u8, kind: Kind, count: u32) colibri.Co
 fn failed(connection: anytype, socket: u8, kind: Kind, failure: rotor.Error) colibri.Completion.Result {
     const canceled = failure == error.Canceled or failure == error.Timeout;
     if (kind == .close and !canceled) connection.descriptors[socket] = null;
+    return failure_result(failure);
+}
+
+/// colibri's result for one of Rotor's errors. A cancel and a deadline that passed are both
+/// `.canceled`.
+pub fn failure_result(failure: rotor.Error) colibri.Completion.Result {
     return switch (failure) {
         error.Canceled, error.Timeout => .canceled,
         error.ConnectionRefused => .{ .failed = .refused },
@@ -188,7 +204,7 @@ test "the tag and the operation's id fill the two halves of user_data" {
     try std.testing.expectEqual(@intFromEnum(Kind.send), tag.kind);
     try std.testing.expectEqual(0xA1B2C3D4, @as(u32, @truncate(data)));
     // Each kind a socket holds has a place of its own.
-    const kinds = [_]Kind{ .connect, .receive, .send, .shutdown_send, .close };
+    const kinds = [_]Kind{ .connect, .receive, .send, .shutdown_send, .close, .receive_datagram };
     for (kinds, 0..) |kind, index| try std.testing.expectEqual(index, held_index(kind));
     try std.testing.expectEqual(constants.socket_operations_max, kinds.len);
 }

@@ -59,7 +59,14 @@ pub const lateness_decade_factor: u64 = 10;
 
 /// The kinds of operation one socket may have in flight at once: a connect, a receive, a send, a
 /// shutdown and a close.
-pub const socket_operations_max: u32 = 5;
+pub const socket_operations_max: u32 = 6;
+
+/// The receive buffers of a worker's UDP sockets, which one tick may fill: the events of a tick.
+pub const datagram_buffers: u16 = 256;
+
+/// The bytes of one datagram a worker takes. colibri sends and takes QUIC datagrams of 1,500
+/// bytes at most, and a longer one is dropped, as a lost one is.
+pub const datagram_bytes_max: u32 = 2_048;
 
 /// The cycles of one run: a bound on the worker's loop that no run meets.
 pub const cycles_max: u64 = 1 << 48;

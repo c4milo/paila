@@ -102,13 +102,14 @@ Change this section when a step adds or renames a command.
 
 - Build: `zig build`. `-Drelease` builds ReleaseSafe; assertions stay on.
 - Test: `zig build test` runs the lint, the format check, the hook check, each module's tests,
-  the tools' own tests, and last the four protocol checks. `zig build test-<module>` and `zig
+  the tools' own tests, and last the five protocol checks. `zig build test-<module>` and `zig
   build test-tools` run one target alone.
-- Protocol checks: `zig build h11-check`, `h2-check`, `h11-tls-check` and `h2-tls-check` build
-  the program and `tools/stall_server.zig`, a test-only server on colibri's own loop, and run
+- Protocol checks: `zig build h11-check`, `h2-check`, `h11-tls-check`, `h2-tls-check` and
+  `h3-check` build the program and `tools/stall_server.zig`, a test-only server on colibri's
+  own loop, and run
   `tools/run_check.sh <paila> <stall_server> <protocol>`. The script runs the program over that
   protocol against the server and holds each run's JSON to `tools/run_check.py`: INV-1, each
-  end of a request, the version spoken, and check 2 of design §14. Over TLS the server holds
+  end of a request, the version spoken, and check 2 of design §14. Over TLS and h3 the server holds
   the test-only identity of `tools/testdata/tls/`, and the script runs the checks of the trust.
   It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each
   protocol. Each check runs after the one before it, and under `zig build test` after each

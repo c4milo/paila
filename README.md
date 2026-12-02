@@ -13,9 +13,10 @@ zig-out/bin/paila -q 20000 -z 5s -c 16 http://127.0.0.1:8080/
 zig-out/bin/paila -q 20000 -z 5s -c 16 --output-format json --urls-from-file urls.txt
 ```
 
-It is being built. It speaks h11 and h2 today, in cleartext and over TLS, with `--http2` for h2
-and `-p <requests>` for the streams of a connection or the depth of an h11 pipeline. An `https`
-URL is checked against the system's trust store, or the bundle of `--cacert`. h3 is step 8 of
-the build plan. [docs/design.md](docs/design.md) holds the
-design and the plan, and [docs/decisions.md](docs/decisions.md) holds each decision with what it
-beat.
+It speaks h11 and h2, in cleartext and over TLS, and h3: `--http2` for h2, `--http-version 3`
+for h3, and `-p <requests>` for the streams of a connection or the depth of an h11 pipeline. An
+`https` URL is checked against the system's trust store, or the bundle of `--cacert`. The runs
+on the judge of colibri's benchmark are steps 9 and 10 of the build plan.
+
+[docs/design.md](docs/design.md) holds the design and the plan, and
+[docs/decisions.md](docs/decisions.md) holds each decision with what it beat.

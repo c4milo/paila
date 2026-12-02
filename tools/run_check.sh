@@ -4,7 +4,7 @@
 # against `stall_server`, a test-only server on colibri's own loop, and holds each run's JSON to
 # tools/run_check.py.
 #
-#   tools/run_check.sh <paila> <stall_server> <h11 | h2 | h11-tls | h2-tls>
+#   tools/run_check.sh <paila> <stall_server> <h11 | h2 | h11-tls | h2-tls | h3>
 #
 # `zig build <protocol>-check` builds both programs and runs this script. It needs bash and
 # python3. Each server binds a port that the system chooses, so two runs on one machine do not
@@ -37,6 +37,11 @@ case "$protocol" in
     other=h11
     version=(--http2)
     ;;
+  h3)
+    spoken=h3
+    other=h2
+    version=(--http-version 3)
+    ;;
   *)
     echo "run_check.sh: $protocol is no protocol of this check" >&2
     exit 2
@@ -45,7 +50,7 @@ esac
 # The scheme and the host of each URL, the trust of each run, and the server's flags. The
 # identity names localhost, and a chain check matches a name alone.
 case "$protocol" in
-  *-tls)
+  *-tls | h3)
     over_tls=1
     origin="https://localhost"
     trust=(--cacert "$identity.bundle.pem")

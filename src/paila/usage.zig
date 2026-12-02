@@ -11,8 +11,8 @@ pub const text =
     \\  -q <rate>               the requests a second, for all workers together
     \\  -z <n>s                 the seconds of the plan
     \\  -c <connections>        the connections
-    \\  -p <requests>           the requests of each connection at once: the streams of h2,
-    \\                          or the depth of an h11 pipeline; 16 at most
+    \\  -p <requests>           the requests of each connection at once: the streams of h2 or
+    \\                          h3, or the depth of an h11 pipeline; 16 at most
     \\  --urls-from-file <file> one URL a line, each of one scheme, host and port
     \\  --http2                 h2
     \\  --http-version <v>      1.1, 2 or 3
@@ -27,7 +27,7 @@ pub const text =
     \\  -h, --help              this text
     \\  -V, --version           the version
     \\
-    \\This build speaks h11 and h2, in cleartext and over TLS. An https URL is checked against
-    \\the system's trust store, or the bundle of --cacert. h3 is step 8 of docs/design.md.
+    \\An https URL is checked against the system's trust store, or the bundle of --cacert. h3
+    \\needs an https URL.
     \\
 ;

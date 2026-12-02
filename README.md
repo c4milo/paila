@@ -413,9 +413,15 @@ paila -r 20k -d 30s -c 16 --format json http://127.0.0.1:8080/ | jq '.paila.limi
 ### Progress
 
 When stderr is a terminal, paila draws one line there and redraws it ten times a second, as the
-quick start's GIF shows. The line holds the seconds of the plan, and for the last second the
-rate, the answers, and the bound under which 99% of the latencies fell. When stderr is a pipe or
-a file, paila prints no progress, so a script reads the report alone.
+quick start's GIF shows:
+
+- While the connections open, the line shows how many are ready and how many failed, so a
+  server that is slow to answer shows at once.
+- During the plan, it holds the seconds of the plan, and for the last second the rate, the
+  answers, and the bound under which 99% of the latencies fell.
+- After the plan, it says that paila waits for the last responses, for 5 s at most.
+
+When stderr is a pipe or a file, paila prints no progress, so a script reads the report alone.
 
 - `--progress none` prints no progress, in a terminal too.
 - `--progress live` asks for the live line. Where stderr is no terminal, or one that takes no
@@ -424,7 +430,8 @@ a file, paila prints no progress, so a script reads the report alone.
 
 Each plain line holds the seconds since the start, the requests sent and answered, the rate of
 the last second, and paila's own send lateness in that second: its mean, and the bound under
-which 99.9% of the sends left.
+which 99.9% of the sends left. When the connections take a second or more to open, a line of
+them comes first each second, as `  1 s  connecting  0 of 32 connections ready`.
 
 ```text
   3 s  sent 300  answered 300  98 req/s  lateness mean 19.8 µs, 99.9% under 1.00 ms

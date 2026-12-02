@@ -980,6 +980,13 @@ looked frozen for a minute.
    it in a log, reads what it read before.
 3. **`--progress none`** turns the progress off in a terminal. `--progress live` and `lines` keep
    what decision 30 gave them.
+4. **The progress starts with the connections, and says when the plan has ended.** Each
+   connection answers one request before the plan starts (decision 8), and a server that is
+   slow to answer held the progress back. With 1,024 connections over TLS to a server that held
+   128, nothing showed for 11 s. While the preambles run, the live line now shows the
+   connections that are ready and those that failed, and `lines` prints one such line a second.
+   After the plan, the live line keeps its bar full and says that the run waits for the last
+   responses, where it counted seconds past the plan with a rate of 0.
 
 The alternatives refused:
 
@@ -989,4 +996,5 @@ The alternatives refused:
   that requests are being answered, which is what a person waits to see.
 
 Cost: none for the workers. They keep their counters whether or not a line is shown (design
-§11.3), so check 5 holds: the main thread alone wakes ten times a second to redraw the line.
+§11.3), so check 5 holds: the main thread alone wakes ten times a second to redraw the line. A
+worker stores two counts more, the preambles that ended with a response and with none.

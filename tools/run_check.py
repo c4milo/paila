@@ -18,6 +18,7 @@
     python3 tools/run_check.py unanswered <json> <requests> 0
     python3 tools/run_check.py woke <json> <requests> <1 with --busy-poll, else 0>
     python3 tools/run_check.py painted <text> <1 for color, else 0> <live, lines or none>
+    python3 tools/run_check.py connecting <text> <live or lines>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -217,6 +218,19 @@ def painted(raw, color, progress):
         fail(f"the output {'lacks' if progress == 'lines' else 'holds'} a progress line: {raw[:500]!r}")
 
 
+def connecting(raw, form):
+    """A run whose preambles take 1.5 s (decision 32): the progress shows the connections that are
+    ready while they run, and then the plan's own progress."""
+    if b" of 2 connections ready" not in raw:
+        fail(f"the progress shows no connections while the preambles run: {raw[:400]!r}")
+    if form == "lines" and b"  1 s  connecting  0 of 2 connections ready\n" not in raw:
+        fail(f"--progress lines shows no line of the preambles' first second: {raw[:400]!r}")
+    if form == "lines" and b" s  sent " not in raw:
+        fail(f"--progress lines shows no line of the plan: {raw[-400:]!r}")
+    if form == "live" and (ERASE_LINE not in raw or b"/1 s" not in raw):
+        fail(f"the live line shows no plan after the preambles: {raw[-600:]!r}")
+
+
 def recorded(own):
     """The output writes what the verdict read, and how the number was made (decisions 21, 22)."""
     signals = own["limitSignals"]
@@ -348,6 +362,8 @@ def main():
     # The mode of decision 29 reads the bytes that a terminal got, and no JSON.
     if mode == "painted":
         return painted(pathlib.Path(path).read_bytes(), sys.argv[3] == "1", sys.argv[4])
+    if mode == "connecting":
+        return connecting(pathlib.Path(path).read_bytes(), sys.argv[3])
     data = json.loads(pathlib.Path(path).read_text())
     # The two modes of decision 25 take no count of requests.
     if mode == "patterned":

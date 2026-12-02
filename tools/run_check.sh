@@ -299,6 +299,20 @@ pattern_runs() {
 }
 
 # The runs that no trust changes, which the check makes in cleartext alone.
+# Decision 32: a server whose first answers take 1.5 s. A terminal shows the connections while
+# their preambles run, and --progress lines through a pipe shows them once a second.
+connecting_runs() {
+  local flags=(-r 200 -d 1s -c 2)
+  start_server 1500 4000
+  env -u NO_COLOR TERM=xterm-256color python3 "$here/tty_run.py" "$scratch/tty.out" "$paila" "${flags[@]}" "$origin:$port/ok"
+  python3 "$check" connecting "$scratch/tty.out" live
+  stop_server
+  start_server 1500 4000
+  "$paila" "${flags[@]}" --progress lines "$origin:$port/ok" >/dev/null 2>"$scratch/connecting.txt"
+  python3 "$check" connecting "$scratch/connecting.txt" lines
+  stop_server
+}
+
 cleartext_runs() {
   if [ "$spoken" = h11 ]; then placed_run; fi
   if [ "$spoken" = h11 ]; then reconnect_run; fi
@@ -451,6 +465,8 @@ window 2
 run -r 2000 -d 3s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/stall.json"
 python3 "$check" stall "$scratch/stall.json" 6000 "$connections"
 stop_server
+
+if [ "$spoken" = h11 ] && [ "$over_tls" = 0 ]; then connecting_runs; fi
 
 # A timeout of 100 ms against a server that stops for 300 ms each second (decision 26).
 start_server 300 1000

@@ -34,6 +34,9 @@ pub const progress_step_ms: u64 = 20;
 /// (decision 29).
 pub const live_redraw_ms: u64 = 100;
 
+/// Milliseconds in a second.
+pub const ms_per_s: u64 = 1_000;
+
 /// The progress lines of the longest run: a plan of an hour and its drain.
 pub const progress_lines_max: u64 = 3_700;
 

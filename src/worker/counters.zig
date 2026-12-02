@@ -19,6 +19,11 @@ pub const Counters = struct {
     /// The requests answered whose latency was under each decade's bound, and past the last: the
     /// live progress line reads its p99 from them (decision 29).
     latency_decades: [constants.lateness_decades]Count = @splat(.init(0)),
+    /// The connections whose preamble got a response, and those whose preamble ended with no
+    /// response, as each one arrives: the progress shows them until the plan starts (decision 32).
+    /// The report counts each preamble exactly, the ones that the preamble's bound ended too.
+    preambles_ready: Count = .init(0),
+    preambles_failed: Count = .init(0),
 
     /// What the worker holds between two stores: plain counts of its own.
     pub const Local = struct {
@@ -28,6 +33,8 @@ pub const Counters = struct {
         lateness_sum_ns: u64 = 0,
         lateness_decades: [constants.lateness_decades]u64 = @splat(0),
         latency_decades: [constants.lateness_decades]u64 = @splat(0),
+        preambles_ready: u64 = 0,
+        preambles_failed: u64 = 0,
 
         /// Counts one response that ended `latency_ns` after its request's planned instant.
         pub fn count_answered(local: *Local, latency_ns: u64) void {
@@ -51,6 +58,8 @@ pub const Counters = struct {
         counters.lateness_sum_ns.store(local.lateness_sum_ns, .monotonic);
         for (&counters.lateness_decades, local.lateness_decades) |*decade, count| decade.store(count, .monotonic);
         for (&counters.latency_decades, local.latency_decades) |*decade, count| decade.store(count, .monotonic);
+        counters.preambles_ready.store(local.preambles_ready, .monotonic);
+        counters.preambles_failed.store(local.preambles_failed, .monotonic);
     }
 
     /// Loads the counts, on the main thread.
@@ -60,6 +69,8 @@ pub const Counters = struct {
             .sent = counters.sent.load(.monotonic),
             .answered = counters.answered.load(.monotonic),
             .lateness_sum_ns = counters.lateness_sum_ns.load(.monotonic),
+            .preambles_ready = counters.preambles_ready.load(.monotonic),
+            .preambles_failed = counters.preambles_failed.load(.monotonic),
         };
         for (&local.lateness_decades, &counters.lateness_decades) |*count, *decade| count.* = decade.load(.monotonic);
         for (&local.latency_decades, &counters.latency_decades) |*count, *decade| count.* = decade.load(.monotonic);
@@ -147,6 +158,8 @@ test "decision 17: the main thread loads what the worker stored" {
     local.count_answered(5_000_000);
     local.count_sent(4_000);
     local.count_sent(250_000);
+    local.preambles_ready = 7;
+    local.preambles_failed = 2;
     counters.publish(&local);
     const loaded = counters.load();
     try testing.expectEqual(5, loaded.planned);
@@ -157,6 +170,8 @@ test "decision 17: the main thread loads what the worker stored" {
     try testing.expectEqual(1, loaded.lateness_decades[3]);
     try testing.expectEqual(1, loaded.latency_decades[2]);
     try testing.expectEqual(2, loaded.latency_decades[4]);
+    try testing.expectEqual(7, loaded.preambles_ready);
+    try testing.expectEqual(2, loaded.preambles_failed);
 }
 
 test "decision 29: the bound under which 99% of a second's latencies fell" {

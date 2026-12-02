@@ -254,3 +254,18 @@ pub fn write_progress(progress: *const report.Progress, writer: *Writer) Writer.
     }
     try writer.writeAll("\n");
 }
+
+/// The line of the preambles, once a second while they run (decision 32).
+pub fn write_connecting(connecting: *const report.Connecting, writer: *Writer) Writer.Error!void {
+    try writer.print("{d: >3} s  connecting  ", .{connecting.elapsed_s});
+    try format.count(writer, connecting.ready);
+    try writer.writeAll(" of ");
+    try format.count(writer, connecting.connections);
+    try writer.writeAll(" connections ready");
+    if (connecting.failed > 0) {
+        try writer.writeAll(", ");
+        try format.count(writer, connecting.failed);
+        try writer.writeAll(" failed");
+    }
+    try writer.writeAll("\n");
+}

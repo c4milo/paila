@@ -187,16 +187,55 @@ test "decision 29: the live line erases itself and draws the plan's seconds" {
     writer = .fixed(&buffer);
     try report.write_progress_live(&second, 0, 60, &writer);
     try testing.expectEqual(4, std.mem.count(u8, writer.buffered(), "━"));
-    // A second with no response names no p99, and a run past its plan keeps the bar full.
+    // A second with no response names no p99.
     second.latency_under_ns = null;
-    second.elapsed_s = 61;
     writer = .fixed(&buffer);
     try report.write_progress_live(&second, 0, 60, &writer);
     try testing.expect(std.mem.indexOf(u8, writer.buffered(), "p99") == null);
-    try testing.expectEqual(16, std.mem.count(u8, writer.buffered(), "━"));
+    try testing.expect(std.mem.indexOf(u8, writer.buffered(), "req/s") != null);
     writer = .fixed(&buffer);
     try report.erase_progress_live(&writer);
     try testing.expectEqualStrings("\r\x1b[2K", writer.buffered());
+}
+
+test "decision 32: past its plan, the live line keeps the bar full and says what it waits for" {
+    const second: report.Progress = .{ .elapsed_s = 63, .sent = 2_400_000, .answered = 2_399_990, .rate = 0, .lateness_mean_ns = 0, .lateness_under_ns = null, .latency_under_ns = null };
+    var buffer: [512]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try report.write_progress_live(&second, 0, 60, &writer);
+    const plain = writer.buffered();
+    try testing.expectEqual(16, std.mem.count(u8, plain, "━"));
+    try testing.expect(std.mem.indexOf(u8, plain, "60\x1b[0m\x1b[38;5;245m/60 s") != null);
+    try testing.expect(std.mem.indexOf(u8, plain, "2,399,990") != null);
+    try testing.expect(std.mem.indexOf(u8, plain, " answered · waiting for the last responses") != null);
+    try testing.expect(std.mem.indexOf(u8, plain, "req/s") == null);
+}
+
+test "decision 32: while the preambles run, each form says how many connections are ready" {
+    var connecting: report.Connecting = .{ .elapsed_s = 3, .connections = 1_024, .ready = 412, .failed = 0 };
+    var buffer: [512]u8 = undefined;
+    var writer: std.Io.Writer = .fixed(&buffer);
+    try report.write_connecting(&connecting, &writer);
+    try testing.expectEqualStrings("  3 s  connecting  412 of 1,024 connections ready\n", writer.buffered());
+    connecting.failed = 7;
+    writer = .fixed(&buffer);
+    try report.write_connecting(&connecting, &writer);
+    try testing.expectEqualStrings("  3 s  connecting  412 of 1,024 connections ready, 7 failed\n", writer.buffered());
+    writer = .fixed(&buffer);
+    try report.write_connecting_live(&connecting, 1, &writer);
+    const live = writer.buffered();
+    try testing.expect(std.mem.startsWith(u8, live, "\r\x1b[2K"));
+    try testing.expect(std.mem.indexOf(u8, live, "connecting") != null);
+    try testing.expect(std.mem.indexOf(u8, live, "412\x1b[0m") != null);
+    try testing.expect(std.mem.indexOf(u8, live, " of 1,024 connections ready") != null);
+    try testing.expect(std.mem.indexOf(u8, live, "7 failed") != null);
+    try testing.expect(std.mem.indexOf(u8, live, " · 3 s") != null);
+    try testing.expect(std.mem.indexOf(u8, live, "\n") == null);
+    // No failure, no word of it.
+    connecting.failed = 0;
+    writer = .fixed(&buffer);
+    try report.write_connecting_live(&connecting, 1, &writer);
+    try testing.expect(std.mem.indexOf(u8, writer.buffered(), "failed") == null);
 }
 
 /// The first bytes of what `write` gives for `result`, up to `buffer.len`.

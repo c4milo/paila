@@ -158,7 +158,11 @@ fn answered_at(worker: anytype, slot: anytype, sent: bool, status: u32) void {
 fn preamble_ended(worker: anytype, failure: ?ErrorKind) void {
     assert(worker.phase == .preamble and worker.preamble_left > 0);
     worker.preamble_left -= 1;
-    const kind = failure orelse return;
+    const kind = failure orelse {
+        worker.local.preambles_ready += 1;
+        return;
+    };
+    worker.local.preambles_failed += 1;
     worker.tally.preamble_failed += 1;
     worker.tally.preamble_errors[@intFromEnum(kind)] += 1;
     worker.tally.count_error(.preamble_failed);
@@ -245,6 +249,35 @@ const FakeWorker = struct { tally: FakeTally = .{} };
 const FakeConnection = struct { connected: bool };
 const FakeSlot = struct { preamble: bool = false, queued: bool = false, planned_ns: u64 = 1 };
 const FakeState = enum { taken, submitted, sent };
+
+/// The parts of a worker that `preamble_ended` reads and counts.
+const FakePreambleTally = struct {
+    preamble_failed: u32 = 0,
+    preamble_errors: [ErrorKind.count]u64 = @splat(0),
+    errors_counted: u32 = 0,
+
+    pub fn count_error(tally: *FakePreambleTally, _: ErrorKind) void {
+        tally.errors_counted += 1;
+    }
+};
+const FakePreambleWorker = struct {
+    phase: enum { preamble } = .preamble,
+    preamble_left: u32 = 3,
+    local: @import("counters.zig").Counters.Local = .{},
+    tally: FakePreambleTally = .{},
+};
+
+test "decision 32: each preamble's end counts its connection ready or failed, for the progress" {
+    var worker: FakePreambleWorker = .{};
+    preamble_ended(&worker, null);
+    preamble_ended(&worker, null);
+    preamble_ended(&worker, .timeout);
+    try testing.expectEqual(2, worker.local.preambles_ready);
+    try testing.expectEqual(1, worker.local.preambles_failed);
+    try testing.expectEqual(0, worker.preamble_left);
+    try testing.expectEqual(1, worker.tally.preamble_failed);
+    try testing.expectEqual(1, worker.tally.preamble_errors[@intFromEnum(ErrorKind.timeout)]);
+}
 
 test "decision 21: a request of the plan that ends unsent on a closed connection waited for it" {
     var worker: FakeWorker = .{};

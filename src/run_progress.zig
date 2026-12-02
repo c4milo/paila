@@ -45,6 +45,53 @@ fn watch_live(comptime Worker: type, context: anytype, workers: []const *Worker,
     }
 }
 
+/// What the progress shows while the preambles run (decision 32). The main thread calls `show`
+/// after each look at the workers. It draws the live line each `live_redraw_ms`, or one line each
+/// second, so a run whose connections are slow to answer shows them.
+pub const Connecting = struct {
+    start_ms: u64,
+    /// The periods drawn so far.
+    drawn: u64 = 0,
+
+    pub fn init(io: std.Io) Connecting {
+        return .{ .start_ms = system_clock.awake_ms(io) };
+    }
+
+    pub fn show(state: *Connecting, comptime Worker: type, context: anytype, workers: []const *Worker, connections: u64) void {
+        if (context.forms.progress == .none) return;
+        const live = context.forms.progress == .live;
+        const period_ms = if (live) constants.live_redraw_ms else constants.progress_period_ms;
+        const waited_ms = system_clock.awake_ms(context.io) - state.start_ms;
+        if (waited_ms < (state.drawn + 1) * period_ms) return;
+        state.drawn = waited_ms / period_ms;
+        const shown = connecting_of(Worker, workers, connections, waited_ms);
+        if (live) {
+            report.write_connecting_live(&shown, state.drawn, context.err) catch {};
+        } else {
+            report.write_connecting(&shown, context.err) catch {};
+        }
+        context.err.flush() catch {};
+    }
+
+    /// Erases the live line, so the plan's line or a message starts on a clean line.
+    pub fn end(state: *const Connecting, context: anytype) void {
+        if (state.drawn == 0 or context.forms.progress != .live) return;
+        report.erase_progress_live(context.err) catch {};
+        context.err.flush() catch {};
+    }
+};
+
+/// The connections whose preamble each worker saw end, added.
+fn connecting_of(comptime Worker: type, workers: []const *Worker, connections: u64, waited_ms: u64) report.Connecting {
+    var shown: report.Connecting = .{ .elapsed_s = @intCast(waited_ms / constants.ms_per_s), .connections = connections, .ready = 0, .failed = 0 };
+    for (workers) |made| {
+        const loaded = made.counters.load();
+        shown.ready += loaded.preambles_ready;
+        shown.failed += loaded.preambles_failed;
+    }
+    return shown;
+}
+
 /// The steps of one period, and of one redraw of the live line.
 const period_steps = constants.progress_period_ms / constants.progress_step_ms;
 const redraw_steps = constants.live_redraw_ms / constants.progress_step_ms;

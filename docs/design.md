@@ -607,6 +607,11 @@ is no terminal, or one that takes no color. These are the lines of the run above
   answers, and the decade under which 99% of its latencies fell. A worker counts each latency
   in its decade for it, beside each lateness. The line is erased when the run ends, so the
   report starts on a line of its own.
+- The progress starts before the plan (decision 32). While the preambles run, a worker counts
+  each connection whose preamble got a response or ended with none, and the main thread shows
+  them as it waits: the live line each `live_redraw_ms`, or one line each second, as
+  `  3 s  connecting  412 of 1,024 connections ready, 7 failed`. Past the plan, the live line
+  keeps its bar full and says that the run waits for the last responses.
 
 ## 12. Named limits
 

@@ -313,12 +313,14 @@ pub fn write_progress_live(progress: *const report.Progress, frame: u64, plan_s:
     assert(plan_s > 0);
     try writer.writeAll(paint.erase_line);
     try paint.painted(writer, .accent, constants.spinner[frame % constants.spinner.len]);
-    try writer.print(" \x1b[1m{d}" ++ paint.reset, .{progress.elapsed_s});
+    try writer.print(" \x1b[1m{d}" ++ paint.reset, .{@min(progress.elapsed_s, plan_s)});
     try color_on(writer, .dim);
     try writer.print("/{d} s" ++ paint.reset ++ " ", .{plan_s});
     const done = @min(constants.live_bar_cells, @as(u64, progress.elapsed_s) * constants.live_bar_cells / plan_s);
     try paint.run(writer, .accent, "━", done);
     try paint.run(writer, .faint, "─", constants.live_bar_cells - done);
+    // Past the plan, the run waits for the requests still in flight (decision 32).
+    if (progress.elapsed_s > plan_s) return drained(progress, writer);
     try writer.writeAll("  \x1b[1m");
     try paint.counted(writer, progress.rate, paint.reset);
     try paint.painted(writer, .dim, " req/s · ");
@@ -327,6 +329,34 @@ pub fn write_progress_live(progress: *const report.Progress, frame: u64, plan_s:
     const under_ns = progress.latency_under_ns orelse return;
     try paint.painted(writer, .dim, " · p99 < ");
     try format.duration(writer, under_ns);
+}
+
+/// The live line while the preambles run (decision 32): a spinner, the connections whose
+/// preamble got a response and those whose preamble failed, and the seconds since the start,
+/// with no newline.
+pub fn write_connecting_live(connecting: *const report.Connecting, frame: u64, writer: *Writer) Writer.Error!void {
+    try writer.writeAll(paint.erase_line);
+    try paint.painted(writer, .accent, constants.spinner[frame % constants.spinner.len]);
+    try writer.writeAll(" \x1b[1mconnecting" ++ paint.reset ++ "  \x1b[1m");
+    try paint.counted(writer, connecting.ready, paint.reset);
+    try color_on(writer, .dim);
+    try writer.writeAll(" of ");
+    try format.count(writer, connecting.connections);
+    try writer.writeAll(" connections ready" ++ paint.reset);
+    if (connecting.failed > 0) {
+        try paint.painted(writer, .dim, " · ");
+        try color_on(writer, .red);
+        try paint.counted(writer, connecting.failed, " failed" ++ paint.reset);
+    }
+    try color_on(writer, .dim);
+    try writer.print(" · {d} s" ++ paint.reset, .{connecting.elapsed_s});
+}
+
+/// The live line's end after the plan: the answers, and the wait for the last responses.
+fn drained(progress: *const report.Progress, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("  \x1b[1m");
+    try paint.counted(writer, progress.answered, "");
+    try paint.painted(writer, .dim, " answered · waiting for the last responses");
 }
 
 /// Erases the live line once the run ends, so the report starts on a clean line.

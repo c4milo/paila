@@ -153,9 +153,13 @@ fn store_start(
     start: *std.atomic.Value(u64),
     connections: u32,
 ) bool {
+    // The progress shows the connections while their preambles run (decision 32).
+    var shown: progress.Connecting = .init(context.io);
+    defer shown.end(context);
     var ready_ns: u64 = 0;
     for (0..constants.ready_polls_max) |_| {
         ready_ns = latest_ready(Worker, workers) orelse {
+            shown.show(Worker, context, workers, connections);
             system_clock.sleep_ms(context.io, constants.poll_ms);
             continue;
         };

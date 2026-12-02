@@ -160,11 +160,24 @@ pub const Progress = struct {
     latency_under_ns: ?u64 = null,
 };
 
+/// The connections while their preambles run, which the progress shows until the plan starts
+/// (decision 32).
+pub const Connecting = struct {
+    /// The whole seconds since the workers started.
+    elapsed_s: u32,
+    connections: u64,
+    /// The connections whose preamble got a response, and those whose preamble failed.
+    ready: u64,
+    failed: u64,
+};
+
 pub const write_json = files.report_json.write;
 pub const write_text = files.report_text.write;
 pub const write_progress = files.report_text.write_progress;
+pub const write_connecting = files.report_text.write_connecting;
 pub const write_terminal = files.report_terminal.write;
 pub const write_progress_live = files.report_terminal.write_progress_live;
+pub const write_connecting_live = files.report_terminal.write_connecting_live;
 pub const erase_progress_live = files.report_terminal.erase_progress_live;
 
 test {

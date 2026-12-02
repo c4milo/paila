@@ -1,0 +1,116 @@
+"""The renderer of the walkthrough: it writes the recorded session into the composition, and
+renders the composition with HyperFrames.
+
+`render(session, out_dir)` writes <out_dir>/walkthrough.mp4, 1920 by 1080 at 30 frames a second,
+and <out_dir>/walkthrough.gif, the title and the first chapter at 960 by 540, which FFmpeg cuts
+from the MP4. `snapshot(session, out_dir, seconds)` writes a PNG of each second named, to look
+at a frame before a whole render. HyperFrames runs with its telemetry off and installs no skill.
+"""
+
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+
+import chapters
+
+HERE = pathlib.Path(__file__).resolve().parent
+COMPOSITION = HERE / "composition"
+# Each script of the composition, in the order the page runs them.
+SCRIPTS = ["motion.js", "terminal.js", "charts.js", "scenes_story.js", "scenes_stall.js", "scenes_features.js", "main.js"]
+HYPERFRAMES = "hyperframes@0.10.7"
+FPS = 30
+# The GIF: the chapters it holds, its width and its frames a second.
+GIF_CHAPTERS = ["title", "plan"]
+GIF_WIDTH = 960
+GIF_FPS = 12
+RENDER_WAIT_S = 3600
+
+
+def json_in_html(value):
+    """JSON that a <script> element holds: a `</` would end the element, so it is escaped."""
+    return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
+
+
+def page(session):
+    """The composition's page with the session in it, and the video's length in seconds."""
+    timed, length = chapters.timed()
+    film = {"chapters": timed, "duration": length, "fade": chapters.FADE_S}
+    scripts = "\n".join((COMPOSITION / name).read_text() for name in SCRIPTS)
+    html = (COMPOSITION / "index.html").read_text()
+    for marker, value in (
+        ("/* STYLE */", (COMPOSITION / "style.css").read_text()),
+        ("/* SCRIPTS */", scripts),
+        ("__SESSION__", json_in_html(session)),
+        ("__CHAPTERS__", json_in_html(film)),
+        ("__DURATION__", str(length)),
+    ):
+        if marker not in html:
+            raise SystemExit(f"walkthrough: composition/index.html has no {marker}")
+        html = html.replace(marker, value)
+    return html, length
+
+
+def environment():
+    return dict(os.environ, HYPERFRAMES_NO_TELEMETRY="1", DO_NOT_TRACK="1", HYPERFRAMES_SKIP_SKILLS="1")
+
+
+def hyperframes(*arguments):
+    subprocess.run(["npx", "-y", HYPERFRAMES, *arguments], env=environment(), check=True, timeout=RENDER_WAIT_S)
+
+
+def project(scratch, session):
+    """A HyperFrames project in `scratch` whose page is the composition, and the video's length."""
+    directory = pathlib.Path(scratch) / "walkthrough"
+    subprocess.run(
+        ["npx", "-y", HYPERFRAMES, "init", str(directory), "--example", "blank", "--non-interactive", "--skip-skills"],
+        env=environment(),
+        check=True,
+        capture_output=True,
+        timeout=RENDER_WAIT_S,
+    )
+    html, length = page(session)
+    (directory / "index.html").write_text(html)
+    return directory, length
+
+
+def gif(video, output):
+    """The GIF of the first chapters, cut from the MP4 with one palette for all its frames."""
+    timed, _ = chapters.timed()
+    end = max(chapter["start"] + chapter["duration"] for chapter in timed if chapter["id"] in GIF_CHAPTERS)
+    scale = f"fps={GIF_FPS},scale={GIF_WIDTH}:-1:flags=lanczos"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-t", str(end), "-i", str(video),
+            "-filter_complex", f"[0:v]{scale},split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4",
+            "-loop", "0", str(output),
+        ],
+        check=True,
+    )  # fmt: skip
+
+
+def render(session, out_dir, gif_too=True):
+    """Renders the session into <out_dir>/walkthrough.mp4, and the GIF beside it."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    video = out_dir / "walkthrough.mp4"
+    with tempfile.TemporaryDirectory() as scratch:
+        directory, length = project(scratch, session)
+        hyperframes("render", str(directory), "--format", "mp4", "--fps", str(FPS), "--quality", "delivery", "--quiet", "-o", str(video))
+    print(f"walkthrough: {video}: {length} s, {video.stat().st_size // 1024} KiB")
+    if gif_too:
+        output = out_dir / "walkthrough.gif"
+        gif(video, output)
+        print(f"walkthrough: {output}: {output.stat().st_size // 1024} KiB")
+
+
+def snapshot(session, out_dir, seconds):
+    """Writes a PNG of the frame at each of `seconds` into `out_dir`."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as scratch:
+        directory, _ = project(scratch, session)
+        stills = pathlib.Path(scratch) / "stills"
+        hyperframes("snapshot", str(directory), "--at", ",".join(str(second) for second in seconds), "--no-end", "-o", str(stills))
+        for still in sorted(stills.glob("*.png")):
+            shutil.copy(still, out_dir / still.name)

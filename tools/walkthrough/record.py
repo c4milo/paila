@@ -1,0 +1,349 @@
+"""The recorder of the walkthrough: it runs each command of the session for real, and keeps what
+each one printed.
+
+walkthrough.py calls `record(paila, stall_server)`, which returns the session as a dict. Each
+server starts on port 0 and prints `listening on port <port>`, as tools/run_check.sh reads it.
+A command runs with `paila` and `stall_server` on the PATH, from the root of the repository, so
+the text on screen is the command that ran. A step that is shell, such as one that ends with
+`; echo "exit $?"`, runs under `sh -c`. Each server stops when the session ends.
+
+The recorder checks what it keeps: INV-1 for each JSON result, the plan of each pattern against
+the rows of its run, the status of each route that the video names, and each line a step expects.
+"""
+
+import datetime
+import json
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+
+import plan
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+IDENTITY = "tools/testdata/tls/identity.bundle.pem"
+SERVER_WAIT_S = 10
+RUN_WAIT_S = 120
+# The seed of the random pattern. The recorder refuses a run whose reported seed differs, as a
+# build that ignored --seed reported 1.
+RANDOM_SEED = 7
+
+# Each server of the session: its command line. `silent` answers the first request it reads and
+# then none (tools/closing_server.py, decision 27).
+SERVERS = {
+    "plain": ["stall_server"],
+    "stall": ["stall_server", "50", "1000"],
+    "long": ["stall_server", "300", "1000"],
+    "tls": ["stall_server", "--tls"],
+    "silent": ["python3", "tools/closing_server.py", "--silent"],
+    "gone": ["stall_server"],
+}
+# The servers that stop as soon as they print their port, so the port has no server.
+STOPPED = {"gone"}
+
+# Each run of the session: its command, with {plain} and each other name of SERVERS for the port
+# of that server and {cores} for the cores of --cpus, and whether its output is the text or JSON.
+# A run with several commands takes the first whose JSON names the limit in `limit`. A run must
+# end with an exit status of `statuses`, 0 alone when it names none. `expect` is a line that its
+# output must hold. A `shell` run runs under `sh -c`.
+URL = "http://127.0.0.1:{plain}/ok"
+RUNS = {
+    "version": {"commands": ["paila --version"], "output": "text"},
+    "help": {"commands": ["paila --help"], "output": "text"},
+    "first": {"commands": [f"paila -q 20k -z 3s -c 4 -p 4 --http2 {URL}"], "output": "text"},
+    "stall_text": {"commands": ["paila -q 2k -z 4s --warmup 1s -c 2 http://127.0.0.1:{stall}/ok"], "output": "text"},
+    "stall_json": {
+        "commands": ["paila -q 2k -z 4s --warmup 1s -c 2 --output-format json http://127.0.0.1:{stall}/ok"],
+        "output": "json",
+        "histograms": True,
+    },
+    "limit_none": {
+        "commands": [f"paila -q 20k -z 2s -c 4 -p 4 --http2 --output-format json {URL}"] * 3,
+        "output": "json",
+        "limit": "none",
+    },
+    "limit_server": {
+        "commands": ["paila -q 2k -z 2s -c 2 --output-format json http://127.0.0.1:{long}/ok"] * 2,
+        "output": "json",
+        "limit": "server",
+    },
+    "limit_tool": {
+        "commands": [
+            f"paila -q {rate} -z 2s -c 32 -p 16 --http2 --worker-threads 1 --output-format json {URL}"
+            for rate in ("100k", "200k", "400k")
+        ],
+        "output": "json",
+        "limit": "tool",
+    },
+    "pattern_even": {"commands": [f"paila -q 40 -z 2s -c 4 --output-format json {URL}"], "output": "json"},
+    "pattern_bursts": {
+        "commands": [f"paila --burst-delay 250ms --burst-rate 10 -z 2s -c 4 --output-format json {URL}"],
+        "output": "json",
+    },
+    "pattern_ramp": {"commands": [f"paila -q 10 --ramp-to 70 -z 2s -c 4 --output-format json {URL}"], "output": "json"},
+    "pattern_random": {
+        "commands": [f"paila -q 40 --arrivals random --seed {RANDOM_SEED} -z 2s -c 4 --output-format json {URL}"],
+        "output": "json",
+    },
+    "request": {
+        "commands": [
+            'paila -q 2k -z 1s -c 2 --header "X-Paila: a check" --content-type text/plain '
+            '--data "the body of the check" http://127.0.0.1:{plain}/post'
+        ],
+        "output": "text",
+        "status": "200",
+    },
+    "h11": {"commands": ["paila -q 2k -z 2s -c 4 http://127.0.0.1:{plain}/h11"], "output": "text", "status": "200"},
+    "h2": {"commands": ["paila -q 2k -z 2s -c 4 -p 4 --http2 http://127.0.0.1:{plain}/h2"], "output": "text", "status": "200"},
+    "h2_tls": {
+        "commands": [f"paila -q 2k -z 2s -c 4 -p 4 --http2 --cacert {IDENTITY} https://localhost:{{tls}}/h2"],
+        "output": "text",
+        "status": "200",
+    },
+    "h3": {
+        "commands": [f"paila -q 2k -z 2s -c 4 -p 4 --http-version 3 --cacert {IDENTITY} https://localhost:{{tls}}/h3"],
+        "output": "text",
+        "status": "200",
+    },
+    "placed": {
+        "commands": [f"paila -q 1k -z 2s -c 4 --cpus {{cores}} --output-format json {URL}"],
+        "output": "json",
+        "excerpt": ["backend", "workers", "workerCpu", "environment"],
+    },
+    "timeout": {
+        "commands": ["paila -q 1k -z 2s -t 100ms -c 2 http://127.0.0.1:{long}/ok"],
+        "output": "text",
+        "expect": r"^\s+errors\s+timeout: \d",
+    },
+    "refused_value": {
+        "commands": [f'paila -q 2k -z 10s -c 2000 {URL}; echo "exit $?"'],
+        "output": "text",
+        "shell": True,
+        "expect": r"^exit 2$",
+    },
+    "no_server": {
+        "commands": ['paila -q 100 -z 1s -c 2 http://127.0.0.1:{gone}/ok; echo "exit $?"'],
+        "output": "text",
+        "shell": True,
+        "expect": r"^exit 1$",
+    },
+    "no_response": {
+        "commands": ['paila -q 50 -z 1s -t 100ms -c 1 http://127.0.0.1:{silent}/ok; echo "exit $?"'],
+        "output": "text",
+        "shell": True,
+        "expect": r"^exit 3$",
+    },
+}
+
+
+class Session:
+    """The servers of one recording, and the environment each command runs in."""
+
+    def __init__(self, paila, stall_server):
+        self.scratch = tempfile.TemporaryDirectory()
+        bin_dir = pathlib.Path(self.scratch.name) / "bin"
+        bin_dir.mkdir()
+        # The commands name the programs as a reader types them: each is a link on the PATH.
+        for name, target in (("paila", paila), ("stall_server", stall_server)):
+            (bin_dir / name).symlink_to(pathlib.Path(target).resolve())
+        self.env = dict(os.environ, PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+        self.servers = {}
+        self.ports = {}
+
+    def start(self, name):
+        """Starts a server once, and returns what it printed up to `listening on port`."""
+        if name in self.servers:
+            return self.servers[name]["output"]
+        log = pathlib.Path(self.scratch.name) / f"{name}.log"
+        with log.open("w") as out:
+            process = subprocess.Popen(SERVERS[name], cwd=ROOT, env=self.env, stdout=out, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + SERVER_WAIT_S
+        while time.monotonic() < deadline:
+            lines = log.read_text().splitlines()
+            ports = [int(m.group(1)) for m in map(re.compile(r"^listening on port (\d+)$").match, lines) if m]
+            if ports:
+                self.servers[name] = {"process": process, "output": lines}
+                self.ports[name] = ports[0]
+                if name in STOPPED:
+                    process.terminate()
+                    process.wait(timeout=SERVER_WAIT_S)
+                return lines
+            if process.poll() is not None:
+                break
+            time.sleep(0.1)
+        process.kill()
+        raise SystemExit(f"walkthrough: {' '.join(SERVERS[name])} printed no port:\n{log.read_text()}")
+
+    def stop(self):
+        for server in self.servers.values():
+            server["process"].terminate()
+        for server in self.servers.values():
+            try:
+                server["process"].wait(timeout=SERVER_WAIT_S)
+            except subprocess.TimeoutExpired:
+                server["process"].kill()
+                server["process"].wait()
+        self.scratch.cleanup()
+
+    def run(self, command, shell=False):
+        """Runs one command, and returns its exit status, its stderr and its stdout."""
+        done = subprocess.run(
+            ["sh", "-c", command] if shell else shlex.split(command),
+            cwd=ROOT,
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=RUN_WAIT_S,
+            check=False,
+        )
+        return done.returncode, done.stderr, done.stdout
+
+
+def cores():
+    """The cores of --cpus: the last two that this process may run on, as run_check.sh picks."""
+    allowed = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else [0]
+    return ",".join(str(core) for core in allowed[-2:])
+
+
+def servers_of(command):
+    return [name for name in SERVERS if "{" + name + "}" in command]
+
+
+def filled(session, command):
+    for name in servers_of(command):
+        session.start(name)
+    return command.format(cores=cores(), **session.ports)
+
+
+def lines_of(text):
+    return [line.rstrip() for line in text.splitlines()]
+
+
+def check_inv1(name, result):
+    """INV-1: each planned request ended one of four ways."""
+    requests = result["paila"]["requests"]
+    ends = requests["answered"] + requests["failed"] + requests["refused"] + requests["unanswered"]
+    if requests["planned"] != ends:
+        raise SystemExit(f"walkthrough: {name}: INV-1 does not hold: {requests}")
+
+
+def kept(result, histograms):
+    """The JSON a run keeps: each member, and the histograms only where a chart reads them."""
+    if not histograms:
+        result["paila"].pop("histograms", None)
+    return result
+
+
+def excerpt(stdout, names):
+    """The lines of the JSON as paila wrote them that hold the members `names` of `paila`, with
+    each line of a member that spans several, in the order paila wrote them."""
+    lines = lines_of(stdout)
+    chosen = []
+    index = 0
+    last = -1
+    while index < len(lines):
+        line = lines[index]
+        member = re.match(r'^(\s+)"([^"]+)":', line)
+        index += 1
+        if not member or member.group(2) not in names:
+            continue
+        # A `⋯` at the member's indent stands for each run of lines left out.
+        if index - 1 != last + 1:
+            chosen.append(member.group(1) + "⋯")
+        chosen.append(line)
+        if line.endswith("{") or line.endswith("["):
+            while index < len(lines):
+                chosen.append(lines[index])
+                index += 1
+                if re.match(member.group(1) + r"[}\]]", chosen[-1]):
+                    break
+        last = index - 1
+    if last != len(lines) - 1:
+        chosen.append(chosen[-1][: len(chosen[-1]) - len(chosen[-1].lstrip())] + "⋯")
+    return chosen
+
+
+def record_run(session, name, spec):
+    """Runs a step's commands, and keeps the first that gives what the step asks for."""
+    entry = None
+    for template in spec["commands"]:
+        command = filled(session, template)
+        status, stderr, stdout = session.run(command, spec.get("shell", False))
+        if status not in spec.get("statuses", (0,)):
+            raise SystemExit(f"walkthrough: {command} ended with status {status}:\n{stderr}{stdout}")
+        entry = {"command": command, "status": status, "stderr": lines_of(stderr)}
+        if "expect" in spec and not re.search(spec["expect"], stderr + stdout, re.M):
+            raise SystemExit(f"walkthrough: {command} printed no line that matches {spec['expect']}:\n{stderr}{stdout}")
+        if spec["output"] == "text":
+            entry["output"] = lines_of(stdout)
+            if "status" in spec and not re.search(r"^\s+status\s+" + spec["status"] + r": ", stdout, re.M):
+                raise SystemExit(f"walkthrough: {command} has no status {spec['status']}:\n{stdout}")
+            return entry
+        result = json.loads(stdout)
+        check_inv1(name, result)
+        entry["result"] = kept(result, spec.get("histograms", False))
+        if "excerpt" in spec:
+            entry["excerpt"] = excerpt(stdout, spec["excerpt"])
+        if "limit" not in spec or result["paila"]["limit"] == spec["limit"]:
+            return entry
+        print(f"walkthrough: {name}: the limit was {result['paila']['limit']}, not {spec['limit']}", file=sys.stderr)
+    print(f"walkthrough: {name}: kept a run whose limit is {entry['result']['paila']['limit']}", file=sys.stderr)
+    return entry
+
+
+def check_seed(entry):
+    reported = entry["result"]["paila"]["pattern"].get("seed")
+    if reported != RANDOM_SEED:
+        raise SystemExit(
+            f"walkthrough: the run planned seed {reported}, and its command named --seed {RANDOM_SEED}: "
+            "this paila ignores --seed"
+        )
+
+
+def plans_of(runs):
+    """The planned instants of each pattern's run, recomputed from its flags, and held to the
+    requests that its rows say it planned in each second."""
+    plans = {}
+    for name in ("even", "bursts", "ramp", "random"):
+        entry = runs["pattern_" + name]
+        paila = entry["result"]["paila"]
+        if name == "random":
+            check_seed(entry)
+        instants = plan.instants(paila["pattern"], paila["rate"], paila["seconds"], paila["workers"])
+        rows = plan.rows(instants, paila["seconds"])
+        reported = [row["planned"] for row in paila["perSecond"]]
+        if rows != reported:
+            raise SystemExit(f"walkthrough: the plan of {name} gives rows {rows}, and the run planned {reported}")
+        plans[name] = {"instants_ms": [round(ns / 1e6, 3) for ns in instants], "rows": rows}
+    return plans
+
+
+def record(paila, stall_server):
+    """Records the whole session, and returns it."""
+    session = Session(paila, stall_server)
+    runs = {}
+    try:
+        for name, spec in RUNS.items():
+            print(f"walkthrough: recording {name}", file=sys.stderr)
+            runs[name] = record_run(session, name, spec)
+        servers = {
+            name: {
+                "command": " ".join([*SERVERS[name], "&"]),
+                "output": session.servers[name]["output"],
+                "stopped": name in STOPPED,
+            }
+            for name in session.servers
+        }
+    finally:
+        session.stop()
+    return {
+        "format": 1,
+        "recorded": datetime.date.today().isoformat(),
+        "servers": servers,
+        "runs": runs,
+        "plans": plans_of(runs),
+    }

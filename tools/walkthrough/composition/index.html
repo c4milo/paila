@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+  The composition of paila's walkthrough (tools/walkthrough/render.py). render.py writes the
+  recorded session, the chapters, the stylesheet and the scripts of this folder into the marked
+  places. main.js draws each frame from the time alone, so any seek gives the same frame.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=block"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      /* STYLE */
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="__DURATION__"
+      data-width="1920"
+      data-height="1080"
+      data-fps="30"
+    >
+      <div id="grid"></div>
+      <div id="stage"></div>
+      <div id="chapter"><span class="number"></span><span class="title"></span></div>
+      <div id="mark">paila</div>
+      <div id="caption"></div>
+      <div id="progress"></div>
+    </div>
+    <script type="application/json" id="session">
+      __SESSION__
+    </script>
+    <script type="application/json" id="chapters">
+      __CHAPTERS__
+    </script>
+    <script>
+      /* SCRIPTS */
+    </script>
+  </body>
+</html>

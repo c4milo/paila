@@ -1,0 +1,91 @@
+# Walkthrough
+
+A video of paila's command line, about three minutes long, 1920 by 1080 at 30 frames a second.
+Each number, each line of output and each chart in it comes from a real run that the recorder
+makes. [HyperFrames](https://github.com/heygen-com/hyperframes) 0.10.7 renders it.
+
+```sh
+python3 tools/walkthrough/walkthrough.py <paila> <stall_server> [--out <dir>]
+```
+
+The command runs each command of the session with the two programs, and writes what they printed
+to [session.json](session.json). Then it renders that file into `<dir>/walkthrough.mp4` and
+`<dir>/walkthrough.gif`. `<dir>` is `zig-out/walkthrough` when absent. Build both programs with
+`zig build -Drelease` and `zig build stall-server -Drelease`, then pass
+`zig-out/bin/paila` and `zig-out/bin/stall_server`.
+
+- `--record-only` records, and renders nothing.
+- `--render-only` renders the `session.json` that is there, with no programs.
+- `--render-only --snapshot 30,61.5` writes a PNG of each second named, in place of the video.
+- `--no-gif` renders the MP4 alone.
+
+## The parts
+
+| File | What it holds |
+| --- | --- |
+| [walkthrough.py](walkthrough.py) | The command line. |
+| [record.py](record.py) | The servers and the runs of the session, and the checks of what it keeps. |
+| [plan.py](plan.py) | The planned instants of each pattern, written again from `src/plan/pattern.zig`. |
+| [chapters.py](chapters.py) | Each chapter's title, its seconds, its captions and the marks its pictures follow. |
+| [render.py](render.py) | The page that HyperFrames renders, the render, and the GIF. |
+| [composition/](composition) | The page: its HTML, its CSS and its scripts. |
+| [session.json](session.json) | The recorded session. |
+
+## How the recorder works
+
+- Each server starts on port 0. The recorder reads `listening on port <port>`, as
+  `tools/run_check.sh` does, and stops each server when the session ends.
+- Each command runs from the repository's root, with `paila` and `stall_server` on the PATH. So
+  the text on screen is the command that ran.
+- A text run keeps its stdout and its stderr. A JSON run keeps its JSON, and the histograms only
+  where a chart reads them. The run of `--cpus` also keeps the lines of the JSON as paila wrote
+  them.
+- Each verdict card wants a run whose `limit` is `none`, `server` or `tool`. The recorder tries
+  the commands of that card in turn. When none gives the verdict, it keeps the last run and says
+  so on stderr. The card shows the verdict that the run wrote.
+- The recorder refuses a JSON run where INV-1 does not hold.
+- The run gives no planned instant. So `plan.py` computes each instant from the run's flags, and
+  the recorder refuses a plan whose count in each second differs from the run's `perSecond`.
+- The random pattern passes `--seed` with `RANDOM_SEED` of `record.py`. The recorder refuses a
+  run whose reported seed differs from the command's.
+
+A recording takes about 40 s. The numbers depend on the machine and on what else runs on it, so
+record on a quiet machine.
+
+## The chapters
+
+1. The plan: `start + i / rate`, a stall of the server, and the latency from the plan beside
+   the latency from the send. The instants come from `-q` of the stall run and the stall from
+   the server's command.
+2. A first run: the text report, with a note on each line.
+3. A server that stalls: the text report of a run against `stall_server 50 1000` with
+   `--warmup 1s`. Then the same command with `--output-format json`, drawn as its `perSecond`
+   rows, its latency histogram beside the histogram from the send, and the latency at each
+   percentile from the plan and from the send.
+4. Which side was the limit: three runs whose verdicts are `none`, `server` and `tool`, with the
+   two shares of decision 21 and their limits.
+5. Four patterns of arrival: the planned instants of even, bursts, ramp and random, and the
+   requests each run planned in each second.
+6. Method, headers and body: `-H`, `-T` and `-d` against the route `/post`.
+7. h11, h2, h2 over TLS, and h3: each against the route that answers its version alone.
+8. Where the workers run: `--cpus`, and the JSON's `environment`.
+
+## When the command line changes
+
+- A command of the session is a line of `RUNS` in `record.py`.
+- A caption is a line of `chapters.py`.
+- A note on a line of the report finds its line by its label, as `latency` or `limit`, in
+  `composition/scenes_story.js`.
+
+Then record and render again. The page draws each frame from the time alone, so HyperFrames may
+render the frames in any order.
+
+## What it needs
+
+- Python 3, to record.
+- Node 22 or later and `npx`, FFmpeg, and a Chrome that HyperFrames can start, to render.
+- The network: `npx` fetches HyperFrames, and the page loads GSAP from cdn.jsdelivr.net and its
+  fonts from Google Fonts.
+
+HyperFrames runs with its telemetry off (`HYPERFRAMES_NO_TELEMETRY` and `DO_NOT_TRACK`) and
+installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render on 4 cores took 8 minutes.

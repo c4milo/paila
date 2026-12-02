@@ -1,0 +1,294 @@
+/* The look of paila's walkthrough: one palette, two faces, one frame of 1920 by 1080. */
+:root {
+  --ground: #080b11;
+  --panel: #0e131c;
+  --panel-edge: #1d2534;
+  --ink: #edf1f7;
+  --text: #c5cddb;
+  --muted: #8a94a7;
+  --faint: #4a5466;
+  --plan: #f6b04a;
+  --send: #4fc3f7;
+  --stall: #ff6b6b;
+  --tool: #b39dfb;
+  --none: #5ee0b0;
+  --string: #9be9a8;
+  --font-text: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+html,
+body {
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  background: var(--ground);
+}
+#root {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-text);
+  background:
+    radial-gradient(ellipse 1100px 700px at 12% 0%, rgba(246, 176, 74, 0.07), transparent 70%),
+    radial-gradient(ellipse 900px 700px at 100% 100%, rgba(79, 195, 247, 0.06), transparent 70%),
+    var(--ground);
+}
+#grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+.scene {
+  position: absolute;
+  inset: 0;
+  will-change: opacity, transform;
+}
+.abs {
+  position: absolute;
+}
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* The chapter's number and title, the caption under the stage, and the progress line. */
+#chapter {
+  position: absolute;
+  left: 96px;
+  top: 52px;
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+}
+#chapter .number {
+  font: 600 24px var(--font-mono);
+  color: var(--plan);
+  letter-spacing: 0.04em;
+}
+#chapter .title {
+  font: 700 44px var(--font-text);
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+#caption {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  top: 958px;
+  height: 52px;
+}
+#caption div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  font: 500 30px/1.3 var(--font-text);
+  color: var(--text);
+  letter-spacing: -0.005em;
+}
+#caption code,
+.callout code,
+.card code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  color: var(--ink);
+}
+#progress {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  top: 1034px;
+  height: 4px;
+  display: flex;
+  gap: 8px;
+}
+#progress .segment {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.09);
+  overflow: hidden;
+}
+#progress .fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--plan);
+}
+#mark {
+  position: absolute;
+  right: 96px;
+  top: 60px;
+  font: 600 22px var(--font-mono);
+  color: var(--faint);
+}
+
+/* A terminal window. */
+.terminal {
+  position: absolute;
+  background: #0b0f17;
+  border: 1px solid var(--panel-edge);
+  border-radius: 14px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.terminal .bar {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 8px;
+  background: #121824;
+  border-bottom: 1px solid var(--panel-edge);
+  position: relative;
+}
+.terminal .bar i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.terminal .bar span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font: 500 15px var(--font-mono);
+  color: var(--muted);
+}
+.terminal .body {
+  position: relative;
+  font-family: var(--font-mono);
+  white-space: pre;
+  color: #b8c1d1;
+}
+.terminal .line {
+  position: relative;
+  border-left: 4px solid transparent;
+  padding-left: 14px;
+  margin-left: -18px;
+}
+.t-prompt {
+  color: var(--none);
+}
+.t-program {
+  color: #ffffff;
+  font-weight: 700;
+}
+.t-flag {
+  color: var(--tool);
+}
+.t-value {
+  color: #ffd9a6;
+}
+.t-url {
+  color: var(--send);
+}
+.t-string {
+  color: var(--string);
+}
+.t-gray {
+  color: var(--faint);
+}
+.t-label {
+  color: #75809a;
+}
+.t-num {
+  color: #f4f7fb;
+}
+.t-plan {
+  color: var(--plan);
+}
+.t-send {
+  color: var(--send);
+}
+.t-tool {
+  color: var(--tool);
+}
+.t-stall {
+  color: var(--stall);
+}
+.t-none {
+  color: var(--none);
+}
+.cmd span {
+  white-space: nowrap;
+}
+.b {
+  font-weight: 700;
+}
+.t-cursor {
+  background: var(--none);
+  color: #000;
+}
+
+/* A note beside a terminal, tied to the line it explains. */
+.callout {
+  position: absolute;
+  opacity: 0;
+  width: 520px;
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: rgba(18, 24, 36, 0.92);
+  border: 1px solid var(--panel-edge);
+  border-left: 4px solid var(--plan);
+}
+.callout h3 {
+  font: 700 26px var(--font-mono);
+  margin-bottom: 6px;
+}
+.callout p {
+  font: 400 23px/1.35 var(--font-text);
+  color: var(--text);
+}
+
+/* Cards and labels of the charts. */
+.card {
+  position: absolute;
+  border-radius: 16px;
+  background: rgba(14, 19, 28, 0.94);
+  border: 1px solid var(--panel-edge);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.chart-label {
+  font: 500 18px var(--font-text);
+}
+.chart-axis {
+  font: 400 17px var(--font-mono);
+}
+.chart-value {
+  font: 700 22px var(--font-mono);
+}
+.source {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  top: 150px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  gap: 14px;
+  border-radius: 10px;
+  background: #0b0f17;
+  border: 1px solid var(--panel-edge);
+  font: 400 19px var(--font-mono);
+  white-space: pre;
+  overflow: hidden;
+}
+.source .tag {
+  font: 600 14px var(--font-text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}

@@ -16,6 +16,8 @@
 # left out and named in <out-dir>/missing.txt, and so is the accuracy measure without tcpdump or
 # root. It needs bash, python3, taskset, timeout and a machine of 4 cores at least.
 set -u
+# The Python scripts import each other, and a bytecode cache would land in this folder.
+export PYTHONDONTWRITEBYTECODE=1
 
 here="$(cd "$(dirname "$0")" && pwd)"
 readonly here

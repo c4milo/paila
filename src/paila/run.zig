@@ -41,6 +41,7 @@ pub fn run(
     address: worker_module.Address,
 ) !u8 {
     const workers_count = workers_of(options);
+    const pattern = pattern_of(options);
     var start: std.atomic.Value(u64) = .init(0);
     const workers = try memory.slice(*Worker, workers_count);
     const threads = try memory.slice(std.Thread, workers_count);
@@ -50,8 +51,9 @@ pub fn run(
             .workers = workers_count,
             .core = if (options.cpus_count > 0) options.cores()[index] else null,
             .rate = options.rate,
-            .count = options.rate * (options.warmup_seconds + options.seconds),
+            .count = pattern.requests(options.rate, options.warmup_seconds + options.seconds),
             .warmup_ns = options.warmup_seconds * constants.ns_per_s,
+            .pattern = pattern,
             .protocol = protocol,
             .streams = options.streams,
             .paths = parsed.paths,
@@ -81,8 +83,17 @@ pub fn run(
         try context.err.print("paila: no connection passed its preamble, so the plan did not start\n", .{});
         return constants.exit_not_started;
     }
-    try summary.write(Worker, context, options, workers, start.load(.acquire));
+    try summary.write(Worker, context, options, pattern, workers, start.load(.acquire));
     return constants.exit_ran;
+}
+
+/// The pattern of the plan's instants that the command line names (decision 25). A ramp spans
+/// the plan's seconds: the command line refuses a warm-up beside one.
+pub fn pattern_of(options: *const arguments.Options) plan.Pattern {
+    if (options.burst_count > 0) return .{ .bursts = .{ .period_ns = options.burst_period_ns, .count = options.burst_count } };
+    if (options.ramp_to) |end_rate| return .{ .ramp = .{ .end_rate = end_rate, .seconds = options.seconds } };
+    if (options.random) return .{ .random = .{ .seed = options.seed orelse constants.seed_default } };
+    return .even;
 }
 
 /// The workers of a run: one for each core of `--cpus`, or else one a core at most, and no

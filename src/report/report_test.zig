@@ -52,6 +52,7 @@ fn fixed_result() report.Result {
         .seconds = 5,
         .connections = 8,
         .streams = 16,
+        .pattern = .even,
         .method = "POST",
         .request_headers = 2,
         .body_bytes = 1_234,
@@ -172,6 +173,23 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     // Decision 22: a build that is no release says so in the heading and in a line of its own.
     try testing.expect(std.mem.startsWith(u8, text, "paila 0.1.0 (Debug): "));
     try testing.expect(std.mem.find(u8, text, "  machine    unknown system, 4 cores\n  build      Debug: its numbers are no measurement") != null);
+}
+
+test "decision 25: each pattern has its words in the text and its members in the JSON" {
+    var buffer: [8192]u8 = undefined;
+    var text_buffer: [8192]u8 = undefined;
+    var result = fixed_result();
+    result.pattern = .{ .bursts = .{ .period_ns = 250_000_000, .count = 50 } };
+    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  offered    bursts of 50 each 250 ms for 5 s: 1,000 requests\n") != null);
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_json, &result), "\"pattern\": { \"name\": \"bursts\", \"burstRequests\": 50, \"burstPeriod\": 0.250000000 },\n") != null);
+    result.pattern = .{ .ramp = .{ .start_rate = 100, .end_rate = 900 } };
+    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  offered    100 to 900 req/s in a line for 5 s: ") != null);
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_json, &result), "\"pattern\": { \"name\": \"ramp\", \"rateStart\": 100, \"rateEnd\": 900 },\n") != null);
+    result.pattern = .{ .random = .{ .seed = 7 } };
+    try testing.expect(std.mem.find(u8, written(&text_buffer, report.write_text, &result), "  offered    200 req/s at random instants of seed 7 for 5 s: ") != null);
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_json, &result), "\"pattern\": { \"name\": \"random\", \"seed\": 7 },\n") != null);
+    result.pattern = .even;
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_json, &result), "\"pattern\": { \"name\": \"even\" },\n") != null);
 }
 
 test "design §11.1: a run with no request planned or none answered writes a rate of 0" {

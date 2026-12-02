@@ -28,6 +28,15 @@ pub const Options = struct {
     /// `--warmup`: the seconds before the plan's measured ones, whose requests count in no
     /// histogram (decision 23).
     warmup_seconds: u32 = 0,
+    /// Where the planned instants are (decision 25). `--burst-delay` and `--burst-rate`: the
+    /// time between two bursts and the requests of each, both 0 with neither.
+    /// `--arrivals random`, with the seed of `--seed`, 1 with none. `--ramp-to`: the rate at
+    /// the plan's end.
+    burst_period_ns: u64 = 0,
+    burst_count: u64 = 0,
+    random: bool = false,
+    seed: ?u64 = null,
+    ramp_to: ?u64 = null,
     connections: u32 = 0,
     streams: u16 = 1,
     protocol: Protocol = .h11,
@@ -103,6 +112,11 @@ pub const ParseError = error{
     ReservedHeader,
     TooManyHeaders,
     BodyAndFile,
+    BurstNeedsBoth,
+    BurstAndRate,
+    PatternsConflict,
+    SeedNeedsRandom,
+    RampAndWarmup,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
@@ -133,6 +147,11 @@ pub fn message(err: ParseError) []const u8 {
         error.ReservedHeader => "the client writes this header itself",
         error.TooManyHeaders => "more headers than a run holds: 16",
         error.BodyAndFile => "give -d <body> or -D <file>, not both",
+        error.BurstNeedsBoth => "--burst-delay <time> and --burst-rate <requests> go together",
+        error.BurstAndRate => "bursts set the rate, so give no -q beside them",
+        error.PatternsConflict => "give one of bursts, --arrivals random and --ramp-to",
+        error.SeedNeedsRandom => "--seed is the seed of --arrivals random",
+        error.RampAndWarmup => "a ramp starts at its first rate, so give no --warmup beside it",
     };
 }
 
@@ -151,6 +170,10 @@ pub fn parse(arguments: []const []const u8, refusal: *Refusal) ParseError!Option
     if (options.help or options.version) return options;
     options.protocol = try flag_module.protocol_chosen(&seen);
     try require(&options);
+    // Bursts set the rate: their requests over their period, and 1 at the least.
+    if (options.burst_count > 0) {
+        options.rate = @max(1, @as(u64, @intCast(@as(u128, options.burst_count) * constants.ns_per_s / options.burst_period_ns)));
+    }
     return options;
 }
 
@@ -177,11 +200,24 @@ fn take(options: *Options, seen: *Seen, rest: []const []const u8) ParseError!usi
     return 1;
 }
 
+/// The checks of the pattern's flags (decision 25): one pattern at most, and each with what it
+/// needs.
+fn require_pattern(options: *const Options) ParseError!void {
+    const bursts = options.burst_period_ns > 0 or options.burst_count > 0;
+    if (bursts and (options.burst_period_ns == 0 or options.burst_count == 0)) return error.BurstNeedsBoth;
+    if (bursts and options.rate > 0) return error.BurstAndRate;
+    const patterns = @as(u32, @intFromBool(bursts)) + @intFromBool(options.random) + @intFromBool(options.ramp_to != null);
+    if (patterns > 1) return error.PatternsConflict;
+    if (options.seed != null and !options.random) return error.SeedNeedsRandom;
+    if (options.ramp_to != null and options.warmup_seconds > 0) return error.RampAndWarmup;
+}
+
 /// The checks that read more than one flag.
 fn require(options: *const Options) ParseError!void {
     if (options.url != null and options.urls_file != null) return error.UrlAndFile;
     if (options.url == null and options.urls_file == null) return error.MissingUrl;
-    if (options.rate == 0) return error.MissingRate;
+    try require_pattern(options);
+    if (options.rate == 0 and options.burst_count == 0) return error.MissingRate;
     if (options.seconds == 0) return error.MissingSeconds;
     if (options.connections == 0) return error.MissingConnections;
     if (options.insecure and options.pins_count == 0) return error.InsecureNeedsPin;
@@ -314,6 +350,37 @@ test "decision 9: --insecure needs a pin, and a pin is 64 hex digits, eight at m
     const eight = [_][]const u8{ "--pin", pin_text } ** constants.pins_max;
     try testing.expectEqual(constants.pins_max, (try parse(&(base ++ eight), &refusal)).pins_count);
     try expect_refusal(error.TooManyPins, "--pin", &(base ++ eight ++ .{ "--pin", pin_text }));
+}
+
+test "decision 25: one pattern at most, each with the flags it needs" {
+    var refusal: Refusal = .{};
+    const base = [_][]const u8{ "-z", "2s", "-c", "1", "http://h/" };
+    const bursts = try parse(&(.{ "--burst-delay", "250ms", "--burst-rate", "100" } ++ base), &refusal);
+    try testing.expectEqual(250_000_000, bursts.burst_period_ns);
+    try testing.expectEqual(100, bursts.burst_count);
+    // 100 requests each 250 ms are 400 a second.
+    try testing.expectEqual(400, bursts.rate);
+    const slow = try parse(&(.{ "--burst-delay", "10s", "--burst-rate", "1" } ++ base), &refusal);
+    try testing.expectEqual(1, slow.rate);
+    const random = try parse(&(.{ "-q", "50", "--arrivals", "random", "--seed", "7" } ++ base), &refusal);
+    try testing.expect(random.random and random.seed.? == 7);
+    const unseeded = try parse(&(.{ "-q", "50", "--arrivals", "random" } ++ base), &refusal);
+    try testing.expect(unseeded.random and unseeded.seed == null);
+    const even = try parse(&(.{ "-q", "50", "--arrivals", "even" } ++ base), &refusal);
+    try testing.expect(!even.random and even.burst_count == 0 and even.ramp_to == null);
+    const ramp = try parse(&(.{ "-q", "50", "--ramp-to", "900" } ++ base), &refusal);
+    try testing.expectEqual(900, ramp.ramp_to.?);
+    try expect_refusal(error.BurstNeedsBoth, "", &(.{ "--burst-delay", "1ms" } ++ base));
+    try expect_refusal(error.BurstNeedsBoth, "", &(.{ "--burst-rate", "5" } ++ base));
+    try expect_refusal(error.BurstAndRate, "", &(.{ "-q", "5", "--burst-delay", "1ms", "--burst-rate", "5" } ++ base));
+    try expect_refusal(error.PatternsConflict, "", &(.{ "-q", "5", "--arrivals", "random", "--ramp-to", "9" } ++ base));
+    try expect_refusal(error.PatternsConflict, "", &(.{ "--burst-delay", "1ms", "--burst-rate", "5", "--arrivals", "random" } ++ base));
+    try expect_refusal(error.SeedNeedsRandom, "", &(.{ "-q", "5", "--seed", "7" } ++ base));
+    try expect_refusal(error.RampAndWarmup, "", &(.{ "-q", "5", "--ramp-to", "9", "--warmup", "1s" } ++ base));
+    try expect_refusal(error.MissingRate, "", &(.{ "--ramp-to", "9" } ++ base));
+    try expect_refusal(error.InvalidValue, "--arrivals", &.{ "--arrivals", "poisson" });
+    try expect_refusal(error.OutOfRange, "--burst-delay", &.{ "--burst-delay", "99us" });
+    try expect_refusal(error.OutOfRange, "--burst-rate", &.{ "--burst-rate", "100001" });
 }
 
 test "decision 24: -m, -H, -T, -d and -D say what each request carries" {

@@ -13,6 +13,8 @@
     python3 tools/run_check.py placed <json> <requests> <core> <cores of each thread>
     python3 tools/run_check.py warmed <json> <requests> <requests of the warm-up>
     python3 tools/run_check.py posted <json> <requests> <status> <method>
+    python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
+    python3 tools/run_check.py same-plan <json> <json of a second run>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
@@ -45,6 +47,9 @@ ECT0_SHARE_MIN = 0.9
 # delivers a whole batch to the server as one datagram. A client that sends each datagram in a
 # call of its own leaves the two counts alike.
 BATCH_SEGMENTS_MIN = 2
+# The share by which a second of random instants may differ from the rate: a second of a
+# Poisson process at 1,000 req/s has a spread of about 32 requests, so 10% is about 3 of them.
+RANDOM_ROW_SPREAD = 0.1
 # The causes a request may end for with no response (docs/design.md §11.1).
 CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "queue full", "no response"}
 
@@ -150,6 +155,33 @@ def posted(data, count, status, method):
     # The preamble sends the request of the plan, so each connection passed it with that method.
     if own["preamble"]["requests"] != own["connections"]:
         fail(f"the preamble sent {own['preamble']['requests']} requests on {own['connections']} connections")
+
+
+def patterned(data, name, rows_expected):
+    """A run of one pattern (decision 25): each request answered, and each second's row holds
+    the requests that the pattern planned in it."""
+    own = data["paila"]
+    planned = sum(rows_expected)
+    all_answered(data, planned, 200)
+    rows_add_up(data)
+    # A random pattern is named with its seed, as `random/7`: the output must name both.
+    name, _, seed = name.partition("/")
+    if own["pattern"]["name"] != name or (seed and own["pattern"].get("seed") != int(seed)):
+        fail(f"the pattern is {own['pattern']}, and the run asked for {name} {seed}")
+    rows = [row["planned"] for row in own["perSecond"]]
+    if name == "random":
+        # A Poisson process at 1,000 req/s plans about 1,000 a second.
+        if any(abs(count - expected) > RANDOM_ROW_SPREAD * expected for count, expected in zip(rows, rows_expected)):
+            fail(f"the rows of random instants are {rows}, far from {rows_expected}")
+    elif rows != rows_expected:
+        fail(f"the rows are {rows}, and the pattern plans {rows_expected}")
+
+
+def same_plan(first, second):
+    """Two runs of one seed plan the same requests in each second (decision 25)."""
+    rows = [[row["planned"] for row in data["paila"]["perSecond"]] for data in (first, second)]
+    if rows[0] != rows[1] or first["paila"]["pattern"] != second["paila"]["pattern"]:
+        fail(f"two runs of one seed planned {rows[0]} and {rows[1]}")
 
 
 def recorded(own):
@@ -315,8 +347,14 @@ def batches(data, count, status, before, after):
 
 
 def main():
-    mode, path, count, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    mode, path = sys.argv[1], sys.argv[2]
     data = json.loads(pathlib.Path(path).read_text())
+    # The two modes of decision 25 take no count of requests.
+    if mode == "patterned":
+        return patterned(data, sys.argv[3], [int(part) for part in sys.argv[4].split(",")])
+    if mode == "same-plan":
+        return same_plan(data, json.loads(pathlib.Path(sys.argv[3]).read_text()))
+    count, last = int(sys.argv[3]), int(sys.argv[4])
     if mode == "plain":
         plain(data, count, last, sys.argv[5])
     elif mode == "status":

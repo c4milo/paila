@@ -114,8 +114,9 @@ pub const Tally = struct {
     /// The row of the second that `planned_ns` is in.
     pub fn row(tally: *Tally, planned_ns: u64) *Row {
         assert(tally.start_ns > 0 and planned_ns >= tally.start_ns);
-        const index = (planned_ns - tally.start_ns) / constants.ns_per_s;
-        assert(index < tally.rows.len);
+        // A plan of random instants may plan its last requests past its last second (decision
+        // 25): they count in the last row.
+        const index = @min((planned_ns - tally.start_ns) / constants.ns_per_s, tally.rows.len - 1);
         return &tally.rows[index];
     }
 
@@ -280,6 +281,8 @@ test "decision 23: a request counts in the row of its planned second, and a warm
     try testing.expectEqual(&first_rows[0], first.row(warm_ns));
     try testing.expectEqual(&first_rows[1], first.row(measured_ns));
     try testing.expectEqual(&first_rows[2], first.row(start_ns + 3 * constants.ns_per_s - 1));
+    // An instant past the plan's last second counts in the last row (decision 25).
+    try testing.expectEqual(&first_rows[2], first.row(start_ns + 9 * constants.ns_per_s));
     for ([_]u64{ warm_ns, measured_ns }) |planned_ns| {
         first.row(planned_ns).planned += 4;
         first.count_end(planned_ns, .answered);

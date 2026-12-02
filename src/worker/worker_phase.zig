@@ -116,7 +116,7 @@ fn waiting(worker: anytype) void {
     const options = &worker.options;
     worker.start_ns = start_ns;
     worker.pacer.init(&.{
-        .schedule = .{ .start_ns = start_ns, .rate = options.rate, .count = options.count, .workers = options.workers, .worker = options.worker },
+        .schedule = .{ .start_ns = start_ns, .rate = options.rate, .count = options.count, .workers = options.workers, .worker = options.worker, .pattern = options.pattern },
         .urls = @intCast(options.paths.len),
         .streams = options.streams,
     }, worker.memory.in_flight, worker.memory.entries);

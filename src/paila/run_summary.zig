@@ -3,6 +3,7 @@
 const std = @import("std");
 const assert = std.debug.assert;
 const arguments = @import("arguments");
+const plan = @import("plan");
 const verdict = @import("verdict");
 const report = @import("report");
 const worker_module = @import("worker");
@@ -16,6 +17,7 @@ pub fn write(
     comptime Worker: type,
     context: anytype,
     options: *const arguments.Options,
+    pattern: plan.Pattern,
     workers: []const *Worker,
     start_ns: u64,
 ) !void {
@@ -29,7 +31,8 @@ pub fn write(
     }
     // INV-1 (docs/design.md §2): the report halts when a planned request ended in no way, or in
     // two.
-    if (!sum.holds_invariant() or sum.counts.planned != options.rate * options.seconds or sum.warmup.planned != options.rate * options.warmup_seconds) {
+    // or when the measured seconds and the warm-up together do not hold the plan's requests.
+    if (!sum.holds_invariant() or sum.counts.planned + sum.warmup.planned != pattern.requests(options.rate, seconds)) {
         std.debug.panic("paila: INV-1 does not hold: {any} after a warm-up of {any}", .{ sum.counts, sum.warmup });
     }
     // The measured seconds start after the warm-up (decision 23).
@@ -60,6 +63,7 @@ pub fn write(
         .seconds = options.seconds,
         .connections = options.connections,
         .streams = options.streams,
+        .pattern = pattern_of(pattern, options),
         .method = options.method_named(),
         .request_headers = options.headers_count,
         .body_bytes = context.parts.body.len,
@@ -107,6 +111,16 @@ pub fn write(
         .json => try report.write_json(&result, context.out),
         .text => try report.write_text(&result, context.out),
     }
+}
+
+/// The plan's pattern as the report writes it (decision 25).
+fn pattern_of(pattern: plan.Pattern, options: *const arguments.Options) report.Pattern {
+    return switch (pattern) {
+        .even => .even,
+        .bursts => |bursts| .{ .bursts = .{ .period_ns = bursts.period_ns, .count = bursts.count } },
+        .ramp => |ramp| .{ .ramp = .{ .start_rate = options.rate, .end_rate = ramp.end_rate } },
+        .random => |random| .{ .random = .{ .seed = random.seed } },
+    };
 }
 
 /// The run's environment, with the cores of the workers that ran: a run of fewer connections

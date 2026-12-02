@@ -5,6 +5,7 @@ pub const constants = @import("constants.zig");
 
 const files = struct {
     pub const schedule = @import("schedule.zig");
+    pub const pattern = @import("pattern.zig");
     pub const request_queue = @import("request_queue.zig");
     pub const window = @import("window.zig");
     pub const pacer = @import("pacer.zig");
@@ -13,6 +14,7 @@ const files = struct {
 
 pub const Schedule = files.schedule.Schedule;
 pub const Planned = files.schedule.Planned;
+pub const Pattern = files.pattern.Pattern;
 pub const RequestQueue = files.request_queue.RequestQueue;
 pub const QueueEntry = files.request_queue.Entry;
 pub const Window = files.window.Window;

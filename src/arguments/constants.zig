@@ -34,3 +34,16 @@ pub const header_name_bytes_max: u32 = 64;
 
 /// The bytes of a method (decision 24): the longest registered method has 16.
 pub const method_bytes_max: u32 = 32;
+
+/// The requests of one burst, and the least and the greatest time between two bursts (decision
+/// 25): 100 µs to an hour.
+pub const burst_requests_max: u64 = 100_000;
+pub const burst_period_ns_min: u64 = 100 * ns_per_us;
+pub const burst_period_ns_max: u64 = ns_per_hour;
+
+/// Nanoseconds in each unit of a duration on the command line: `us`, `ms`, `s`, `m` and `h`.
+pub const ns_per_us: u64 = 1_000;
+pub const ns_per_ms: u64 = 1_000 * ns_per_us;
+pub const ns_per_s: u64 = 1_000 * ns_per_ms;
+pub const ns_per_minute: u64 = 60 * ns_per_s;
+pub const ns_per_hour: u64 = 60 * ns_per_minute;

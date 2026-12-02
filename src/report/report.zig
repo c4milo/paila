@@ -44,6 +44,8 @@ pub const Result = struct {
     seconds: u32,
     connections: u32,
     streams: u16,
+    /// Where the planned instants were (decision 25).
+    pattern: Pattern,
     /// What each request carries (decision 24): its method, its headers of the command line,
     /// and the bytes of its body.
     method: []const u8,
@@ -89,6 +91,14 @@ pub const Result = struct {
 };
 
 /// One second of a run, for `--progress`.
+/// The pattern of a plan's instants, with what the output writes of it (decision 25).
+pub const Pattern = union(enum) {
+    even,
+    bursts: struct { period_ns: u64, count: u64 },
+    ramp: struct { start_rate: u64, end_rate: u64 },
+    random: struct { seed: u64 },
+};
+
 /// What the requests planned in one second did (decision 23).
 pub const Second = struct {
     planned: u64 = 0,

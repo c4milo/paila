@@ -80,3 +80,6 @@ pub const cpu_info_bytes_max: usize = 4_096;
 
 /// The bytes of a request's body that `-D` reads from a file (decision 24): 1 MiB.
 pub const body_bytes_max: usize = 1 << 20;
+
+/// The seed of `--arrivals random` with no `--seed` (decision 25).
+pub const seed_default: u64 = 1;

@@ -662,3 +662,36 @@ The alternatives refused:
 
 Cost: 16 header names of 64 bytes in the options, and a file's body mapped once for the run.
 
+## Decision 25
+
+**A plan has one of four patterns of planned instants.** The owner asked for it on 2026-12-02,
+with the review of the command line. The even plan is the one that judges a server's latency,
+since a tool that sends in clumps hides it. A server also meets loads of other shapes, and the
+tool could make none.
+
+1. **`even`**, the default: request `i` is planned `i / rate` after the start.
+2. **Bursts**: `--burst-delay <time>` and `--burst-rate <n>` plan `n` requests at one instant,
+   each period. oha has the same two flags, so a script carries over. The tool refuses `-q`
+   beside them, as oha does.
+3. **A ramp**: `--ramp-to <rate>` changes the rate in a line from `-q` over the plan's seconds.
+   A ramp finds the rate at which the latency turns in one run, and each second's row shows it.
+4. **Random instants**: `--arrivals random` draws the gaps between one worker's requests from
+   `--seed`, exponential, so the arrivals are a Poisson process, as the requests of many
+   clients that do not know of each other are.
+
+Non-negotiable 1 holds for each: an instant is a function of the command line, and no event of
+a run moves it. Each latency counts from it, a burst's too, so a burst's last request shows the
+wait behind the ones before it.
+
+The alternatives refused:
+
+- **Bursts as a fault of the timer**, as oha's `-q` makes them. A shape that the tool does not
+  choose cannot be named in the output.
+- **A schedule from a file of instants.** A file of a million instants is a second input to keep
+  with each result. The four patterns and a seed name each plan in a line.
+- **A ramp in steps.** A line has no edge at which the server's queue fills at once, and its
+  rows give the same steps.
+
+Cost: one more pattern for each check to read, and a draw of SplitMix64 and a logarithm for each
+random request.
+

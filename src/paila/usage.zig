@@ -5,12 +5,17 @@ pub const text =
     \\
     \\  paila -q <rate> -z <seconds>s -c <connections> [flags] <url>
     \\  paila -q <rate> -z <seconds>s -c <connections> [flags] --urls-from-file <file>
+    \\  paila --burst-delay <time> --burst-rate <n> -z <seconds>s -c <connections> [flags] <url>
     \\
     \\Request i is planned at start + i / rate, and each latency counts from that instant.
     \\
     \\  -q <rate>               the requests a second, for all workers together
     \\  -z <n>s                 the seconds of the plan
     \\  --warmup <n>s           seconds before them, whose requests count in no number
+    \\  --burst-delay <time>    with --burst-rate <n>: n requests at one instant, each time;
+    \\                          a time is a number and us, ms, s, m or h; no -q beside them
+    \\  --arrivals random       gaps drawn at random from --seed <n>, 1 with none
+    \\  --ramp-to <rate>        the rate at the end: it changes in a line from -q
     \\  -c <connections>        the connections
     \\  -p <requests>           the requests of each connection at once: the streams of h2 or
     \\                          h3, or the depth of an h11 pipeline; 16 at most

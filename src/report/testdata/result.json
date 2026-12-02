@@ -19,6 +19,7 @@
     "seconds": 5,
     "connections": 8,
     "streams": 16,
+    "pattern": { "name": "even" },
     "method": "POST",
     "headers": 2,
     "bodyBytes": 1234,

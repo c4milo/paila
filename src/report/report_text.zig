@@ -85,8 +85,8 @@ fn heading(result: *const Result, writer: *Writer) Writer.Error!void {
 fn rates(result: *const Result, writer: *Writer) Writer.Error!void {
     const counts = &result.counts;
     try writer.writeAll("  offered    ");
-    try format.count(writer, result.rate);
-    try writer.print(" req/s for {d} s: ", .{result.seconds});
+    try offered(result, writer);
+    try writer.print(" for {d} s: ", .{result.seconds});
     try format.count(writer, counts.planned);
     try writer.writeAll(" requests\n  reached    ");
     try format.count(writer, @intCast(@as(u128, result.ended()) * constants.ns_per_s / result.total_ns));
@@ -103,6 +103,32 @@ fn rates(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll(" requests, ");
     try format.count(writer, result.warmup.answered);
     try writer.writeAll(" answered, in no number below\n");
+}
+
+/// The rate of the plan, in the words of its pattern (decision 25).
+fn offered(result: *const Result, writer: *Writer) Writer.Error!void {
+    switch (result.pattern) {
+        .even => {
+            try format.count(writer, result.rate);
+            try writer.writeAll(" req/s");
+        },
+        .bursts => |bursts| {
+            try writer.writeAll("bursts of ");
+            try format.count(writer, bursts.count);
+            try writer.writeAll(" each ");
+            try format.duration(writer, bursts.period_ns);
+        },
+        .ramp => |ramp| {
+            try format.count(writer, ramp.start_rate);
+            try writer.writeAll(" to ");
+            try format.count(writer, ramp.end_rate);
+            try writer.writeAll(" req/s in a line");
+        },
+        .random => |random| {
+            try format.count(writer, result.rate);
+            try writer.print(" req/s at random instants of seed {d}", .{random.seed});
+        },
+    }
 }
 
 /// The percentiles and the greatest value of one histogram, on one line.

@@ -37,6 +37,48 @@ pub fn seconds_of(value: []const u8, most: u32) ParseError!u32 {
     return number(u32, value[0 .. value.len - seconds_suffix.len], most);
 }
 
+/// A duration: a whole number and a unit, `us`, `ms`, `s`, `m` or `h`, from `least_ns` to
+/// `most_ns`. Returns nanoseconds.
+pub fn duration_ns_of(value: []const u8, least_ns: u64, most_ns: u64) ParseError!u64 {
+    const units = [_]struct { []const u8, u64 }{
+        // The longer suffixes first: `ms` and `us` end in `s`.
+        .{ "us", constants.ns_per_us },
+        .{ "ms", constants.ns_per_ms },
+        .{ "s", constants.ns_per_s },
+        .{ "m", constants.ns_per_minute },
+        .{ "h", constants.ns_per_hour },
+    };
+    for (units) |unit| {
+        if (!std.mem.endsWith(u8, value, unit[0])) continue;
+        const count = try digits_of(value[0 .. value.len - unit[0].len]);
+        const ns = std.math.mul(u64, count, unit[1]) catch return error.OutOfRange;
+        if (ns < least_ns or ns > most_ns) return error.OutOfRange;
+        return ns;
+    }
+    return error.InvalidValue;
+}
+
+/// A whole number of decimal digits alone, from 0 to the greatest of 64 bits.
+fn digits_of(value: []const u8) ParseError!u64 {
+    if (value.len == 0) return error.InvalidValue;
+    for (value) |byte| {
+        if (!std.ascii.isDigit(byte)) return error.InvalidValue;
+    }
+    return std.fmt.parseInt(u64, value, decimal) catch error.OutOfRange;
+}
+
+/// A whole number from 0 to the greatest of 64 bits, in decimal digits alone: a seed.
+pub fn seed_of(value: []const u8) ParseError!u64 {
+    return digits_of(value);
+}
+
+/// `--arrivals <even | random>`: whether the planned instants are drawn at random.
+pub fn random_of(value: []const u8) ParseError!bool {
+    if (std.mem.eql(u8, value, "even")) return false;
+    if (std.mem.eql(u8, value, "random")) return true;
+    return error.InvalidValue;
+}
+
 pub fn protocol_of(value: []const u8) ParseError!Protocol {
     if (std.mem.eql(u8, value, "1.1")) return .h11;
     if (std.mem.eql(u8, value, "2")) return .h2;
@@ -96,6 +138,26 @@ fn core_of(value: []const u8) ParseError!u16 {
 }
 
 const testing = std.testing;
+
+test "decision 25: a duration is a whole number and a unit, inside its limits" {
+    const most = 3_600 * 1_000_000_000;
+    try testing.expectEqual(250_000, try duration_ns_of("250us", 1, most));
+    try testing.expectEqual(1_000_000, try duration_ns_of("1ms", 1, most));
+    try testing.expectEqual(2_000_000_000, try duration_ns_of("2s", 1, most));
+    try testing.expectEqual(120_000_000_000, try duration_ns_of("2m", 1, most));
+    try testing.expectEqual(most, try duration_ns_of("1h", 1, most));
+    for ([_][]const u8{ "", "5", "ms", "1.5s", "-1s", "1 s", "1sec", "s1" }) |bad| {
+        try testing.expectError(error.InvalidValue, duration_ns_of(bad, 1, most));
+    }
+    try testing.expectError(error.OutOfRange, duration_ns_of("2h", 1, most));
+    try testing.expectError(error.OutOfRange, duration_ns_of("99us", 100_000, most));
+    try testing.expectEqual(100_000, try duration_ns_of("100us", 100_000, most));
+    try testing.expectError(error.OutOfRange, duration_ns_of("99999999999999999999s", 1, most));
+    try testing.expectEqual(0, try seed_of("0"));
+    try testing.expectEqual(std.math.maxInt(u64), try seed_of("18446744073709551615"));
+    try testing.expectError(error.OutOfRange, seed_of("18446744073709551616"));
+    try testing.expectError(error.InvalidValue, seed_of("x"));
+}
 
 test "decision 22: --cpus takes cores and ranges of them, each once" {
     var options: Options = .{};

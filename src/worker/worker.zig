@@ -100,6 +100,8 @@ pub const Options = struct {
     count: u64,
     /// The time at the plan's start whose requests count in no histogram (decision 23).
     warmup_ns: u64 = 0,
+    /// Where the planned instants are (decision 25).
+    pattern: plan.Pattern = .even,
     protocol: Protocol,
     /// The requests one connection holds at once.
     streams: u16,

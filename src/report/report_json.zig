@@ -94,6 +94,7 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print("    \"backend\": \"{s}\",\n    \"protocol\": \"{s}\",\n", .{ result.backend, result.protocol });
     try writer.print("    \"rate\": {d},\n    \"seconds\": {d},\n", .{ result.rate, result.seconds });
     try writer.print("    \"connections\": {d},\n    \"streams\": {d},\n", .{ result.connections, result.streams });
+    try pattern(result, writer);
     try writer.writeAll("    \"method\": ");
     try format.json_string(writer, result.method);
     try writer.print(",\n    \"headers\": {d},\n    \"bodyBytes\": {d},\n", .{ result.request_headers, result.body_bytes });
@@ -173,6 +174,21 @@ fn counters(values: *const Histogram, writer: *Writer) Writer.Error!void {
         try format.seconds(writer, histogram.upper_bound_ns(@intCast(counter)));
         try writer.print(", {d}]", .{count});
     }
+}
+
+/// Where the planned instants were (decision 25): the pattern's name, and what sets it.
+fn pattern(result: *const Result, writer: *Writer) Writer.Error!void {
+    try writer.print("    \"pattern\": {{ \"name\": \"{s}\"", .{@tagName(result.pattern)});
+    switch (result.pattern) {
+        .even => {},
+        .bursts => |bursts| {
+            try writer.print(", \"burstRequests\": {d}, \"burstPeriod\": ", .{bursts.count});
+            try format.seconds(writer, bursts.period_ns);
+        },
+        .ramp => |ramp| try writer.print(", \"rateStart\": {d}, \"rateEnd\": {d}", .{ ramp.start_rate, ramp.end_rate }),
+        .random => |random| try writer.print(", \"seed\": {d}", .{random.seed}),
+    }
+    try writer.writeAll(" },\n");
 }
 
 /// What the verdict read (design §9, decision 21): the sends of the tool's own, the late ones,

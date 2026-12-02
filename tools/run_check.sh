@@ -170,6 +170,24 @@ posted_runs() {
   refused 2 "the file holds over $body_bytes_max bytes" "${trust[@]}" -D "$scratch/long.bin" -q 200 -z 1s "${shape[@]}" "$origin:$port/post"
 }
 
+# The patterns of a plan's instants (decision 25). Each run's rows hold the requests that the
+# pattern planned in each second.
+pattern_runs() {
+  window 8
+  # A burst of 100 each 500 ms: 200 requests in each second.
+  run --burst-delay 500ms --burst-rate 100 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/bursts.json"
+  python3 "$check" patterned "$scratch/bursts.json" bursts 200,200
+  # A line from 100 to 500 req/s over 2 s: 200 in the first second and 400 in the second.
+  run -q 100 --ramp-to 500 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/ramp.json"
+  python3 "$check" patterned "$scratch/ramp.json" ramp 200,400
+  # Random instants at 1,000 req/s, twice with one seed: each second near 1,000, and both
+  # runs alike.
+  run -q 1000 --arrivals random --seed 7 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/random.json"
+  python3 "$check" patterned "$scratch/random.json" random/7 1000,1000
+  run -q 1000 --arrivals random --seed 7 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/random_again.json"
+  python3 "$check" same-plan "$scratch/random.json" "$scratch/random_again.json"
+}
+
 # The runs that no trust changes, which the check makes in cleartext alone.
 cleartext_runs() {
   if [ "$spoken" = h11 ]; then placed_run; fi
@@ -287,6 +305,7 @@ window 4
 run -q 1000 -z 2s --warmup 1s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/warmed.json"
 python3 "$check" warmed "$scratch/warmed.json" 2000 1000
 posted_runs
+pattern_runs
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
 run -q 4000 -z 1s -c 4 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/wide.json"

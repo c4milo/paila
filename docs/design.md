@@ -153,7 +153,19 @@ no module imports it.
 
 ## 5. The schedule
 
-- The rate `-q` and the seconds `-z` give `count = rate * seconds` requests.
+- The pattern of the planned instants is `even` by default, and one of three others on the
+  command line (decision 25):
+  - `even`: request `i` is planned `i / rate` after the start.
+  - `bursts`: `--burst-rate` requests at one instant, each `--burst-delay`. The rate is their
+    count over their period.
+  - `ramp`: the rate changes in a line from `-q` to `--ramp-to` over the plan's seconds.
+    Request `i` is planned where the line's count reaches `i`.
+  - `random`: the gaps between one worker's requests are drawn from `--seed`, exponential with
+    a mean of `workers / rate`, so the arrivals are a Poisson process. A run with the same seed
+    and the same workers plans the same instants.
+  Each instant is a function of the command line, and no event of a run moves one.
+- The rate `-q` and the seconds `-z` give `count = rate * seconds` requests, or what the
+  pattern plans in them.
 - Request `i` belongs to worker `i mod workers`. A worker's requests are then `workers / rate`
   apart, and the workers together send one request each `1 / rate`.
 - Request `i` asks for URL `i mod urls`. oha picks each URL at random; a cycle gives each URL the
@@ -298,6 +310,11 @@ paila [flags] [<url>]
 | `-d <body>` | The body of each request, as given. |
 | `-D <file>` | The body of each request, from a file of 1 MiB at most. Not with `-d`. |
 | `-z <n>s` | The seconds of the plan. |
+| `--burst-delay <time>` | The time between two bursts, from `100us` to `1h`. With `--burst-rate`, and with no `-q` (decision 25). |
+| `--burst-rate <n>` | The requests of one burst, 100,000 at most. |
+| `--arrivals <even \| random>` | `even` by default. `random` draws each gap from `--seed`. |
+| `--seed <n>` | The seed of `--arrivals random`, 1 with none. |
+| `--ramp-to <rate>` | The rate at the plan's end: the rate changes in a line from `-q`. No `--warmup` beside it. |
 | `--warmup <n>s` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
 | `-q <rate>` | The requests a second, for all workers together. Required. |
 | `-c <connections>` | The connections. Required. |
@@ -386,6 +403,7 @@ units, and `bench/report_latency.py` reads them unchanged:
     "seconds": 5,
     "connections": 8,
     "streams": 64,
+    "pattern": { "name": "even" },
     "method": "GET",
     "headers": 0,
     "bodyBytes": 0,
@@ -460,6 +478,9 @@ exact bytes of one fixed result: each time has nine digits after the point.
   `limitSignals` holds what the rule read: each count, each share and its limit. `lateTail` is
   true when the tool was not the limit and the p99.9 of its own lateness is `latenessMax` or
   more.
+- `pattern` names the plan's pattern, with what sets it: `burstRequests` and `burstPeriod`,
+  `rateStart` and `rateEnd`, or `seed` (decision 25). `rate` is the first rate of a ramp, and
+  the rate that bursts make.
 - `method`, `headers` and `bodyBytes` say what each request carried: its method, the count of
   its headers of the command line, and the bytes of its body (decision 24).
 - `warmup` holds the seconds of `--warmup` and how their requests ended. No other member
@@ -506,6 +527,8 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
 
 - `tail` is there only when the tool was not the limit and its own lateness passes 100 µs at
   p99.9.
+- `offered` names the pattern: `bursts of 100 each 250 ms`, `100 to 900 req/s in a line`, or
+  `1,000 req/s at random instants of seed 7`.
 - A run whose request is no plain GET has a `request` line under the first: its method, its
   headers of the command line and the bytes of its body.
 - With `--warmup`, a `warm-up` line follows `reached`: its seconds, its requests and those
@@ -568,6 +591,8 @@ owner accepted the values below on 2026-12-01.
 | `core_max` | 1,023 | The greatest core that `--cpus` names. |
 | `warmup_seconds_max` | 600 | The seconds of a warm-up. |
 | `headers_max` | 16 | The headers of `-H` and `-T`. |
+| `burst_requests_max` | 100,000 | The requests of one burst. |
+| `burst_period_ns_min`, `burst_period_ns_max` | 100 µs, 1 h | The time between two bursts. |
 | `header_name_bytes_max` | 64 | One header's name. |
 | `method_bytes_max` | 32 | The method. |
 | `body_bytes_max` | 1 MiB | The body that `-D` reads. |
@@ -932,6 +957,23 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     dropped; and a report that names no request. Against the h2 check: a request with no
     header, with no body, or always a GET; a file past 1 MiB cut short; and workers that hear
     of no method.
+  - **11d, the patterns of the planned instants (decision 25).** Bursts, a ramp and random
+    instants of a seed, beside the even plan.
+    **Check:** the unit tests of `plan`, `arguments`, `worker` and `report`, and in each
+    protocol check: bursts of 100 each 500 ms, which plan 200 requests in each second; a line
+    from 100 to 500 req/s over 2 s, which plans 200 and 400; and random instants at
+    1,000 req/s, whose seconds stay within 10% of 1,000, twice with one seed, whose rows agree.
+    Met on 2026-12-02, in the container of step 5, over each of the five protocols. Random
+    instants of seed 7 at 1,000 req/s planned 1,015 and 985 requests in two runs, and of seed
+    8 planned 991 and 1,009.
+    Mutations, each CAUGHT. Against the unit tests: a burst's requests spread over its
+    period; one burst less; a ramp that plans its end rate for each second, or whose instants
+    follow its first rate; each worker that draws the same gaps; a gap of twice its mean; random
+    instants that never move; bursts beside `-q`; `--seed` with no random arrivals; a ramp
+    beside a warm-up; `ms` read as `s`; a request past the last second with no row; and bursts
+    written as a rate. Against the h2 check: a worker that hears of no pattern; a ramp of one
+    second; and a run that drops its seed, which was NOT CAUGHT at first. The check now reads
+    the seed back from the output.
 
 ## 14. The checks the tool must pass
 

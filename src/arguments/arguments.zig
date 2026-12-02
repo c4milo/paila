@@ -22,6 +22,9 @@ pub const Options = struct {
     /// `-q`, `-z`, `-c` and `-p`. The first three have no default.
     rate: u64 = 0,
     seconds: u32 = 0,
+    /// `--warmup`: the seconds before the plan's measured ones, whose requests count in no
+    /// histogram (decision 23).
+    warmup_seconds: u32 = 0,
     connections: u32 = 0,
     streams: u16 = 1,
     protocol: Protocol = .h11,
@@ -97,6 +100,7 @@ pub fn message(err: ParseError) []const u8 {
 const Flag = enum {
     urls_from_file,
     duration,
+    warmup,
     rate,
     connections,
     streams,
@@ -117,6 +121,7 @@ const Flag = enum {
     const names = [_]struct { []const u8, Flag }{
         .{ "--urls-from-file", .urls_from_file },
         .{ "-z", .duration },
+        .{ "--warmup", .warmup },
         .{ "-q", .rate },
         .{ "-c", .connections },
         .{ "-p", .streams },
@@ -146,7 +151,7 @@ const Flag = enum {
 
     fn takes_value(flag: Flag) bool {
         return switch (flag) {
-            .urls_from_file, .duration, .rate, .connections, .streams, .http_version => true,
+            .urls_from_file, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
             .cacert, .pin, .worker_threads, .cpus, .output_format => true,
             .http2, .insecure, .progress, .latency_correction, .no_tui, .help, .version => false,
         };
@@ -205,7 +210,8 @@ fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) ParseErr
     switch (flag) {
         .urls_from_file => options.urls_file = try value_module.non_empty(value),
         .cacert => options.cacert = try value_module.non_empty(value),
-        .duration => options.seconds = try value_module.seconds_of(value),
+        .duration => options.seconds = try value_module.seconds_of(value, constants.seconds_max),
+        .warmup => options.warmup_seconds = try value_module.seconds_of(value, constants.warmup_seconds_max),
         .rate => options.rate = try value_module.number(u64, value, constants.rate_max),
         .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
         .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
@@ -367,6 +373,17 @@ test "decision 9: --insecure needs a pin, and a pin is 64 hex digits, eight at m
     const eight = [_][]const u8{ "--pin", pin_text } ** constants.pins_max;
     try testing.expectEqual(constants.pins_max, (try parse(&(base ++ eight), &refusal)).pins_count);
     try expect_refusal(error.TooManyPins, "--pin", &(base ++ eight ++ .{ "--pin", pin_text }));
+}
+
+test "decision 23: --warmup takes seconds, 0 with no flag, and its limit" {
+    var refusal: Refusal = .{};
+    const plain = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "http://h/" }, &refusal);
+    try testing.expectEqual(0, plain.warmup_seconds);
+    const warmed = try parse(&.{ "-q", "1", "-z", "5s", "--warmup", "600s", "-c", "1", "http://h/" }, &refusal);
+    try testing.expectEqual(600, warmed.warmup_seconds);
+    try testing.expectEqual(5, warmed.seconds);
+    try expect_refusal(error.OutOfRange, "--warmup", &.{ "--warmup", "601s" });
+    try expect_refusal(error.InvalidValue, "--warmup", &.{ "--warmup", "5" });
 }
 
 test "decision 22: --cpus names the workers' cores, and excludes --worker-threads" {

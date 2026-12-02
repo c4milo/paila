@@ -26,6 +26,7 @@
     "sendLatenessPercentiles": { "p50": 0.000004999, "p99": 0.000019999, "p99.9": 0.001500000, "max": 0.001500000 },
     "sendLatenessNotQueuedPercentiles": { "p50": 0.000004999, "p99": 0.000019999, "p99.9": 0.000250000, "max": 0.000250000 },
     "queueWaitPercentiles": { "p50": 0.001500000, "p99": 0.001500000, "p99.9": 0.001500000, "max": 0.001500000 },
+    "warmup": { "seconds": 1, "requests": { "planned": 200, "answered": 199, "failed": 1, "refused": 0, "unanswered": 0 } },
     "preamble": { "requests": 8, "seconds": 0.002100000 },
     "workerCpu": [ { "seconds": 1.930000000, "share": 0.386 }, { "seconds": 1.900000000, "share": 0.380 } ],
     "limit": "none",
@@ -38,6 +39,19 @@
       "cpu": "AMD EPYC 7763 64-Core Processor",
       "cores": 4,
       "workerCores": [2, 3]
+    },
+    "perSecond": [
+      { "second": 1, "warmup": true, "planned": 200, "answered": 199, "failed": 1, "refused": 0, "unanswered": 0, "queued": 3, "latencyMean": 0.000150000, "latencyMax": 0.009000000, "latenessMax": 0.000800000 },
+      { "second": 2, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 8, "latencyMean": 0.000101000, "latencyMax": 0.002104000, "latenessMax": 0.001500000 },
+      { "second": 3, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.000101000, "latenessMax": 0.000019099 },
+      { "second": 4, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.000101000, "latenessMax": 0.000019099 },
+      { "second": 5, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.050000000, "latenessMax": 0.000250000 },
+      { "second": 6, "warmup": false, "planned": 200, "answered": 197, "failed": 1, "refused": 1, "unanswered": 1, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.002104000, "latenessMax": 0.000004209 }
+    ],
+    "histograms": {
+      "latency": [[0.000101999, 987], [0.002105999, 9], [0.050015999, 1]],
+      "fromSend": [[0.000096999, 996], [0.048511999, 1]],
+      "sendLatenessNotQueued": [[0.000004999, 900], [0.000019999, 90], [0.000250999, 2]]
     }
   }
 }

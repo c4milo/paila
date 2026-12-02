@@ -38,6 +38,7 @@ const cycle_module = files.worker_cycle;
 const datagram = files.worker_datagram;
 
 pub const Tally = files.tally.Tally;
+pub const Row = files.tally.Row;
 pub const Counters = files.counters.Counters;
 pub const ErrorKind = files.error_kind.ErrorKind;
 pub const bound_of_most = files.counters.bound_of_most;
@@ -96,6 +97,8 @@ pub const Options = struct {
     /// The requests a second and the requests of the whole plan, over all workers.
     rate: u64,
     count: u64,
+    /// The time at the plan's start whose requests count in no histogram (decision 23).
+    warmup_ns: u64 = 0,
     protocol: Protocol,
     /// The requests one connection holds at once.
     streams: u16,
@@ -186,6 +189,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             loop: []align(rotor.memory_alignment) u8,
             in_flight: []u16,
             entries: []plan.QueueEntry,
+            /// One row for each second of the plan, the warm-up's first (decision 23).
+            rows: []files.tally.Row,
             /// The receive buffers of the UDP sockets: `datagram_group_bytes`, or none over TCP.
             datagrams: []align(datagram.group_alignment) u8,
         };
@@ -245,7 +250,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             worker.options = options.*;
             worker.memory = memory;
             worker.addresses = .{options.address};
-            worker.tally.init();
+            assert(memory.rows.len > options.warmup_ns / constants.ns_per_s);
+            worker.tally.init(memory.rows);
             worker.local = .{};
             worker.counters = .{};
             worker.phase = .preamble;

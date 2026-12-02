@@ -10,6 +10,7 @@ pub const text =
     \\
     \\  -q <rate>               the requests a second, for all workers together
     \\  -z <n>s                 the seconds of the plan
+    \\  --warmup <n>s           seconds before them, whose requests count in no number
     \\  -c <connections>        the connections
     \\  -p <requests>           the requests of each connection at once: the streams of h2 or
     \\                          h3, or the depth of an h11 pipeline; 16 at most

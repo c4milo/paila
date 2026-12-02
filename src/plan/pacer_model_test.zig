@@ -224,7 +224,8 @@ fn seeded_run(seed: u64, totals: *Totals) !void {
 
     const pacer = &simulation.pacer;
     const left_in_flight = pacer.window.total;
-    if (!pacer.done()) pacer.abandon();
+    var seen: pacer_module.Unanswered = .{};
+    if (!pacer.done()) pacer.abandon(&seen);
     const counts = pacer.counts;
     // INV-1: each planned request ended in exactly one way.
     try testing.expectEqual(count, counts.planned);

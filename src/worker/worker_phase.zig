@@ -120,6 +120,7 @@ fn waiting(worker: anytype) void {
         .urls = @intCast(options.paths.len),
         .streams = options.streams,
     }, worker.memory.in_flight, worker.memory.entries);
+    worker.tally.begin(start_ns, options.warmup_ns);
     worker.cpu_start_ns = cpu_time.thread_ns();
     worker.phase = .plan;
     planning(worker);
@@ -134,17 +135,42 @@ fn planning(worker: anytype) void {
     draining(worker);
 }
 
+/// What the pacer tells of each request that the drain's end left in the queue: the request is
+/// unanswered, in the row of its planned second.
+fn Unanswered(comptime Tally: type) type {
+    return struct {
+        tally: *Tally,
+
+        pub fn unanswered(left: *@This(), planned_ns: u64) void {
+            left.tally.count_end(planned_ns, .unanswered);
+        }
+    };
+}
+
+/// Sums the rows into the tally's counts. INV-1: the rows hold each request that the pacer
+/// planned, with the end that the pacer counted.
+fn close_tally(worker: anytype) void {
+    const tally = &worker.tally;
+    tally.close();
+    tally.errors[@intFromEnum(ErrorKind.no_response)] += tally.counts.unanswered;
+    inline for (@typeInfo(plan.Counts).@"struct".fields) |field| {
+        const counted = @field(tally.counts, field.name) + @field(tally.warmup, field.name);
+        if (counted != @field(worker.pacer.counts, field.name)) {
+            std.debug.panic("paila: INV-1: the rows count {d} {s} and the plan {d}", .{ counted, field.name, @field(worker.pacer.counts, field.name) });
+        }
+    }
+}
+
 /// The drain ends when each request ended, or at its bound, where each request left ends
 /// `unanswered` (decision 10).
 fn draining(worker: anytype) void {
     if (!worker.pacer.done()) {
         if (worker.now_ns < worker.drain_end_ns) return;
         _ = exchange.cancel_all(worker);
-        const before = worker.pacer.counts.unanswered;
-        worker.pacer.abandon();
-        worker.tally.errors[@intFromEnum(ErrorKind.no_response)] += worker.pacer.counts.unanswered - before;
+        var left: Unanswered(@TypeOf(worker.tally)) = .{ .tally = &worker.tally };
+        worker.pacer.abandon(&left);
     }
-    worker.tally.counts = worker.pacer.counts;
+    close_tally(worker);
     worker.tally.cpu_ns = cpu_time.thread_ns() - worker.cpu_start_ns;
     stop(worker);
 }

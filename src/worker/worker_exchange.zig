@@ -18,9 +18,20 @@ pub fn take_due(worker: anytype) void {
         const due = worker.pacer.next_due(worker.now_ns) orelse return;
         worker.local.planned += 1;
         switch (due) {
-            .send => |send| dispatch(worker, send),
-            .queued => {},
-            .refused => worker.tally.count_error(.queue_full),
+            .send => |send| {
+                worker.tally.row(send.planned_ns).planned += 1;
+                dispatch(worker, send);
+            },
+            .queued => |planned_ns| {
+                const row = worker.tally.row(planned_ns);
+                row.planned += 1;
+                row.queued += 1;
+            },
+            .refused => |planned_ns| {
+                worker.tally.row(planned_ns).planned += 1;
+                worker.tally.count_end(planned_ns, .refused);
+                worker.tally.count_error_at(planned_ns, .queue_full);
+            },
         }
     }
     unreachable;
@@ -34,7 +45,8 @@ pub fn dispatch(worker: anytype, send: plan.Send) void {
         const current = next orelse return;
         const connection = &worker.memory.connections[current.connection];
         if (hand(worker, connection, &current, false)) return;
-        worker.tally.count_error(.invalid);
+        worker.tally.count_end(current.planned_ns, .failed);
+        worker.tally.count_error_at(current.planned_ns, .invalid);
         next = worker.pacer.finished(current.connection, .failed);
     }
     unreachable;
@@ -52,7 +64,7 @@ pub fn hand(worker: anytype, connection: anytype, send: *const plan.Send, preamb
     slot.request = .{ .method = "GET", .path = worker.options.paths[send.url] };
     // An empty headers buffer drops the response's headers, which the tool does not read.
     slot.response = .{ .body = &slot.body };
-    if (send.queued) worker.tally.queue_wait.record(worker.now_ns - send.planned_ns);
+    if (send.queued and !preamble and worker.tally.measured(send.planned_ns)) worker.tally.queue_wait.record(worker.now_ns - send.planned_ns);
     slot.id = connection.client.request(&slot.request, &slot.response) catch {
         slot.state = .free;
         return false;
@@ -79,14 +91,22 @@ pub fn stamp_sends(worker: anytype) void {
             if (slot.state != .submitted) continue;
             slot.state = .sent;
             slot.sent_ns = worker.now_ns;
-            if (slot.preamble) continue;
-            const lateness_ns = worker.now_ns - slot.planned_ns;
-            worker.tally.sent += 1;
-            worker.tally.send_lateness.record(lateness_ns);
-            if (!slot.queued) worker.tally.send_lateness_not_queued.record(lateness_ns);
-            worker.local.count_sent(lateness_ns);
+            if (!slot.preamble) count_send(worker, slot);
         }
     }
+}
+
+/// Counts the send of `slot`'s request: its lateness in its row, and in the histograms when the
+/// request is past the warm-up (decision 23).
+fn count_send(worker: anytype, slot: anytype) void {
+    const lateness_ns = worker.now_ns - slot.planned_ns;
+    worker.local.count_sent(lateness_ns);
+    const row = worker.tally.row(slot.planned_ns);
+    row.lateness_max_ns = @max(row.lateness_max_ns, lateness_ns);
+    if (!worker.tally.measured(slot.planned_ns)) return;
+    worker.tally.sent += 1;
+    worker.tally.send_lateness.record(lateness_ns);
+    if (!slot.queued) worker.tally.send_lateness_not_queued.record(lateness_ns);
 }
 
 /// An exchange ended: colibri calls the connection's handler inside a turn.
@@ -98,15 +118,27 @@ pub fn finished(worker: anytype, connection: anytype, ended: client.Finished) vo
     const state = slot.state;
     slot.state = .free;
     if (slot.preamble) return preamble_ended(worker, answered);
+    worker.tally.count_end(slot.planned_ns, if (answered) .answered else .failed);
     if (answered) {
-        worker.tally.count_status(@intFromEnum(ended.response.status));
-        worker.tally.latency.record(worker.now_ns - slot.planned_ns);
-        if (state == .sent) worker.tally.from_send.record(worker.now_ns - slot.sent_ns);
-        worker.tally.last_end_ns = worker.now_ns;
-        worker.local.answered += 1;
-    } else worker.tally.count_error(.of(ended.response.result));
+        answered_at(worker, slot, state == .sent, @intFromEnum(ended.response.status));
+    } else worker.tally.count_error_at(slot.planned_ns, .of(ended.response.result));
     const next = worker.pacer.finished(connection.index, if (answered) .answered else .failed) orelse return;
     dispatch(worker, next);
+}
+
+/// Counts the response of `slot`'s request: its latency in its row, and in the histograms when
+/// the request is past the warm-up (decision 23).
+fn answered_at(worker: anytype, slot: anytype, sent: bool, status: u32) void {
+    const latency_ns = worker.now_ns - slot.planned_ns;
+    const row = worker.tally.row(slot.planned_ns);
+    row.latency_sum_ns +|= latency_ns;
+    row.latency_max_ns = @max(row.latency_max_ns, latency_ns);
+    worker.tally.last_end_ns = worker.now_ns;
+    worker.local.answered += 1;
+    if (!worker.tally.measured(slot.planned_ns)) return;
+    worker.tally.count_status(status);
+    worker.tally.latency.record(latency_ns);
+    if (sent) worker.tally.from_send.record(worker.now_ns - slot.sent_ns);
 }
 
 fn preamble_ended(worker: anytype, answered: bool) void {
@@ -125,6 +157,8 @@ pub fn cancel_all(worker: anytype) u32 {
         for (&connection.slots) |*slot| {
             if (slot.state == .free) continue;
             connection.client.cancel(slot.id, worker.now_ns);
+            // A request of the plan that the drain's end cancels is unanswered (decision 10).
+            if (!slot.preamble and worker.phase == .drain) worker.tally.count_end(slot.planned_ns, .unanswered);
             slot.state = .free;
             connection.dirty = true;
             cancelled += 1;

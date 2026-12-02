@@ -19,8 +19,9 @@ pub fn write(
     workers: []const *Worker,
     start_ns: u64,
 ) !void {
+    const seconds = options.warmup_seconds + options.seconds;
     const sum = try memory.one(Tally);
-    sum.init();
+    sum.init(try memory.slice(worker_module.Row, seconds));
     const cpu_ns = try memory.slice(u64, workers.len);
     for (workers, cpu_ns) |made, *cpu| {
         sum.merge(&made.tally);
@@ -28,8 +29,14 @@ pub fn write(
     }
     // INV-1 (docs/design.md §2): the report halts when a planned request ended in no way, or in
     // two.
-    if (!sum.holds_invariant() or sum.counts.planned != options.rate * options.seconds) {
-        std.debug.panic("paila: INV-1 does not hold: {any}", .{sum.counts});
+    if (!sum.holds_invariant() or sum.counts.planned != options.rate * options.seconds or sum.warmup.planned != options.rate * options.warmup_seconds) {
+        std.debug.panic("paila: INV-1 does not hold: {any} after a warm-up of {any}", .{ sum.counts, sum.warmup });
+    }
+    // The measured seconds start after the warm-up (decision 23).
+    const measured_ns = start_ns + options.warmup_seconds * constants.ns_per_s;
+    const rows = try memory.slice(report.Second, seconds);
+    for (rows, sum.rows) |*row, *counted| {
+        inline for (@typeInfo(report.Second).@"struct".fields) |field| @field(row, field.name) = @field(counted, field.name);
     }
     const statuses = try memory.slice(report.StatusCount, worker_module.constants.status_codes);
     const errors = try memory.slice(report.ErrorCount, ErrorKind.count);
@@ -65,8 +72,20 @@ pub fn write(
             .unanswered = counts.unanswered,
             .queued = counts.queued,
         },
-        // From the start to the plan's end or the last response, whichever is later.
-        .total_ns = @max(start_ns + plan_ns, sum.last_end_ns) - start_ns,
+        .warmup_seconds = options.warmup_seconds,
+        .warmup = .{
+            .planned = sum.warmup.planned,
+            .sent = 0,
+            .answered = sum.warmup.answered,
+            .failed = sum.warmup.failed,
+            .refused = sum.warmup.refused,
+            .unanswered = sum.warmup.unanswered,
+            .queued = sum.warmup.queued,
+        },
+        .per_second = rows,
+        // From the start of the measured seconds to the plan's end or the last response,
+        // whichever is later.
+        .total_ns = @max(measured_ns + plan_ns, sum.last_end_ns) - measured_ns,
         .plan_ns = plan_ns,
         .latency = &sum.latency,
         .from_send = &sum.from_send,
@@ -120,9 +139,10 @@ pub fn named_errors(sum: *const Tally, room: []report.ErrorCount) []const report
 
 /// The tally of the test below, outside any stack frame: it holds five histograms.
 threadlocal var test_sum: Tally align(@alignOf(Tally)) = undefined;
+threadlocal var test_rows: [1]worker_module.Row align(@alignOf(worker_module.Row)) = undefined;
 
 test "design §11.1: the report names each status and each cause that has a count" {
-    test_sum.init();
+    test_sum.init(&test_rows);
     test_sum.count_status(503);
     test_sum.count_status(200);
     test_sum.count_status(200);

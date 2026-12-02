@@ -290,6 +290,7 @@ paila [flags] [<url>]
 | --- | --- |
 | `--urls-from-file <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
 | `-z <n>s` | The seconds of the plan. |
+| `--warmup <n>s` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
 | `-q <rate>` | The requests a second, for all workers together. Required. |
 | `-c <connections>` | The connections. Required. |
 | `-p <requests>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
@@ -390,6 +391,10 @@ units, and `bench/report_latency.py` reads them unchanged:
       "p50": 0.000004, "p99": 0.000019, "p99.9": 0.000037, "max": 0.000062
     },
     "queueWaitPercentiles": { "p50": 0.0, "p99": 0.0, "p99.9": 0.0, "max": 0.0 },
+    "warmup": {
+      "seconds": 0,
+      "requests": { "planned": 0, "answered": 0, "failed": 0, "refused": 0, "unanswered": 0 }
+    },
     "preamble": { "requests": 8, "seconds": 0.0021 },
     "workerCpu": [ { "seconds": 1.93, "share": 0.39 }, { "seconds": 1.90, "share": 0.38 } ],
     "limit": "none",
@@ -406,6 +411,16 @@ units, and `bench/report_latency.py` reads them unchanged:
       "cpu": "AMD EPYC 7763 64-Core Processor",
       "cores": 4,
       "workerCores": [2, 3]
+    },
+    "perSecond": [
+      { "second": 1, "warmup": false, "planned": 40000, "answered": 40000, "failed": 0,
+        "refused": 0, "unanswered": 0, "queued": 0,
+        "latencyMean": 0.000113, "latencyMax": 0.002104, "latenessMax": 0.000062 }
+    ],
+    "histograms": {
+      "latency": [[0.000041999, 3], [0.000042999, 11]],
+      "fromSend": [[0.000037999, 5]],
+      "sendLatenessNotQueued": [[0.000003999, 40112]]
     }
   }
 }
@@ -431,6 +446,15 @@ exact bytes of one fixed result: each time has nine digits after the point.
   `limitSignals` holds what the rule read: each count, each share and its limit. `lateTail` is
   true when the tool was not the limit and the p99.9 of its own lateness is `latenessMax` or
   more.
+- `warmup` holds the seconds of `--warmup` and how their requests ended. No other member
+  holds them, but `perSecond`: `requests`, `summary`, each percentile and each histogram count
+  the measured seconds alone, and `summary.total` starts at the first of them (decision 23).
+- `perSecond` has one row for each second of the plan, the warm-up's first. A row counts the
+  requests that were planned in its second, whenever they ended. `latencyMean` is of its
+  answered requests. `latenessMax` is the greatest send lateness of its requests.
+- `histograms` holds each counter that has a value, as its upper bound in seconds and its
+  count. The counters are fixed ([§8](#8-histograms)), so the histograms of two runs add up
+  entry by entry.
 - `environment` records how the number was made (decision 22): the build mode, the arguments as
   they were given, the seconds since 1970 at the start, the system's name, release and machine,
   the CPU's model, the cores that the process may run on, and the core of each worker under
@@ -466,6 +490,8 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
 
 - `tail` is there only when the tool was not the limit and its own lateness passes 100 µs at
   p99.9.
+- With `--warmup`, a `warm-up` line follows `reached`: its seconds, its requests and those
+  answered.
 - A build with no `-Drelease` adds a `build` line under `machine`, and names its mode in the
   first line.
 
@@ -522,6 +548,7 @@ owner accepted the values below on 2026-12-01.
 | `tool_late_share_max` | 0.1 | The share of late sends at which the tool was the limit. |
 | `server_waited_share_max` | 0.1 | The share of requests that waited at which the server was the limit. |
 | `core_max` | 1,023 | The greatest core that `--cpus` names. |
+| `warmup_seconds_max` | 600 | The seconds of a warm-up. |
 
 ## 13. Build plan
 
@@ -849,6 +876,26 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     the queued sends as the tool's own; and `--cpus` that runs a worker for each core of the
     machine. Two were NOT CAUGHT at first, the last one and the CPU model's: the check now runs
     4 connections on one core, and the test reads a line whose key only starts alike.
+  - **11b, a warm-up, a row for each second, and the histograms (decision 23).** `--warmup`
+    plans seconds whose requests count in no percentile. The JSON has one row for each second
+    of the plan, by the second a request was planned in, and each counter of three histograms.
+    **Check:** the unit tests of `plan`, `worker`, `report` and `arguments`, and the protocol
+    checks. In each plain run the rows and the latency histogram add up to the totals, and one
+    row holds the slowest latency. A run with a warm-up of 1 s counts its 1,000 requests in the
+    warm-up alone, and its total is the 2 measured seconds. In the stall run, each row but one
+    at most holds a stall.
+    Met on 2026-12-02, in the container of step 5. Against a server that stops for 50 ms once
+    a second, at 2,000 req/s with a warm-up of 1 s, each of the 4 rows has a `latencyMax` of
+    50.3 ms and a `latencyMean` near 1.44 ms.
+    Mutations, each CAUGHT. Against the unit tests: a request counted in the next second's
+    row; the first measured instant read as a warm-up instant; the warm-up's rows counted as
+    measured; a merged row that keeps the lesser latency; a warm-up request's error counted; a
+    drain's end that tells of no queued request; a queued request with no planned instant; rows
+    numbered from 0; the first measured row marked as a warm-up row; a histogram that writes
+    each empty counter; a warm-up line with no warm-up; and a warm-up of more than ten
+    minutes. Against the h2 check: a warm-up response in the latency histogram; a warm-up send
+    counted as a send of the run; a cancelled or a refused request in no row; a worker that
+    hears of no warm-up; a total that starts at the warm-up; and a row with no greatest latency.
 
 ## 14. The checks the tool must pass
 

@@ -47,7 +47,8 @@ pub fn run(
             .workers = workers_count,
             .core = if (options.cpus_count > 0) options.cores()[index] else null,
             .rate = options.rate,
-            .count = options.rate * options.seconds,
+            .count = options.rate * (options.warmup_seconds + options.seconds),
+            .warmup_ns = options.warmup_seconds * constants.ns_per_s,
             .protocol = protocol,
             .streams = options.streams,
             .paths = parsed.paths,
@@ -58,7 +59,7 @@ pub fn run(
             .tls = tls,
             .unix_seconds = system_clock.unix_seconds(context.io),
             .start_ns = &start,
-        }, options.connections);
+        }, options.connections, options.warmup_seconds + options.seconds);
     }
     for (workers, threads) |made, *thread| thread.* = try std.Thread.spawn(.{}, Worker.run, .{made});
 
@@ -88,7 +89,7 @@ fn workers_of(options: *const arguments.Options) u32 {
 
 /// Maps one worker and its memory: its share of the connections, its loop, its window and its
 /// queue.
-fn make_worker(comptime Worker: type, options: *const worker_module.Options, connections: u32) !*Worker {
+fn make_worker(comptime Worker: type, options: *const worker_module.Options, connections: u32, seconds: u32) !*Worker {
     // Connection k belongs to worker k mod workers.
     const share = (connections - options.worker - 1) / options.workers + 1;
     const made = try memory.one(Worker);
@@ -98,6 +99,7 @@ fn make_worker(comptime Worker: type, options: *const worker_module.Options, con
         .loop = try memory.aligned(.fromByteUnits(worker_module.loop_alignment), Worker.loop_bytes(share)),
         .in_flight = try memory.slice(u16, share),
         .entries = try memory.slice(plan.QueueEntry, plan.constants.queue_requests_max),
+        .rows = try memory.slice(worker_module.Row, seconds),
         .datagrams = if (Worker.speaks_quic) try memory.aligned(.fromByteUnits(worker_module.datagram_group_alignment), worker_module.datagram_group_bytes) else &.{},
     });
     return made;

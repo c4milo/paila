@@ -103,6 +103,10 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
         counts.planned, counts.sent, counts.answered, counts.failed, counts.refused, counts.unanswered, counts.queued,
     });
     try lateness(result, writer);
+    const warmup = &result.warmup;
+    try writer.print("    \"warmup\": {{ \"seconds\": {d}, \"requests\": {{ \"planned\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d} }} }},\n", .{
+        result.warmup_seconds, warmup.planned, warmup.answered, warmup.failed, warmup.refused, warmup.unanswered,
+    });
     try writer.print("    \"preamble\": {{ \"requests\": {d}, \"seconds\": ", .{result.preamble_requests});
     try format.seconds(writer, result.preamble_ns);
     try writer.writeAll(" },\n    \"workerCpu\": [");
@@ -116,7 +120,56 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print(" ],\n    \"limit\": \"{s}\",\n", .{result.limit.text()});
     try limit_signals(result, writer);
     try environment(&result.environment, writer);
+    try per_second(result, writer);
+    try histograms(result, writer);
     try writer.writeAll("  }\n");
+}
+
+/// One row for each second of the plan, by the second its requests were planned in (decision
+/// 23). `latencyMean` is of the answered requests, and 0 with none.
+fn per_second(result: *const Result, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("    \"perSecond\": [");
+    for (result.per_second, 0..) |*row, index| {
+        try writer.print("{s}\n      {{ \"second\": {d}, \"warmup\": {}, ", .{ if (index == 0) "" else ",", index + 1, index < result.warmup_seconds });
+        try writer.print("\"planned\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d}, \"queued\": {d}, \"latencyMean\": ", .{
+            row.planned, row.answered, row.failed, row.refused, row.unanswered, row.queued,
+        });
+        try format.seconds(writer, if (row.answered == 0) 0 else row.latency_sum_ns / row.answered);
+        try writer.writeAll(", \"latencyMax\": ");
+        try format.seconds(writer, row.latency_max_ns);
+        try writer.writeAll(", \"latenessMax\": ");
+        try format.seconds(writer, row.lateness_max_ns);
+        try writer.writeAll(" }");
+    }
+    try writer.writeAll("\n    ],\n");
+}
+
+/// Each counter that holds a value, as its upper bound in seconds and its count (decision 23).
+/// The counters are the histogram's fixed ones, so two runs add up entry by entry.
+fn histograms(result: *const Result, writer: *Writer) Writer.Error!void {
+    const named = [_]struct { []const u8, *const Histogram }{
+        .{ "latency", result.latency },
+        .{ "fromSend", result.from_send },
+        .{ "sendLatenessNotQueued", result.send_lateness_not_queued },
+    };
+    try writer.writeAll("    \"histograms\": {");
+    for (named, 0..) |entry, index| {
+        try writer.print("{s}\n      \"{s}\": [", .{ if (index == 0) "" else ",", entry[0] });
+        try counters(entry[1], writer);
+        try writer.writeAll("]");
+    }
+    try writer.writeAll("\n    }\n");
+}
+
+fn counters(values: *const Histogram, writer: *Writer) Writer.Error!void {
+    var first = true;
+    for (&values.counts, 0..) |count, counter| {
+        if (count == 0) continue;
+        try writer.writeAll(if (first) "[" else ", [");
+        first = false;
+        try format.seconds(writer, histogram.upper_bound_ns(@intCast(counter)));
+        try writer.print(", {d}]", .{count});
+    }
 }
 
 /// What the verdict read (design §9, decision 21): the sends of the tool's own, the late ones,
@@ -153,8 +206,8 @@ fn environment(held: *const report.Environment, writer: *Writer) Writer.Error!vo
     if (held.worker_cores) |cores| {
         try writer.writeAll("[");
         for (cores, 0..) |core, index| try writer.print("{s}{d}", .{ if (index == 0) "" else ", ", core });
-        try writer.writeAll("]\n    }\n");
-    } else try writer.writeAll("null\n    }\n");
+        try writer.writeAll("]\n    },\n");
+    } else try writer.writeAll("null\n    },\n");
 }
 
 /// The tool's four histograms of its own, each with its percentiles and its greatest value.

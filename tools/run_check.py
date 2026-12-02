@@ -11,6 +11,7 @@
     python3 tools/run_check.py datagrams <json> <requests> <connections> <before> <after>
     python3 tools/run_check.py batches <json> <requests> <status> <before> <after>
     python3 tools/run_check.py placed <json> <requests> <core> <cores of each thread>
+    python3 tools/run_check.py warmed <json> <requests> <requests of the warm-up>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
@@ -94,9 +95,48 @@ def plain(data, count, connections, protocol):
     if not 1 <= own["workers"] <= connections or len(own["workerCpu"]) != own["workers"]:
         fail(f"{own['workers']} workers ran {connections} connections")
     recorded(own)
+    rows_add_up(data)
     # The run reached its rate: each request ended inside the plan's time and a little more.
     if not 0.9 * own["rate"] <= data["summary"]["requestsPerSec"] <= 1.01 * own["rate"]:
         fail(f"requestsPerSec is {data['summary']['requestsPerSec']} at a rate of {own['rate']}")
+
+
+def rows_add_up(data):
+    """The rows of each second, and the histograms, hold what the totals hold (decision 23)."""
+    own = data["paila"]
+    rows = own["perSecond"]
+    warm = [row for row in rows if row["warmup"]]
+    measured = [row for row in rows if not row["warmup"]]
+    if len(warm) != own["warmup"]["seconds"] or len(measured) != own["seconds"] or [row["second"] for row in rows] != list(range(1, len(rows) + 1)):
+        fail(f"{len(warm)} warm-up rows and {len(measured)} measured ones for {own['warmup']['seconds']} s and {own['seconds']} s")
+    if any(row["warmup"] for row in rows[len(warm):]):
+        fail("a warm-up row follows a measured one")
+    for name in ("planned", "answered", "failed", "refused", "unanswered"):
+        if sum(row[name] for row in measured) != own["requests"][name] or sum(row[name] for row in warm) != own["warmup"]["requests"][name]:
+            fail(f"the rows' {name} do not add up to {own['requests'][name]} and {own['warmup']['requests'][name]}")
+    if sum(row["queued"] for row in measured) != own["requests"]["queued"]:
+        fail(f"the rows' queued do not add up to {own['requests']['queued']}")
+    counted = sum(count for _, count in own["histograms"]["latency"])
+    if counted != own["requests"]["answered"]:
+        fail(f"the latency histogram holds {counted} values for {own['requests']['answered']} answered requests")
+    bounds = [bound for bound, _ in own["histograms"]["latency"]]
+    if bounds != sorted(bounds) or (bounds and bounds[-1] < data["summary"]["slowest"]):
+        fail(f"the latency histogram's bounds do not rise to the slowest value: {bounds[-3:]}")
+    if measured and max(row["latencyMax"] for row in measured) != data["summary"]["slowest"]:
+        fail(f"no measured row holds the slowest latency, {data['summary']['slowest']}")
+
+
+def warmed(data, count, warmup_count):
+    """A run with a warm-up: its requests are answered, and count in the warm-up alone."""
+    all_answered(data, count, 200)
+    rows_add_up(data)
+    own = data["paila"]
+    expected = {"planned": warmup_count, "answered": warmup_count, "failed": 0, "refused": 0, "unanswered": 0}
+    if own["warmup"]["requests"] != expected:
+        fail(f"warmup.requests is {own['warmup']['requests']}, and the run expects {expected}")
+    # The total leaves the warm-up out: it runs from the first measured second.
+    if not own["seconds"] <= data["summary"]["total"] < own["seconds"] + 0.5:
+        fail(f"total is {data['summary']['total']} s for {own['seconds']} measured seconds")
 
 
 def recorded(own):
@@ -147,9 +187,13 @@ def stall(data, count, connections):
         fail(f"the lateness of the requests not queued holds a wait: {own['sendLatenessNotQueuedPercentiles']}")
     if own["requests"]["queued"] == 0 or own["queueWaitPercentiles"]["max"] < P99_FROM_PLAN_MIN:
         fail(f"no request waited in the queue for a stall: {own['requests']}, {own['queueWaitPercentiles']}")
-    # A request waited, so the run names a limit.
-    if own["limit"] == "none":
-        fail("the run names no limit, though requests waited")
+    # The verdict's signals count the requests that waited, whatever side it names (decision 21).
+    if own["limitSignals"]["waited"] < own["requests"]["queued"] or own["limitSignals"]["waitedShare"] <= 0.0:
+        fail(f"the verdict's signals count no wait: {own['limitSignals']}")
+    # The server stalls once a second, so the row of each second holds a stall (decision 23).
+    stalled = [row for row in own["perSecond"] if row["latencyMax"] >= P99_FROM_PLAN_MIN]
+    if len(stalled) < len(own["perSecond"]) - 1:
+        fail(f"{len(stalled)} of {len(own['perSecond'])} rows hold a stall: {[row['latencyMax'] for row in own['perSecond']]}")
     if own["connections"] != connections:
         fail(f"the run used {own['connections']} connections")
 
@@ -276,6 +320,8 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode == "warmed":
+        warmed(data, count, last)
     elif mode == "placed":
         placed(data, count, last, sys.argv[5])
     elif mode in ("datagrams", "batches"):

@@ -90,6 +90,12 @@ fn rates(result: *const Result, writer: *Writer) Writer.Error!void {
         try writer.writeAll(" " ++ name);
     }
     try writer.writeAll("\n");
+    if (result.warmup_seconds == 0) return;
+    try writer.print("  warm-up    {d} s before them: ", .{result.warmup_seconds});
+    try format.count(writer, result.warmup.planned);
+    try writer.writeAll(" requests, ");
+    try format.count(writer, result.warmup.answered);
+    try writer.writeAll(" answered, in no number below\n");
 }
 
 /// The percentiles and the greatest value of one histogram, on one line.

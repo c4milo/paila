@@ -2,6 +2,7 @@ paila 0.1.0 (ReleaseSafe): h2, 8 connections of 16 streams, 2 workers (4 asked),
 
   offered    200 req/s for 5 s: 1,000 requests
   reached    191 req/s: 997 answered, 1 failed, 1 refused, 1 unanswered
+  warm-up    1 s before them: 200 requests, 199 answered, in no number below
 
   latency    p50 101 µs   p99 2.10 ms   p99.9 50.0 ms   max 50.0 ms
   from send  p50 96.9 µs   p99 96.9 µs   p99.9 48.5 ms   max 48.5 ms

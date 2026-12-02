@@ -17,6 +17,16 @@ var queue_wait: Histogram align(@alignOf(Histogram)) = undefined;
 
 const worker_cpu_ns = [_]u64{ 1_930_000_000, 1_900_000_000 };
 
+/// The warm-up's second and the five measured ones: 200 requests planned in each.
+const per_second = [_]report.Second{
+    .{ .planned = 200, .answered = 199, .failed = 1, .queued = 3, .latency_sum_ns = 199 * 150_000, .latency_max_ns = 9_000_000, .lateness_max_ns = 800_000 },
+    .{ .planned = 200, .answered = 200, .queued = 8, .latency_sum_ns = 200 * 101_000, .latency_max_ns = 2_104_000, .lateness_max_ns = 1_500_000 },
+    .{ .planned = 200, .answered = 200, .latency_sum_ns = 200 * 101_000, .latency_max_ns = 101_000, .lateness_max_ns = 19_099 },
+    .{ .planned = 200, .answered = 200, .latency_sum_ns = 200 * 101_000, .latency_max_ns = 101_000, .lateness_max_ns = 19_099 },
+    .{ .planned = 200, .answered = 200, .latency_sum_ns = 200 * 101_000, .latency_max_ns = 50_000_000, .lateness_max_ns = 250_000 },
+    .{ .planned = 200, .answered = 197, .failed = 1, .refused = 1, .unanswered = 1, .latency_sum_ns = 197 * 101_000, .latency_max_ns = 2_104_000, .lateness_max_ns = 4_209 },
+};
+
 /// A run of 200 requests a second for 5 s: 997 answered, one failed, one refused and one
 /// unanswered, with 8 requests that waited in a queue.
 fn fixed_result() report.Result {
@@ -45,6 +55,9 @@ fn fixed_result() report.Result {
         .workers_asked = 4,
         .workers = 2,
         .counts = .{ .planned = 1_000, .sent = 998, .answered = 997, .failed = 1, .refused = 1, .unanswered = 1, .queued = 8 },
+        .warmup_seconds = 1,
+        .warmup = .{ .planned = 200, .sent = 0, .answered = 199, .failed = 1, .refused = 0, .unanswered = 0, .queued = 3 },
+        .per_second = &per_second,
         .total_ns = 5_200_000_000,
         .plan_ns = 5_000_000_000,
         .latency = &latency,
@@ -118,6 +131,10 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     result.statuses = &.{.{ .status = 200, .count = 997 }};
     result.workers_asked = null;
     result.limit = .none;
+    // A run with no warm-up: one row for each measured second, and no warm-up line.
+    result.warmup_seconds = 0;
+    result.warmup = .{ .planned = 0, .sent = 0, .answered = 0, .failed = 0, .refused = 0, .unanswered = 0, .queued = 0 };
+    result.per_second = per_second[1..];
     result.environment.worker_cores = null;
     result.environment.build = "Debug";
     result.environment.system = "";
@@ -129,12 +146,16 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     try testing.expect(std.mem.find(u8, json, "\"errorDistribution\": {},\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"statusCodeDistribution\": { \"200\": 997 },\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"workersAsked\": null,\n") != null);
+    try testing.expect(std.mem.find(u8, json, "\"warmup\": { \"seconds\": 0, \"requests\": { \"planned\": 0,") != null);
+    try testing.expect(std.mem.find(u8, json, "{ \"second\": 1, \"warmup\": false, \"planned\": 200, \"answered\": 200,") != null);
+    try testing.expect(std.mem.find(u8, json, "\"warmup\": true") == null);
     try testing.expect(std.mem.find(u8, json, "\"limit\": \"none\",\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"workerCores\": null\n") != null);
     var text_buffer: [8192]u8 = undefined;
     const text = written(&text_buffer, report.write_text, &result);
     try testing.expect(std.mem.find(u8, text, ", 2 workers, io_uring\n") != null);
     try testing.expect(std.mem.find(u8, text, "  errors     none\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  warm-up  ") == null);
     try testing.expect(std.mem.find(u8, text, "  queue      0 requests waited\n") != null);
     try testing.expect(std.mem.find(u8, text, "  limit      none: 0.0% of the requests waited for a stream, and 0.0% of the tool's own sends left late\n") != null);
     try testing.expect(std.mem.find(u8, text, "  tail  ") == null);

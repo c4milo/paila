@@ -29,10 +29,10 @@ pub const Send = struct {
 /// What became of the request that was due.
 pub const Due = union(enum) {
     send: Send,
-    /// The window was full, and the request waits in the queue.
-    queued,
-    /// The window and the queue were full, and the request ends `refused`.
-    refused,
+    /// The window was full, and the request waits in the queue: its planned instant.
+    queued: u64,
+    /// The window and the queue were full, and the request ends `refused`: its planned instant.
+    refused: u64,
 };
 
 /// How a request that was sent ended.
@@ -98,10 +98,10 @@ pub const Pacer = struct {
         }
         if (pacer.queue.push(.{ .planned_ns = planned_ns, .url = url })) {
             pacer.counts.queued += 1;
-            return .queued;
+            return .{ .queued = planned_ns };
         }
         pacer.counts.refused += 1;
-        return .refused;
+        return .{ .refused = planned_ns };
     }
 
     /// Counts the end of a request on `connection`. Its stream goes to the oldest request in the
@@ -132,12 +132,15 @@ pub const Pacer = struct {
     }
 
     /// Ends the drain: each request in flight and each one in the queue ends `unanswered`. The
-    /// worker calls it once the plan has no more requests.
-    pub fn abandon(pacer: *Pacer) void {
+    /// worker calls it once the plan has no more requests. `visitor.unanswered(planned_ns)` is
+    /// called for each request of the queue. The caller holds the planned instants of the
+    /// requests in flight.
+    pub fn abandon(pacer: *Pacer, visitor: anytype) void {
         assert(pacer.schedule.next_planned_ns() == null);
         pacer.counts.unanswered += pacer.window.total + pacer.queue.len;
         for (0..pacer.queue.entries.len) |_| {
-            if (pacer.queue.pop() == null) break;
+            const entry = pacer.queue.pop() orelse break;
+            visitor.unanswered(entry.planned_ns);
         }
         for (pacer.window.in_flight, 0..) |count, connection| {
             for (0..count) |_| pacer.window.give_back(@intCast(connection));
@@ -195,9 +198,9 @@ test "design §6: with a full window a request waits, and with a full queue it i
     test_pacer(&pacer, &in_flight, &entries, 1_000, 6);
     const late_ns = 1_000 + 10 * 1_000_000;
     try testing.expect(pacer.next_due(late_ns).? == .send);
-    try testing.expect(pacer.next_due(late_ns).? == .queued);
-    try testing.expect(pacer.next_due(late_ns).? == .queued);
-    try testing.expect(pacer.next_due(late_ns).? == .refused);
+    try testing.expectEqual(1_001_000, pacer.next_due(late_ns).?.queued);
+    try testing.expectEqual(2_001_000, pacer.next_due(late_ns).?.queued);
+    try testing.expectEqual(3_001_000, pacer.next_due(late_ns).?.refused);
     try testing.expectEqual(4, pacer.counts.planned);
     try testing.expectEqual(2, pacer.counts.queued);
     try testing.expectEqual(1, pacer.counts.refused);
@@ -213,6 +216,18 @@ test "design §6: with a full window a request waits, and with a full queue it i
     try testing.expect(pacer.idle() and !pacer.done());
 }
 
+/// What `abandon` tells of the queue's requests: their count, and the sum of their planned
+/// instants. Test-only.
+pub const Unanswered = struct {
+    count: u64 = 0,
+    planned_sum_ns: u64 = 0,
+
+    pub fn unanswered(seen: *Unanswered, planned_ns: u64) void {
+        seen.count += 1;
+        seen.planned_sum_ns += planned_ns;
+    }
+};
+
 test "design §2: the drain's end counts each request left as unanswered" {
     var in_flight: [1]u16 = undefined;
     var entries: [2]request_queue.Entry = undefined;
@@ -222,9 +237,13 @@ test "design §2: the drain's end counts each request left as unanswered" {
     for (0..4) |_| _ = pacer.next_due(late_ns).?;
     try testing.expectEqual(null, pacer.next_due(late_ns));
     try testing.expect(!pacer.done());
-    pacer.abandon();
+    var seen: Unanswered = .{};
+    pacer.abandon(&seen);
     // One was in flight and two waited. The fourth was refused.
     try testing.expectEqual(3, pacer.counts.unanswered);
+    // The visitor hears of the two that waited, each with its planned instant.
+    try testing.expectEqual(2, seen.count);
+    try testing.expectEqual(1_001_000 + 2_001_000, seen.planned_sum_ns);
     try testing.expectEqual(1, pacer.counts.refused);
     try testing.expect(pacer.done());
 }

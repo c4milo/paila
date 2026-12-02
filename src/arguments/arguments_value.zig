@@ -32,9 +32,9 @@ pub fn number(comptime T: type, value: []const u8, most: T) ParseError!T {
 const seconds_suffix = "s";
 
 /// `-z <n>s`: the seconds of the plan, as oha writes them.
-pub fn seconds_of(value: []const u8) ParseError!u32 {
+pub fn seconds_of(value: []const u8, most: u32) ParseError!u32 {
     if (!std.mem.endsWith(u8, value, seconds_suffix)) return error.InvalidValue;
-    return number(u32, value[0 .. value.len - seconds_suffix.len], constants.seconds_max);
+    return number(u32, value[0 .. value.len - seconds_suffix.len], most);
 }
 
 pub fn protocol_of(value: []const u8) ParseError!Protocol {

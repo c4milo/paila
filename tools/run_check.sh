@@ -257,6 +257,11 @@ window 8
 run -q 2000 -z 2s "${shape[@]}" --output-format json "$origin:$port/$spoken" >"$scratch/plain.json" 2>"$scratch/plain.txt"
 # The run's stderr holds the build's line when the build is no release (decision 22).
 PAILA_STDERR="$scratch/plain.txt" python3 "$check" plain "$scratch/plain.json" 4000 "$connections" "$spoken"
+# A warm-up of 1 s before 2 measured seconds (decision 23): its 1,000 requests count in their
+# row and in the warm-up alone.
+window 4
+run -q 1000 -z 2s --warmup 1s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/warmed.json"
+python3 "$check" warmed "$scratch/warmed.json" 2000 1000
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
 run -q 4000 -z 1s -c 4 -p "$streams_max" --output-format json "$origin:$port/ok" >"$scratch/wide.json"

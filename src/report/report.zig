@@ -48,8 +48,13 @@ pub const Result = struct {
     workers_asked: ?u32,
     workers: u32,
     counts: Counts,
-    /// From the start to the plan's end or the last response, whichever is later, and the time
-    /// of the plan alone.
+    /// The warm-up before the measured seconds, and how its requests ended (decision 23).
+    warmup_seconds: u32,
+    warmup: Counts,
+    /// One row for each second of the plan, the warm-up's first.
+    per_second: []const Second,
+    /// From the start of the measured seconds to the plan's end or the last response, whichever
+    /// is later, and the time of the measured seconds alone.
     total_ns: u64,
     plan_ns: u64,
     latency: *const histogram.Histogram,
@@ -79,6 +84,19 @@ pub const Result = struct {
 };
 
 /// One second of a run, for `--progress`.
+/// What the requests planned in one second did (decision 23).
+pub const Second = struct {
+    planned: u64 = 0,
+    answered: u64 = 0,
+    failed: u64 = 0,
+    refused: u64 = 0,
+    unanswered: u64 = 0,
+    queued: u64 = 0,
+    latency_sum_ns: u64 = 0,
+    latency_max_ns: u64 = 0,
+    lateness_max_ns: u64 = 0,
+};
+
 /// How a number was made, which the output records beside it (decision 22). Each text is the
 /// caller's, read from the build or the system, and may hold any byte.
 pub const Environment = struct {

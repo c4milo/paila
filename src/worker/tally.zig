@@ -10,6 +10,38 @@ const ErrorKind = @import("error_kind.zig").ErrorKind;
 
 const Histogram = histogram.Histogram;
 
+/// What the requests planned in one second of the plan did (decision 23): how each ended, and
+/// the latency and the send lateness of those that were answered or sent. A warm-up second has
+/// a row too.
+pub const Row = struct {
+    planned: u64 = 0,
+    answered: u64 = 0,
+    failed: u64 = 0,
+    refused: u64 = 0,
+    unanswered: u64 = 0,
+    queued: u64 = 0,
+    latency_sum_ns: u64 = 0,
+    latency_max_ns: u64 = 0,
+    lateness_max_ns: u64 = 0,
+
+    pub fn merge(row: *Row, other: *const Row) void {
+        inline for (.{ "planned", "answered", "failed", "refused", "unanswered", "queued" }) |name| {
+            @field(row, name) += @field(other, name);
+        }
+        row.latency_sum_ns +|= other.latency_sum_ns;
+        row.latency_max_ns = @max(row.latency_max_ns, other.latency_max_ns);
+        row.lateness_max_ns = @max(row.lateness_max_ns, other.lateness_max_ns);
+    }
+
+    /// The row's counts, as the plan's counts.
+    pub fn counts(row: *const Row) plan.Counts {
+        return .{ .planned = row.planned, .answered = row.answered, .failed = row.failed, .refused = row.refused, .unanswered = row.unanswered, .queued = row.queued };
+    }
+};
+
+/// How a request ended, for `Tally.count_end`.
+pub const End = enum { answered, failed, refused, unanswered };
+
 pub const Tally = struct {
     /// The response's end minus the planned instant, for each answered request.
     latency: Histogram,
@@ -24,7 +56,15 @@ pub const Tally = struct {
     queue_wait: Histogram,
     statuses: [constants.status_codes]u64,
     errors: [ErrorKind.count]u64,
+    /// The requests of the measured seconds, and of the warm-up before them, which no histogram
+    /// and no other count of the tally holds (decision 23).
     counts: plan.Counts,
+    warmup: plan.Counts,
+    /// One row for each second of the plan, the warm-up's first, in memory of the caller's.
+    rows: []Row,
+    /// The plan's start, and the instant its measured seconds start at: both 0 until `begin`.
+    start_ns: u64,
+    measure_from_ns: u64,
     /// The requests handed to the kernel.
     sent: u64,
     /// The instant the last response ended, or 0 with none.
@@ -36,7 +76,13 @@ pub const Tally = struct {
     /// The worker's CPU time from the start of the plan to the end of the drain.
     cpu_ns: u64,
 
-    pub fn init(tally: *Tally) void {
+    pub fn init(tally: *Tally, rows: []Row) void {
+        assert(rows.len > 0);
+        @memset(rows, .{});
+        tally.rows = rows;
+        tally.warmup = .{};
+        tally.start_ns = 0;
+        tally.measure_from_ns = 0;
         tally.latency.init();
         tally.from_send.init();
         tally.send_lateness.init();
@@ -53,10 +99,65 @@ pub const Tally = struct {
         tally.cpu_ns = 0;
     }
 
+    /// Sets the plan's start, and its warm-up, whose requests count in their rows alone.
+    pub fn begin(tally: *Tally, start_ns: u64, warmup_ns: u64) void {
+        assert(start_ns > 0 and warmup_ns / constants.ns_per_s < tally.rows.len);
+        tally.start_ns = start_ns;
+        tally.measure_from_ns = start_ns + warmup_ns;
+    }
+
+    /// Whether a request planned at `planned_ns` counts in the histograms: it is past the warm-up.
+    pub fn measured(tally: *const Tally, planned_ns: u64) bool {
+        return planned_ns >= tally.measure_from_ns;
+    }
+
+    /// The row of the second that `planned_ns` is in.
+    pub fn row(tally: *Tally, planned_ns: u64) *Row {
+        assert(tally.start_ns > 0 and planned_ns >= tally.start_ns);
+        const index = (planned_ns - tally.start_ns) / constants.ns_per_s;
+        assert(index < tally.rows.len);
+        return &tally.rows[index];
+    }
+
+    /// Counts the end of the request planned at `planned_ns` in its row.
+    pub fn count_end(tally: *Tally, planned_ns: u64, end: End) void {
+        const counted = tally.row(planned_ns);
+        switch (end) {
+            .answered => counted.answered += 1,
+            .failed => counted.failed += 1,
+            .refused => counted.refused += 1,
+            .unanswered => counted.unanswered += 1,
+        }
+    }
+
+    /// Counts an error of a request planned at `planned_ns`, unless it is a warm-up request.
+    pub fn count_error_at(tally: *Tally, planned_ns: u64, kind: ErrorKind) void {
+        if (tally.measured(planned_ns)) tally.count_error(kind);
+    }
+
+    /// Sums the rows into `counts` and `warmup`, once the plan and its drain have ended.
+    pub fn close(tally: *Tally) void {
+        const warmup_seconds = (tally.measure_from_ns - tally.start_ns) / constants.ns_per_s;
+        tally.counts = .{};
+        tally.warmup = .{};
+        for (tally.rows, 0..) |*counted, index| {
+            const sum = if (index < warmup_seconds) &tally.warmup else &tally.counts;
+            inline for (@typeInfo(plan.Counts).@"struct".fields) |field| {
+                @field(sum, field.name) += @field(counted.counts(), field.name);
+            }
+        }
+    }
+
     /// Adds another worker's tally. The preamble's time and the last response are the greatest
     /// of both, since the workers run at once.
     pub fn merge(tally: *Tally, other: *const Tally) void {
-        assert(tally != other);
+        assert(tally != other and tally.rows.len == other.rows.len);
+        for (tally.rows, other.rows) |*counted, *added| counted.merge(added);
+        inline for (@typeInfo(plan.Counts).@"struct".fields) |field| {
+            @field(tally.warmup, field.name) += @field(other.warmup, field.name);
+        }
+        tally.start_ns = @max(tally.start_ns, other.start_ns);
+        tally.measure_from_ns = @max(tally.measure_from_ns, other.measure_from_ns);
         tally.latency.merge(&other.latency);
         tally.from_send.merge(&other.from_send);
         tally.send_lateness.merge(&other.send_lateness);
@@ -103,10 +204,14 @@ const testing = std.testing;
 /// The two tallies of the tests below, outside any stack frame: each holds five histograms.
 threadlocal var first: Tally align(@alignOf(Tally)) = undefined;
 threadlocal var second: Tally align(@alignOf(Tally)) = undefined;
+/// The rows of each: a warm-up of one second, and two measured seconds.
+const test_seconds = 3;
+threadlocal var first_rows: [test_seconds]Row align(@alignOf(Row)) = undefined;
+threadlocal var second_rows: [test_seconds]Row align(@alignOf(Row)) = undefined;
 
 test "design §8: the merge adds each count, and keeps the latest end and the longest preamble" {
-    first.init();
-    second.init();
+    first.init(&first_rows);
+    second.init(&second_rows);
     first.latency.record(100_000);
     first.count_status(200);
     first.counts = .{ .planned = 3, .answered = 1, .failed = 1, .refused = 1, .unanswered = 0, .queued = 2 };
@@ -147,7 +252,7 @@ test "design §8: the merge adds each count, and keeps the latest end and the lo
 }
 
 test "INV-1: a request that ended in no way, or in a way the output does not name, breaks it" {
-    first.init();
+    first.init(&first_rows);
     first.counts = .{ .planned = 2, .answered = 1, .failed = 1, .refused = 0, .unanswered = 0, .queued = 0 };
     first.latency.record(1);
     first.count_status(200);
@@ -161,4 +266,45 @@ test "INV-1: a request that ended in no way, or in a way the output does not nam
     first.count_error(.reset);
     first.count_status(200);
     try testing.expect(!first.holds_invariant());
+}
+
+test "decision 23: a request counts in the row of its planned second, and a warm-up one in no histogram" {
+    const start_ns = 5_000;
+    first.init(&first_rows);
+    first.begin(start_ns, constants.ns_per_s);
+    // The last instant of the warm-up, and the first of the measured seconds.
+    const warm_ns = start_ns + constants.ns_per_s - 1;
+    const measured_ns = start_ns + constants.ns_per_s;
+    try testing.expect(!first.measured(warm_ns) and first.measured(measured_ns));
+    try testing.expectEqual(&first_rows[0], first.row(start_ns));
+    try testing.expectEqual(&first_rows[0], first.row(warm_ns));
+    try testing.expectEqual(&first_rows[1], first.row(measured_ns));
+    try testing.expectEqual(&first_rows[2], first.row(start_ns + 3 * constants.ns_per_s - 1));
+    for ([_]u64{ warm_ns, measured_ns }) |planned_ns| {
+        first.row(planned_ns).planned += 4;
+        first.count_end(planned_ns, .answered);
+        first.count_end(planned_ns, .failed);
+        first.count_end(planned_ns, .refused);
+        first.count_end(planned_ns, .unanswered);
+        first.count_error_at(planned_ns, .closed);
+    }
+    // The warm-up's error is counted nowhere, and its ends in the warm-up's counts alone.
+    try testing.expectEqual(1, first.errors[@intFromEnum(ErrorKind.closed)]);
+    first.close();
+    const expected: plan.Counts = .{ .planned = 4, .answered = 1, .failed = 1, .refused = 1, .unanswered = 1, .queued = 0 };
+    try testing.expectEqual(expected, first.counts);
+    try testing.expectEqual(expected, first.warmup);
+}
+
+test "decision 23: the merge adds each row, and keeps its greatest latency and lateness" {
+    first.init(&first_rows);
+    second.init(&second_rows);
+    first_rows[1] = .{ .planned = 2, .answered = 2, .latency_sum_ns = 300, .latency_max_ns = 200, .lateness_max_ns = 9 };
+    second_rows[1] = .{ .planned = 3, .answered = 1, .failed = 2, .queued = 1, .latency_sum_ns = 50, .latency_max_ns = 50, .lateness_max_ns = 40 };
+    second.warmup = .{ .planned = 7, .answered = 7 };
+    first.merge(&second);
+    const merged: Row = .{ .planned = 5, .answered = 3, .failed = 2, .queued = 1, .latency_sum_ns = 350, .latency_max_ns = 200, .lateness_max_ns = 40 };
+    try testing.expectEqual(merged, first_rows[1]);
+    try testing.expectEqual(Row{}, first_rows[0]);
+    try testing.expectEqual(7, first.warmup.answered);
 }

@@ -592,3 +592,43 @@ The alternatives refused:
 
 Cost: the JSON grows by one object, and the report by two lines.
 
+## Decision 23
+
+**A warm-up, a row for each second, and the histograms' counters.** The owner asked for them on
+2026-12-02, with the review of the command line. Three gaps:
+
+- The first second of a run counted. A server with a JIT, a cold cache or a pool that grows
+  answers its first requests slowly, and each percentile held them.
+- A stall or a drift inside a run left no trace after the run. `--progress` writes text to
+  stderr alone.
+- The output held nine percentiles of the latency. Two runs could not be added, and no other
+  percentile could be read.
+
+What the tool does now:
+
+1. **`--warmup <n>s`** plans `n` seconds before the measured ones, at the same rate and on the
+   same connections. A request planned in them is sent and awaited as each other. It counts in
+   `warmup` and in its second's row, and in no histogram, no status, no cause and no total.
+   INV-1 holds over both sets together, and the worker halts when its rows and its pacer differ.
+2. **`perSecond`** has one row for each second of the plan. A request counts in the row of its
+   planned second, whenever it ended. So a row is a part of the plan, and the rows of two
+   workers add up.
+3. **`histograms`** writes each counter of the latency, of the latency from the send and of the
+   tool's own lateness that holds a value.
+
+Why by the planned second: a row by the second a response arrived moves a slow response into a
+later row, away from the stall that made it slow. A row by the plan keeps a stall with the
+requests it delayed.
+
+The alternatives refused:
+
+- **Discard the first seconds silently**, as wrk2 does by recall. Non-negotiable 2: the output
+  counts each request.
+- **A percentile for each second.** It needs a histogram of 136 KiB for each second and each
+  worker. The mean and the greatest value cost 24 bytes, and they show a stall.
+- **A second file for the histograms.** One JSON document is what `bench/report_latency.py`
+  reads, and a reader that wants no histogram skips one member.
+
+Cost: 72 bytes a second for each worker, and a JSON that grows with the seconds and with the
+counters in use: about 540 entries in a run of 3 s against a server that stalls.
+

@@ -24,3 +24,6 @@ pub const pin_len: u32 = 32;
 
 /// The greatest number of a core that `--cpus` names: Linux holds a thread to one of 1,024 cores.
 pub const core_max: u16 = 1_023;
+
+/// The most seconds of a warm-up (decision 23): ten minutes.
+pub const warmup_seconds_max: u32 = 600;

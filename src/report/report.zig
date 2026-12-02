@@ -15,6 +15,7 @@ const files = struct {
     pub const report_paint = @import("report_paint.zig");
     pub const report_terminal = @import("report_terminal.zig");
     pub const report_grpc = @import("report_grpc.zig");
+    pub const report_help = @import("report_help.zig");
 };
 
 /// How the planned requests of a run ended (docs/design.md §2).
@@ -171,6 +172,8 @@ pub const Connecting = struct {
     failed: u64,
 };
 
+/// The help of `--help`, and of no argument (decision 33).
+pub const write_help = files.report_help.write;
 pub const write_json = files.report_json.write;
 pub const write_text = files.report_text.write;
 pub const write_progress = files.report_text.write_progress;

@@ -19,6 +19,7 @@
     python3 tools/run_check.py woke <json> <requests> <1 with --busy-poll, else 0>
     python3 tools/run_check.py painted <text> <1 for color, else 0> <live, lines or none>
     python3 tools/run_check.py connecting <text> <live or lines>
+    python3 tools/run_check.py helped <text> <1 for color, else 0>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -218,6 +219,18 @@ def painted(raw, color, progress):
         fail(f"the output {'lacks' if progress == 'lines' else 'holds'} a progress line: {raw[:500]!r}")
 
 
+def helped(raw, color):
+    """The help of no argument (decision 33): each section, painted in a terminal with the name's
+    badge, and plain through a pipe."""
+    for section in (b"USAGE", b"EXAMPLES", b"THE PLAN", b"THE TRUST", b"EXIT STATUS"):
+        if section not in raw:
+            fail(f"the help lacks its section {section!r}: {raw[:300]!r}")
+    if (ESCAPE in raw) != color:
+        fail(f"the help {'lacks' if color else 'holds'} escape codes: {raw[:300]!r}")
+    if color and BADGE not in raw:
+        fail(f"the help in a terminal starts with no badge: {raw[:200]!r}")
+
+
 def connecting(raw, form):
     """A run whose preambles take 1.5 s (decision 32): the progress shows the connections that are
     ready while they run, and then the plan's own progress."""
@@ -362,6 +375,8 @@ def main():
     # The mode of decision 29 reads the bytes that a terminal got, and no JSON.
     if mode == "painted":
         return painted(pathlib.Path(path).read_bytes(), sys.argv[3] == "1", sys.argv[4])
+    if mode == "helped":
+        return helped(pathlib.Path(path).read_bytes(), sys.argv[3] == "1")
     if mode == "connecting":
         return connecting(pathlib.Path(path).read_bytes(), sys.argv[3])
     data = json.loads(pathlib.Path(path).read_text())

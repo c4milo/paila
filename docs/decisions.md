@@ -41,6 +41,7 @@ recall. A recalled fact was not checked in this work.
 | [30](#decision-30) | paila's flags have names of their own | ruled 2026-12-02 |
 | [31](#decision-31) | `--grpc` sends gRPC calls and counts each gRPC status | ruled 2026-12-02 |
 | [32](#decision-32) | A run in a terminal shows its progress unless asked not to | ruled 2026-12-02 |
+| [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
 
 ## Decision 1
 
@@ -998,3 +999,28 @@ The alternatives refused:
 Cost: none for the workers. They keep their counters whether or not a line is shown (design
 §11.3), so check 5 holds: the main thread alone wakes ten times a second to redraw the line. A
 worker stores two counts more, the preambles that ended with a response and with none.
+
+## Decision 33
+
+**The help is laid out for a terminal, and `paila` alone prints it.** The owner asked for it on
+2026-12-02: `paila` with no argument printed one line of refusal, and `--help` printed a plain
+list.
+
+1. **No argument asks for the help.** `paila` alone prints the help to stdout and exits with 0,
+   as `--help` does. A command line that names anything is read as before, and a wrong one
+   still exits with 2.
+2. **One help, two forms.** In a terminal that takes color, the help has the report's palette
+   (decision 29): the name's badge, a badge for each section, each command painted word by word,
+   each flag that a line names in the color of a flag, and each exit code in the color of what
+   it says. A pipe, a file, `NO_COLOR` and `--color never` get the same lines as plain text.
+3. **Sections a person reads in order.** A summary, the usage, five examples, the flags in the
+   groups of a run (the plan, the connections, the requests, the trust, the workers and the
+   output), the forms of a value, and the exit statuses.
+4. **The help names each flag that the command line reads, and no other.** A test of the
+   program's module reads each flag of the parser and each flag that the help names.
+
+The alternatives refused:
+
+- **An error for no argument, with exit status 2.** It tells a person what is missing, and not
+  what the tool does or how to call it.
+- **A help in color everywhere.** A pipe or a file would hold escape codes.

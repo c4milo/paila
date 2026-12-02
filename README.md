@@ -477,7 +477,7 @@ them comes first each second, as `  1 s  connecting  0 of 32 connections ready`.
 | `--format <text \| json>` | The report's format, text by default. |
 | `--color <auto \| always \| never>` | Color in a terminal, unless `NO_COLOR` is set. |
 | `--progress <live \| lines \| none>` | A live line, one line a second, or none, on stderr. A terminal gets the live line by default. |
-| `-h`, `--help` | Print the flags. |
+| `-h`, `--help` | Print the help: the usage, examples and each flag. `paila` with no argument prints it too. |
 | `-V`, `--version` | Print the version. |
 
 paila refuses an unknown flag, a flag given twice, and a value outside its limits. It never

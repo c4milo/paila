@@ -1,0 +1,84 @@
+paila 0.1.0: an open-loop HTTP load generator on colibri and Rotor
+
+  Request i is planned at start + i / rate, and its latency counts from that instant. A
+  server that stalls shows in the numbers, and the report says which side was the limit.
+
+USAGE
+  paila -r <rate> -d <time> -c <connections> [flags] <url>
+  paila -r <rate> -d <time> -c <connections> [flags] --urls <file>
+  paila --bursts <n>/<time> -d <time> -c <connections> [flags] <url>
+
+EXAMPLES
+  # 2,000 requests a second for 30 s, on 8 connections
+  paila -r 2k -d 30s -c 8 http://localhost:8080/
+
+  # h2 over TLS, with 16 streams on each of 32 connections
+  paila -r 40k -d 30s -c 32 -s 16 --http-version 2 https://localhost:8443/
+
+  # a rate that grows from 1,000 to 20,000 requests a second
+  paila -r 1k --ramp-to 20k -d 60s -c 32 http://localhost:8080/
+
+  # gRPC calls, whose message is the bytes of a file
+  paila -r 2k -d 30s -c 8 --grpc --body-file call.bin https://localhost:8443/pkg.Svc/Call
+
+  # the report as JSON, for a script
+  paila -r 20k -d 30s -c 16 --format json http://localhost:8080/ | jq .paila.limit
+
+THE PLAN
+  -r, --rate <rate>          the requests a second, for all workers together
+  -d, --duration <time>      the time of the plan, a day at most
+  --warmup <time>            time before the plan, whose requests count in no number
+  --bursts <n>/<time>        n requests at one instant, each time: 100/250ms;
+                             no -r beside it
+  --arrivals <even|random>   even gaps, or gaps drawn at random from --seed
+  --seed <n>                 the seed of --arrivals random, 1 by default
+  --ramp-to <rate>           the rate at the end: it changes in a line from -r
+
+THE CONNECTIONS
+  -c, --connections <n>      the connections, 1,024 at most
+  -s, --streams <n>          the requests of each connection at once: the streams
+                             of h2 or h3, or the depth of an h11 pipeline; 16 at most
+  -t, --timeout <time>       end a request this long after its send: 1ms to 1h
+  --http-version <v>         1.1, 2 or 3: h11 by default, and h2 with --grpc
+
+THE REQUESTS
+  --urls <file>              one URL a line, each of one scheme, host and port
+  -X, --method <method>      the method: GET, or POST with a body
+  -H, --header "<n>: <v>"    a header of each request; 16 at most
+  --content-type <type>      the header content-type
+  --body <text>              the body of each request
+  --body-file <file>         the body of each request, from a file of 1 MiB at most
+  --grpc                     each request is a gRPC call over h2 or h3, whose message
+                             is the body; each response's grpc-status counts
+
+THE TRUST
+  --cacert <file>            a PEM bundle in place of the system's trust store
+  --pin <sha256>             the SHA-256 of a server key's SubjectPublicKeyInfo
+  --pin-only                 judge no chain, date or name: trust the pinned keys alone
+
+  An https URL is checked against the system's trust store. h3 needs an https URL.
+
+THE WORKERS AND THE OUTPUT
+  --workers <n>              the workers asked for; one a core at most
+  --cpus <list>              the core of each worker, as 2,3 or 2-5; no --workers
+  --busy-poll                the workers never sleep, and each holds its core
+  --format <text|json>       the report as text, or as one JSON object
+  --color <when>             auto, always or never: auto colors a terminal, unless
+                             NO_COLOR is set
+  --progress <form>          live: one line redrawn in a terminal, the default there;
+                             lines: one line a second; none; each to stderr
+  -h, --help                 this text
+  -V, --version              the version
+
+VALUES
+  A rate is a whole number, or one with k or M: 40000, 40k, 1.5M.
+  A time is a number and us, ms, s, m or h: 500ms, 30s, 2m. -d and --warmup take whole
+  seconds, and a bare number is seconds.
+
+EXIT STATUS
+  0  the plan ran
+  1  the plan could not start: no connection answered its preamble
+  2  an argument was wrong
+  3  the plan ran, and no request got a response
+
+  https://github.com/c4milo/paila

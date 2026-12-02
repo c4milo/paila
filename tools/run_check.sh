@@ -238,6 +238,12 @@ painted_runs() {
   python3 "$check" painted "$scratch/piped.out" 1 lines
   env -u NO_COLOR "$paila" "${flags[@]}" "$url" >"$scratch/piped.out" 2>&1
   python3 "$check" painted "$scratch/piped.out" 0 none
+  # Decision 33: with no argument, the program prints its help and exits 0, painted in a
+  # terminal and plain through a pipe.
+  "${tty[@]}" "$paila"
+  python3 "$check" helped "$scratch/tty.out" 1
+  env -u NO_COLOR "$paila" >"$scratch/help.out"
+  python3 "$check" helped "$scratch/help.out" 0
 }
 
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT

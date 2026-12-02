@@ -22,7 +22,7 @@ const files = struct {
     pub const system_clock = @import("system_clock.zig");
     pub const terminal = @import("terminal.zig");
     pub const trust_store = @import("trust_store.zig");
-    pub const usage = @import("usage.zig");
+    pub const help = @import("help.zig");
 };
 
 const memory = files.memory;
@@ -61,11 +61,12 @@ fn start(init: std.process.Init, out: *Writer, err: *Writer) !u8 {
         given[count] = argument;
     }
     var refusal: arguments.Refusal = .{};
-    const options = arguments.parse(given[0..count], &refusal) catch |failure| {
+    // With no argument, or with --help, the program prints its help (decision 33).
+    const options = if (count == 0) arguments.Options{ .help = true } else arguments.parse(given[0..count], &refusal) catch |failure| {
         return refused(err, failure, &refusal);
     };
     if (options.help) {
-        try out.writeAll(files.usage.text);
+        try files.help.write(init.io, init.environ_map, &options, out);
         return constants.exit_ran;
     }
     if (options.version) {

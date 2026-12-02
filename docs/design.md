@@ -339,7 +339,7 @@ paila [flags] [<url>]
 | `--busy-poll` | The workers never block in the kernel: each reads a response when it lands, and holds its core for the whole run. Pin them apart from the server with `--cpus` (decision 28). |
 | `--color <auto \| always \| never>` | `auto` when absent: a terminal gets the text in color, laid out for it, unless `NO_COLOR` is set or `TERM` is `dumb`. `always` and `never` decide alone (decision 29). |
 | `--progress <live \| lines \| none>` | `live`: one line in color, redrawn in place, when stderr is a terminal that takes color, and one line a second elsewhere. `lines`: one line a second to stderr, in a terminal too. `none`: no progress. With no `--progress`, a terminal on stderr gets `live` and a pipe or a file gets `none` (decisions 29, 30 and 32). |
-| `-h`, `--help`, `-V`, `--version` | Print and exit. |
+| `-h`, `--help`, `-V`, `--version` | Print and exit. `--help`, and a command line with no argument, print the help: its usage, examples, each flag by group, the values and the exit statuses, in color in a terminal and as plain text elsewhere (decision 33). |
 
 - With no `--http-version`, the tool speaks h11. `--http-version 2` is h2: prior knowledge for
   `http`, and ALPN `h2` for `https`.

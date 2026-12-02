@@ -101,3 +101,8 @@ pub const status_class_success: u32 = 2;
 pub const status_class_redirect: u32 = 3;
 pub const status_class_client: u32 = 4;
 pub const status_per_class: u32 = 100;
+
+/// The bytes of the help in a terminal, escapes included, and of one of its lines (decision 33):
+/// about 9 KiB and 200 bytes.
+pub const help_bytes_max: usize = 16_384;
+pub const help_line_bytes_max: usize = 512;

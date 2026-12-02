@@ -14,7 +14,7 @@ recall. A recalled fact was not checked in this work.
 | [3](#decision-3) | One hosted `colibri.Client` for each connection | adopted, ruled 2026-12-01 |
 | [4](#decision-4) | The plan is a function of the start, the rate and the index | adopted, ruled 2026-12-01 |
 | [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01 |
-| [6](#decision-6) | A worker blocks when it is idle | ruled 2026-12-01 |
+| [6](#decision-6) | A worker blocks when it is idle | ruled 2026-12-01, amended by 28 |
 | [7](#decision-7) | One worker a core at most | ruled 2026-12-01 |
 | [8](#decision-8) | Each connection answers one request before the start | ruled 2026-12-01 |
 | [9](#decision-9) | The system's trust store by default, and pins under `--insecure` | ruled 2026-12-01 |
@@ -28,6 +28,15 @@ recall. A recalled fact was not checked in this work.
 | [17](#decision-17) | A worker keeps its progress counters always | adopted, ruled 2026-12-01 |
 | [18](#decision-18) | `-p` over h11 is the depth of a pipeline | adopted, 2026-12-02 |
 | [19](#decision-19) | cocuyo resolves a URL's host name | ruled 2026-12-01 |
+| [20](#decision-20) | The UDP sockets of h3 do what colibri's own client does | ruled 2026-12-02 |
+| [21](#decision-21) | The verdict names a side from a tenth of the requests, and writes what it read | ruled 2026-12-02, amended 2026-12-02 |
+| [22](#decision-22) | The output records how a number was made, and `--cpus` places the workers | ruled 2026-12-02 |
+| [23](#decision-23) | A warm-up, a row for each second, and the histograms' counters | ruled 2026-12-02 |
+| [24](#decision-24) | Each request carries the method, the headers and the body of the command line | ruled 2026-12-02 |
+| [25](#decision-25) | A plan has one of four patterns of planned instants | ruled 2026-12-02 |
+| [26](#decision-26) | A timeout from the send, a count of connections, and a day | ruled 2026-12-02 |
+| [27](#decision-27) | Values that a person types, and messages that say what to do | ruled 2026-12-02 |
+| [28](#decision-28) | A worker wakes before each planned instant, and `--busy-poll` never sleeps | ruled 2026-12-02 |
 
 ## Decision 1
 
@@ -203,6 +212,11 @@ from each send, is over 0.4 ms at each rate, so its p99.9 tells nothing of the w
 polled for the last 200 µs before an instant took the median lateness at 20,000 req/s from 18
 µs to 6 µs, and each worker's CPU share from 0.55 to 0.98. The judge's run of step 10 decides
 whether this entry is argued again.
+
+Amended on 2026-12-02 by decision 28, which the owner chose before the judge's run. On the
+machine of step 5 the p50 of the tool's own lateness passed 100 µs at 400 req/s, so the verdict
+named the tool at low rates. A worker's timed wait now ends 200 µs before its deadline, and
+"spin always" is `--busy-poll`, a flag that a run asks for.
 
 ## Decision 7
 
@@ -573,7 +587,9 @@ connected again. The rule counted that wait as the tool's own lateness: a run ag
 that answered nothing said `the tool: 100.0%`. The worker now counts each report of a
 connection, and a send that follows a report made after its request was taken waited for the
 server. The `connected` line says how many requests waited so, and `limitSignals.waited` holds
-them.
+them. A request that ends unsent while its connection is closed waited too: after the first fix,
+a run whose server ended in its middle read `none` in a ReleaseSafe build, though two thirds of
+its requests found no open connection. It reads `server` now.
 
 ## Decision 22
 
@@ -767,3 +783,52 @@ The alternatives refused:
 
 Cost: the arguments module gains a file of messages, and the help text gains its groups.
 
+## Decision 28
+
+**A worker wakes before each planned instant, and `--busy-poll` never sleeps.** The owner chose
+it on 2026-12-02, after the runs of the walkthrough named the tool at low rates. It amends
+decision 6.
+
+A worker blocked in the kernel until its next planned instant. On the machine of step 5, a core
+that slept woke late. A C program that only slept to an instant, with 1 ns of timer slack, woke
+121 µs late at p50 after 2.5 ms, and 43 µs late after 500 µs. So at 400 req/s nine sends in ten
+of the tool's own left 100 µs late or more, and the verdict named the tool. A warm-up of 5 s
+changed nothing, since each gap sleeps again. A server on a core of its own changed nothing
+either. A worker that slept read each response late too, so the latency held the wake.
+
+The rule now:
+
+1. A worker's timed wait ends `wake_margin_ns`, 200 µs, before its deadline. The worker polls
+   the loop from there to the deadline.
+2. `--busy-poll` keeps each worker from blocking at all. It reads each response when it lands,
+   and holds its core for the whole run. A run that asks for it places the workers apart from
+   the server with `--cpus`.
+
+Measured on 2026-12-02 on the machine of step 5, with 2 connections, the server held to core 0
+and the workers to cores 2 and 3, in two rounds of 3 s each. Each cell gives the p50 of the
+tool's own lateness, the p50 of the latency, and each worker's CPU share:
+
+| Rate | Before | The margin | `--busy-poll` |
+| ---: | --- | --- | --- |
+| 400 req/s | 129–137 µs, 350–384 µs, 0.03 | 16–17 µs, 262–275 µs, 0.04 | 14 µs, 171–175 µs, 0.99 |
+| 2,000 req/s | 80–88 µs, 253–258 µs, 0.12 | 14 µs, 166–183 µs, 0.24–0.25 | 8–9 µs, 81–130 µs, 0.99 |
+| 20,000 req/s | 17–18 µs, 57–60 µs, 0.55–0.58 | 4 µs, 29–30 µs, 0.99 | 4 µs, 29–30 µs, 0.99 |
+
+The share of the tool's own sends that left 100 µs late or more fell from 83% to 86% at 400 req/s
+to 1.0% to 2.1%, and from 37% to 39% at 2,000 req/s to 0.8% to 1.1%. What stays in the latency
+at 400 req/s under `--busy-poll` is the server's own wake on this machine.
+
+The alternatives refused:
+
+- **A margin of 100 µs.** At 400 req/s, 6% to 9% of the tool's own sends still left late.
+- **A margin of 400 µs.** At 2,000 req/s a worker's CPU share was 0.44 against 0.24, and its
+  sends left no earlier.
+- **`--busy-poll` by default.** Each worker holds a core at 1 req/s, and on a machine that the
+  server shares, the workers take its cores (decision 6).
+- **Rotor's `spin_budget_ns`.** It keeps a loop awake for up to 1 ms after its last event, so it
+  may catch a response, but it does not wake the loop before a planned instant.
+
+Cost: a worker polls for up to 200 µs before each deadline. Where its requests are less than
+200 µs apart, from 5,000 req/s a worker, it polls all the time, and its CPU share reads near 1.
+So a rule that reads a load tool's CPU time as its limit, as `bench/report_latency.py` does for
+oha, reads paila's `limit` instead (decision 21).

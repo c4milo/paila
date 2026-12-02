@@ -55,6 +55,7 @@ pub fn run(
             .warmup_ns = options.warmup_seconds * constants.ns_per_s,
             .pattern = pattern,
             .timeout_ns = options.timeout_ns,
+            .busy_poll = options.busy_poll,
             .protocol = protocol,
             .streams = options.streams,
             .paths = parsed.paths,

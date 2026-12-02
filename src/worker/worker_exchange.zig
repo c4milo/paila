@@ -101,7 +101,7 @@ pub fn stamp_sends(worker: anytype) void {
 /// Counts the send of `slot`'s request: its lateness in its row, and in the histograms when the
 /// request is past the warm-up (decision 23). A request that waited for its connection to
 /// connect again waited for the server, so its lateness is not the tool's own (decision 21).
-fn count_send(worker: anytype, slot: anytype, reconnected: bool) void {
+fn count_send(worker: anytype, slot: anytype, waited_for_connection: bool) void {
     const lateness_ns = worker.now_ns - slot.planned_ns;
     worker.local.count_sent(lateness_ns);
     const row = worker.tally.row(slot.planned_ns);
@@ -110,8 +110,8 @@ fn count_send(worker: anytype, slot: anytype, reconnected: bool) void {
     worker.tally.sent += 1;
     worker.tally.send_lateness.record(lateness_ns);
     if (slot.queued) return;
-    if (reconnected) {
-        worker.tally.reconnected += 1;
+    if (waited_for_connection) {
+        worker.tally.waited_for_connection += 1;
     } else worker.tally.send_lateness_not_queued.record(lateness_ns);
 }
 
@@ -122,7 +122,7 @@ pub fn finished(worker: anytype, connection: anytype, ended: client.Finished) vo
     assert(slot.state != .free and ended.request == &slot.request);
     const answered = ended.response.result == .response;
     const state = slot.state;
-    slot.state = .free;
+    end_slot(worker, connection, slot);
     if (slot.preamble) return preamble_ended(worker, if (answered) null else ErrorKind.of(ended.response.result));
     worker.tally.count_end(slot.planned_ns, if (answered) .answered else .failed);
     if (answered) {
@@ -181,13 +181,28 @@ fn past_timeout(now_ns: u64, slot: anytype, timeout_ns: u64) bool {
 
 fn expire_one(worker: anytype, connection: anytype, slot: anytype) void {
     connection.client.cancel(slot.id, worker.now_ns);
-    slot.state = .free;
+    end_slot(worker, connection, slot);
     connection.dirty = true;
     worker.tally.count_end(slot.planned_ns, .failed);
     worker.tally.count_error_at(slot.planned_ns, .timeout);
     // The stream passes to the oldest request of the queue, as when a response ends.
     const next = worker.pacer.finished(connection.index, .failed) orelse return;
     dispatch(worker, next);
+}
+
+/// Frees `slot` at its request's end: a response, a timeout, or the drain's or the preamble's end.
+/// Each counts a request that waited for its connection.
+fn end_slot(worker: anytype, connection: anytype, slot: anytype) void {
+    count_unsent(worker, connection, slot, slot.state);
+    slot.state = .free;
+}
+
+/// Counts a request of the plan that found a free stream on a closed connection and ended unsent,
+/// in `state`: it waited for the server's connection (decision 21). A request sent before its
+/// end, or one taken from the queue, is not one.
+fn count_unsent(worker: anytype, connection: anytype, slot: anytype, state: anytype) void {
+    if (slot.preamble or slot.queued or state == .sent or connection.connected) return;
+    if (worker.tally.measured(slot.planned_ns)) worker.tally.waited_for_connection += 1;
 }
 
 /// Ends each request still in flight, with no event: the drain's end, or the preamble's. Returns
@@ -200,10 +215,43 @@ pub fn cancel_all(worker: anytype) u32 {
             connection.client.cancel(slot.id, worker.now_ns);
             // A request of the plan that the drain's end cancels is unanswered (decision 10).
             if (!slot.preamble and worker.phase == .drain) worker.tally.count_end(slot.planned_ns, .unanswered);
-            slot.state = .free;
+            end_slot(worker, connection, slot);
             connection.dirty = true;
             cancelled += 1;
         }
     }
     return cancelled;
+}
+
+const testing = std.testing;
+
+/// The parts of a worker, a connection and a slot that `count_unsent` reads.
+const FakeTally = struct {
+    waited_for_connection: u64 = 0,
+    measure_from_ns: u64 = 0,
+
+    pub fn measured(tally: *const FakeTally, planned_ns: u64) bool {
+        return planned_ns >= tally.measure_from_ns;
+    }
+};
+const FakeWorker = struct { tally: FakeTally = .{} };
+const FakeConnection = struct { connected: bool };
+const FakeSlot = struct { preamble: bool = false, queued: bool = false, planned_ns: u64 = 1 };
+const FakeState = enum { taken, submitted, sent };
+
+test "decision 21: a request of the plan that ends unsent on a closed connection waited for it" {
+    var worker: FakeWorker = .{};
+    const closed: FakeConnection = .{ .connected = false };
+    count_unsent(&worker, &closed, &FakeSlot{}, FakeState.taken);
+    count_unsent(&worker, &closed, &FakeSlot{}, FakeState.submitted);
+    try testing.expectEqual(2, worker.tally.waited_for_connection);
+    // A request that was sent, one that waited in the queue, the preamble's, one on an open
+    // connection and one of the warm-up are not.
+    count_unsent(&worker, &closed, &FakeSlot{}, FakeState.sent);
+    count_unsent(&worker, &closed, &FakeSlot{ .queued = true }, FakeState.taken);
+    count_unsent(&worker, &closed, &FakeSlot{ .preamble = true }, FakeState.taken);
+    count_unsent(&worker, &FakeConnection{ .connected = true }, &FakeSlot{}, FakeState.taken);
+    worker.tally.measure_from_ns = 2;
+    count_unsent(&worker, &closed, &FakeSlot{}, FakeState.taken);
+    try testing.expectEqual(2, worker.tally.waited_for_connection);
 }

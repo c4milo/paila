@@ -53,7 +53,7 @@ pub fn write(
         .planned = counts.planned,
         .queued = counts.queued,
         .refused = counts.refused,
-        .reconnected = sum.reconnected,
+        .waited_for_connection = sum.waited_for_connection,
     };
     const result: report.Result = .{
         .version = constants.version,

@@ -125,9 +125,9 @@ fn connected(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll(" at the start, ");
     try format.count(writer, result.opened_after_start);
     try writer.writeAll(" after it");
-    if (result.signals.reconnected > 0) {
+    if (result.signals.waited_for_connection > 0) {
         try writer.writeAll("; ");
-        try format.count(writer, result.signals.reconnected);
+        try format.count(writer, result.signals.waited_for_connection);
         try writer.writeAll(" requests waited for a new one");
     }
     if (result.timeout_ns) |timeout_ns| {

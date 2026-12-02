@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 
 /// Nanoseconds in a millisecond and in a second.
 pub const ns_per_ms: u64 = 1_000_000;
+pub const ns_per_us: u64 = 1_000;
 pub const ns_per_s: u64 = 1_000_000_000;
 
 /// The connections one worker holds. A tag of an operation names a connection in 16 bits.
@@ -34,8 +35,11 @@ pub const drain_ns_max: u64 = 5 * ns_per_s;
 /// ends, since the process ends with it.
 pub const stop_ns_max: u64 = ns_per_s;
 
-/// A wait under this polls: a timed wait in the kernel takes longer than the wait itself.
-pub const wait_ns_min: u64 = 2_000;
+/// A worker's timed wait ends this long before its deadline, and the worker polls the loop from
+/// there to it (decision 28). On a virtual machine measured on 2026-12-02, a core that slept
+/// 2.5 ms woke 121 µs late at p50: the margin covers that wake, and polls at most this long for
+/// each deadline.
+pub const wake_margin_ns: u64 = 200 * ns_per_us;
 
 /// The longest wait of one tick, so a worker reads its phase's deadline at least this often.
 pub const tick_wait_ns_max: u64 = 100 * ns_per_ms;

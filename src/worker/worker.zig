@@ -104,6 +104,9 @@ pub const Options = struct {
     pattern: plan.Pattern = .even,
     /// The time from a request's send at which the worker cancels it, or null (decision 26).
     timeout_ns: ?u64 = null,
+    /// `--busy-poll`: the worker never blocks in the kernel, so it reads each response when it
+    /// lands and holds its core for the whole run (decision 28).
+    busy_poll: bool = false,
     protocol: Protocol,
     /// The requests one connection holds at once.
     streams: u16,

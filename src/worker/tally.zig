@@ -65,10 +65,11 @@ pub const Tally = struct {
     /// The plan's start, and the instant its measured seconds start at: both 0 until `begin`.
     start_ns: u64,
     measure_from_ns: u64,
-    /// The requests handed to the kernel, and those of them that found a free stream on a
-    /// connection that had to connect again, and left once it connected (decision 21).
+    /// The requests handed to the kernel.
     sent: u64,
-    reconnected: u64,
+    /// The requests that found a free stream on a closed connection, and left once the client
+    /// connected again or ended unsent (decision 21).
+    waited_for_connection: u64,
     /// The connections that the clients opened in the preamble, and after it, when a server
     /// closed one (decision 26).
     opened_at_start: u64,
@@ -100,7 +101,7 @@ pub const Tally = struct {
         tally.errors = @splat(0);
         tally.counts = .{};
         tally.sent = 0;
-        tally.reconnected = 0;
+        tally.waited_for_connection = 0;
         tally.opened_at_start = 0;
         tally.opened_after_start = 0;
         tally.last_end_ns = 0;
@@ -182,7 +183,7 @@ pub const Tally = struct {
             @field(tally.counts, field.name) += @field(other.counts, field.name);
         }
         tally.sent += other.sent;
-        tally.reconnected += other.reconnected;
+        tally.waited_for_connection += other.waited_for_connection;
         tally.opened_at_start += other.opened_at_start;
         tally.opened_after_start += other.opened_after_start;
         tally.last_end_ns = @max(tally.last_end_ns, other.last_end_ns);
@@ -235,7 +236,7 @@ test "design §8: the merge adds each count, and keeps the latest end and the lo
     first.count_error(.closed);
     first.count_error(.queue_full);
     first.sent = 2;
-    first.reconnected = 1;
+    first.waited_for_connection = 1;
     first.last_end_ns = 400;
     first.preamble_requests = 4;
     first.preamble_ns = 9_000;
@@ -246,7 +247,7 @@ test "design §8: the merge adds each count, and keeps the latest end and the lo
     second.count_error(.no_response);
     second.count_error(.preamble_failed);
     second.sent = 2;
-    second.reconnected = 1;
+    second.waited_for_connection = 1;
     second.last_end_ns = 500;
     second.preamble_requests = 4;
     second.preamble_failed = 1;
@@ -262,7 +263,7 @@ test "design §8: the merge adds each count, and keeps the latest end and the lo
     try testing.expectEqual(1, first.statuses[constants.status_codes - 1]);
     try testing.expectEqual(1, first.errors[@intFromEnum(ErrorKind.no_response)]);
     try testing.expectEqual(4, first.sent);
-    try testing.expectEqual(2, first.reconnected);
+    try testing.expectEqual(2, first.waited_for_connection);
     try testing.expectEqual(500, first.last_end_ns);
     try testing.expectEqual(8, first.preamble_requests);
     try testing.expectEqual(1, first.preamble_failed);

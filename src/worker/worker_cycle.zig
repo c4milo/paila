@@ -65,8 +65,15 @@ fn wait_ns(worker: anytype) u64 {
         if (connection.dirty) return 0;
         if (connection.wake_ns) |wake_ns| deadline_ns = @min(deadline_ns, wake_ns);
     }
-    const wait = deadline_ns -| worker.now_ns;
-    return if (wait < constants.wait_ns_min) 0 else wait;
+    return timed_wait_ns(deadline_ns -| worker.now_ns, worker.options.busy_poll);
+}
+
+/// The wait of a tick with nothing to submit, `wait` from its deadline: it ends
+/// `wake_margin_ns` early, and the worker polls the rest. With `--busy-poll` the worker never
+/// blocks (decision 28).
+pub fn timed_wait_ns(wait: u64, busy_poll: bool) u64 {
+    if (busy_poll or wait <= constants.wake_margin_ns) return 0;
+    return wait - constants.wake_margin_ns;
 }
 
 /// Whether `connection` needs a turn at `now_ns`.
@@ -114,4 +121,15 @@ pub fn send_submitted(worker: anytype, connection: anytype) void {
         slot.state = .submitted;
         worker.stamps_due = true;
     }
+}
+
+const testing = std.testing;
+
+test "decision 28: a timed wait ends the wake margin before its deadline, and --busy-poll never waits" {
+    const margin = constants.wake_margin_ns;
+    try testing.expectEqual(0, timed_wait_ns(0, false));
+    try testing.expectEqual(0, timed_wait_ns(margin, false));
+    try testing.expectEqual(1, timed_wait_ns(margin + 1, false));
+    try testing.expectEqual(constants.tick_wait_ns_max - margin, timed_wait_ns(constants.tick_wait_ns_max, false));
+    try testing.expectEqual(0, timed_wait_ns(constants.tick_wait_ns_max, true));
 }

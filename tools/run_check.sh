@@ -183,6 +183,15 @@ reconnect_run() {
   python3 "$check" unanswered "$scratch/silent.json" 50 0
 }
 
+# A low rate (decision 28): the sends leave on time, and only --busy-poll holds a core.
+woke_runs() {
+  window 2
+  run -q 200 -z 2s "${shape[@]}" --output-format json "$origin:$port/ok" >"$scratch/woke.json"
+  python3 "$check" woke "$scratch/woke.json" 400 0
+  run -q 50 -z 1s -c 1 --busy-poll --output-format json "$origin:$port/ok" >"$scratch/polled.json"
+  python3 "$check" woke "$scratch/polled.json" 50 1
+}
+
 # What each request carries (decision 24). The server's `/post` answers 200 to a POST or a PUT
 # with the header, the content type and the body of the check, and 400 to another.
 posted_runs() {
@@ -227,6 +236,7 @@ pattern_runs() {
 cleartext_runs() {
   if [ "$spoken" = h11 ]; then placed_run; fi
   if [ "$spoken" = h11 ]; then reconnect_run; fi
+  if [ "$spoken" = h11 ]; then woke_runs; fi
   # One URL from a file, with the flags that colibri's bench/run_latency.sh passes.
   printf '%s:%s/ok\n\n%s:%s/ok\n' "$origin" "$port" "$origin" "$port" >"$scratch/urls.txt"
   window 4

@@ -45,6 +45,8 @@ pub const text =
     \\  --worker-threads <n>       the workers asked for; one a core at most
     \\  --cpus <list>              the core of each worker, as 2,3 or 2-5; no --worker-threads
     \\  --output-format <f>        text or json
+    \\  --busy-poll                the workers never sleep: each reads a response when it
+    \\                             lands, and holds its core
     \\  --progress                 one line a second to stderr
     \\  --latency-correction       accepted: paila always times from the plan
     \\  --no-tui                   accepted: paila has no live terminal UI

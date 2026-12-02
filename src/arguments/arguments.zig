@@ -65,6 +65,8 @@ pub const Options = struct {
     cpus: [constants.workers_max]u16 = undefined,
     cpus_count: u32 = 0,
     output_format: OutputFormat = .text,
+    /// `--busy-poll`: the workers never block in the kernel (decision 28).
+    busy_poll: bool = false,
     progress: bool = false,
     help: bool = false,
     version: bool = false,
@@ -260,6 +262,14 @@ test "design §10: the least command line, and its defaults" {
     try testing.expectEqual(null, options.worker_threads);
     try testing.expectEqual(null, options.cacert);
     try testing.expect(!options.insecure and !options.help and !options.version);
+    try testing.expect(!options.busy_poll);
+}
+
+test "decision 28: --busy-poll takes no value" {
+    var refusal: Refusal = .{};
+    const options = try parse(&.{ "-q", "1", "-z", "1s", "-c", "1", "--busy-poll", "http://127.0.0.1:8080/" }, &refusal);
+    try testing.expect(options.busy_poll);
+    try testing.expectEqualStrings("http://127.0.0.1:8080/", options.url.?);
 }
 
 test "design §10: --http-version names each protocol, and agrees with --http2 or is refused" {

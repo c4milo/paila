@@ -37,6 +37,7 @@ pub const Flag = enum {
     worker_threads,
     cpus,
     output_format,
+    busy_poll,
     progress,
     latency_correction,
     no_tui,
@@ -79,6 +80,7 @@ pub const Flag = enum {
         .{ "--worker-threads", .worker_threads },
         .{ "--cpus", .cpus },
         .{ "--output-format", .output_format },
+        .{ "--busy-poll", .busy_poll },
         .{ "--progress", .progress },
         .{ "--latency-correction", .latency_correction },
         .{ "--no-tui", .no_tui },
@@ -101,7 +103,7 @@ pub const Flag = enum {
             .cacert, .pin, .worker_threads, .cpus, .output_format => true,
             .method, .header, .content_type, .body, .body_file => true,
             .burst_delay, .burst_rate, .arrivals, .seed, .ramp_to, .timeout => true,
-            .http2, .insecure, .progress, .latency_correction, .no_tui, .help, .version => false,
+            .http2, .insecure, .busy_poll, .progress, .latency_correction, .no_tui, .help, .version => false,
         };
     }
 };
@@ -141,6 +143,7 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .cpus => try value_module.add_cores(options, value),
         .output_format => options.output_format = try value_module.format_of(value),
         .insecure => options.insecure = true,
+        .busy_poll => options.busy_poll = true,
         .progress => options.progress = true,
         .help => options.help = true,
         .version => options.version = true,

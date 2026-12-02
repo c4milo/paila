@@ -125,7 +125,9 @@ Change this section when a step adds or renames a command.
   protocol. Each check runs after the one before it, and under `zig build test` after each
   other step, since check 2 holds a run to times. Measure a mutation of `src/worker` or
   `src/paila` against the check of its protocol, or run the script on the installed programs.
-  `zig build stall-server` installs the server.
+  `zig build h11-check -Drelease` holds two rules that a Debug build's own slow sends cannot
+  meet: a low rate's sends leave on time, and a run whose server ends reads `server` (decision
+  28). Measure a mutation of either against it. `zig build stall-server` installs the server.
 - Run: `zig build -Drelease` installs `zig-out/bin/paila`. A number comes from a `-Drelease`
   build alone, with the machine written beside it. The report names its build and its machine,
   and a build with no `-Drelease` says so on stderr first (decision 22).

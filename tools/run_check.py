@@ -16,6 +16,7 @@
     python3 tools/run_check.py timed-out <json> <requests> <timeout in seconds>
     python3 tools/run_check.py reconnected <json> <requests> <connections>
     python3 tools/run_check.py unanswered <json> <requests> 0
+    python3 tools/run_check.py woke <json> <requests> <1 with --busy-poll, else 0>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
 
@@ -66,6 +67,12 @@ SLOWEST_OF_TIMEOUT_RUN = 0.2
 TIMEOUTS_MAX = 50
 # The responses of a connection of tools/closing_server.py.
 CLOSING_RESPONSES = 50
+# Decision 28: at a low rate the p50 of the tool's own lateness stays under the verdict's limit
+# in a ReleaseSafe build, and a worker's CPU share passes half only where it busy-polls. A Debug
+# build spends about 190 µs of its own on each send, measured on 2026-12-02, so the limit holds a
+# ReleaseSafe build alone: `zig build h11-check -Drelease`.
+WOKE_LATENESS_P50_MAX = 0.000100
+BUSY_POLL_SHARE_MIN = 0.5
 # The causes a request may end for with no response (docs/design.md §11.1).
 CAUSES = {"refused", "reset", "closed", "malformed", "invalid", "too_large", "queue full", "no response"}
 
@@ -252,6 +259,19 @@ def unanswered(data, count):
         fail(f"the tool's own sends include waits for a connection: {signals}")
 
 
+def woke(data, count, busy_poll):
+    """A run at a low rate (decision 28): each send leaves on time, since a worker's timed wait
+    ends before each planned instant, and a worker holds its core only under --busy-poll."""
+    all_answered(data, count, 200)
+    own = data["paila"]
+    lateness = own["sendLatenessNotQueuedPercentiles"]["p50"]
+    if own["environment"]["build"] == "ReleaseSafe" and lateness > WOKE_LATENESS_P50_MAX:
+        fail(f"at a low rate the p50 of the tool's own lateness is {lateness} s")
+    shares = [worker["share"] for worker in own["workerCpu"]]
+    if (min(shares) >= BUSY_POLL_SHARE_MIN) != busy_poll:
+        fail(f"the workers' CPU shares are {shares}, and --busy-poll is {busy_poll}")
+
+
 def recorded(own):
     """The output writes what the verdict read, and how the number was made (decisions 21, 22)."""
     signals = own["limitSignals"]
@@ -389,6 +409,10 @@ def dies(data, count, connections):
         fail(f"the causes {data['errorDistribution']} do not name the {lost} requests with no response")
     if data["summary"]["successRate"] >= 1.0 or own["limit"] == "none":
         fail(f"successRate is {data['summary']['successRate']} and the limit is {own['limit']}")
+    # The requests after the server's end found their connections closed, so they waited for the
+    # server (decision 21). A Debug build's own sends are late enough to name the tool first.
+    if own["environment"]["build"] == "ReleaseSafe" and own["limit"] != "server":
+        fail(f"the server ended, and the limit is {own['limit']}: {own['limitSignals']}")
 
 
 def datagrams(data, count, connections, before, after):
@@ -449,6 +473,8 @@ def main():
         streams(data, count, last)
     elif mode == "unanswered":
         unanswered(data, count)
+    elif mode == "woke":
+        woke(data, count, last == 1)
     elif mode == "reconnected":
         reconnected(data, count, last)
     elif mode == "posted":

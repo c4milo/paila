@@ -232,8 +232,12 @@ What each instant means, and its error:
 
 A worker blocks in the kernel when it has nothing to do, so its CPU time counts its work
 (decision 6). Each worker sets its timer slack to 1 ns at its start. By recall, Linux otherwise
-lets a timed wait end up to 50 µs late, and step 5 measures what the slack changes. A wait under
-`wait_ns_min` polls.
+lets a timed wait end up to 50 µs late, and step 5 measures what the slack changes.
+
+A core that slept still wakes late on a virtual machine, by 121 µs at p50 after 2.5 ms on the
+machine of step 5. So a worker's timed wait ends `wake_margin_ns` before its deadline, and the
+worker polls the loop from there to it (decision 28). With `--busy-poll` the worker never
+blocks: it reads each response when it lands, and holds its core for the whole run.
 
 ## 8. Histograms
 
@@ -330,6 +334,7 @@ paila [flags] [<url>]
 | `--worker-threads <n>` | The workers asked for. The tool runs one worker a core at most. |
 | `--cpus <list>` | The core of each worker: numbers and ranges, as `2,3` or `2-5`. One worker runs on each, and `--worker-threads` may not stand beside it (decision 22). |
 | `--output-format <text \| json>` | `text` when absent. |
+| `--busy-poll` | The workers never block in the kernel: each reads a response when it lands, and holds its core for the whole run. Pin them apart from the server with `--cpus` (decision 28). |
 | `--progress` | One line a second to stderr. |
 | `--latency-correction` | Accepted. The tool always times from the plan. |
 | `--no-tui` | Accepted. The tool has no live terminal UI. |
@@ -605,7 +610,7 @@ owner accepted the values below on 2026-12-01.
 | `start_poll_ns` | 1 ms | How often a worker that waits for the start reads it. |
 | `events_per_tick_max` | 256 | The events one tick returns. |
 | `turn_passes_max` | 4 | The passes of turns in one cycle. |
-| `wait_ns_min` | 2 µs | A shorter wait polls. Set by measurement in step 5. |
+| `wake_margin_ns` | 200 µs | A timed wait ends this long before its deadline, and the worker polls the rest (decision 28). |
 | `histogram_value_ns_min` | 1 µs | The least value a counter tells apart. |
 | `histogram_value_ns_max` | 60 s | The greatest value in range. |
 | `tool_lateness_ns_max` | 100 µs | The send lateness at which one of the tool's own sends is late. |
@@ -1038,6 +1043,23 @@ What the colibri branch changes in `bench/run_latency.sh`, beside the binary:
     A fraction of seven digits was NOT CAUGHT too, until a test refused `1.1000000k`.
     Against the h11 check: a run with no response that exits with 0, and a preamble's failure
     that names no cause.
+  - **11g, a worker wakes before each planned instant, and `--busy-poll` (decision 28).** A
+    worker's timed wait ends 200 µs before its deadline, and it polls the loop from there.
+    `--busy-poll` keeps each worker from blocking. Decision 21 also counts a request that ends
+    unsent while its connection is closed, so a run whose server ended reads `server`.
+    **Check:** the unit tests of `worker` and `arguments`, and the h11 check. At 200 req/s the
+    p50 of the tool's own lateness stays under 100 µs, and a worker's CPU share passes half only
+    under `--busy-poll`. A run whose server ends in its middle reads `server`. A Debug build
+    spends about 190 µs of its own on a send, so `zig build h11-check -Drelease` holds the two
+    rules of time, and a Debug build holds the CPU shares alone.
+    Met on 2026-12-02, in the container of step 5. Decision 28 gives the numbers.
+    Mutations, each CAUGHT. Against `test-worker`: a timed wait to the deadline, a wait that
+    ignores `--busy-poll`, and a count of unsent requests that counts the preamble's, a queued
+    one, a sent one, one on an open connection or the warm-up's. Against `test-arguments`: a
+    flag that sets nothing. Against `h11-check`: a wait and a run that pass no `--busy-poll`, and
+    a wait that ignores it. Against `h11-check -Drelease`: a wait that blocks to the deadline,
+    and an end of a request that counts no unsent one. Four mutants did not compile at first,
+    since Zig refuses an unused parameter, and each was written again so that it compiled.
 
 ## 14. The checks the tool must pass
 

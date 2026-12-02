@@ -32,15 +32,16 @@ pub const Signals = struct {
     planned: u64,
     queued: u64,
     refused: u64,
-    /// The requests that found a free stream on a connection that had to connect again, after a
-    /// timeout or the server's close, and left once it connected. They waited for the server.
-    reconnected: u64,
+    /// The requests that found a free stream on a closed connection: after a timeout or the
+    /// server's close, the client had to connect again. Each left once it connected, or ended
+    /// unsent when no connect passed. They waited for the server.
+    waited_for_connection: u64,
 
     /// The requests that found no free stream, or no open connection, at their planned instant.
     /// The pacer gives each request a stream, a place in the queue, or a refusal, and a request
-    /// that reconnected had a stream, so the sum is at most `planned`.
+    /// that waited for a connection had a stream, so the sum is at most `planned`.
     pub fn waiting(signals: *const Signals) u64 {
-        return signals.queued + signals.refused + signals.reconnected;
+        return signals.queued + signals.refused + signals.waited_for_connection;
     }
 };
 
@@ -102,7 +103,7 @@ const quiet: Signals = .{
     .planned = quiet_sent,
     .queued = 0,
     .refused = 0,
-    .reconnected = 0,
+    .waited_for_connection = 0,
 };
 
 test "design §9: no limit when the tool sent on time and no request waited" {
@@ -112,9 +113,9 @@ test "design §9: no limit when the tool sent on time and no request waited" {
 }
 
 test "decision 21: the server was the limit when a tenth of the requests waited and the tool sent on time" {
-    for ([_][]const u8{ "queued", "refused", "reconnected" }) |field| {
+    for ([_][]const u8{ "queued", "refused", "waited_for_connection" }) |field| {
         var signals = quiet;
-        inline for (.{ "queued", "refused", "reconnected" }) |name| {
+        inline for (.{ "queued", "refused", "waited_for_connection" }) |name| {
             if (std.mem.eql(u8, name, field)) @field(signals, name) = quiet_sent / 10 - 1;
         }
         // One request under a tenth is no limit, and the kinds of wait add up.

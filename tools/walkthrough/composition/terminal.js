@@ -7,7 +7,7 @@
 "use strict";
 
 // The labels of paila's text report, longest first, so `from send` is read before `from`.
-const REPORT_LABELS = ["from send", "offered", "reached", "warm-up", "request", "latency", "lateness", "queue", "status", "errors", "workers", "limit", "tail", "machine", "build"];
+const REPORT_LABELS = ["from send", "offered", "reached", "warm-up", "request", "latency", "lateness", "queue", "status", "errors", "connected", "workers", "limit", "tail", "machine", "build"];
 const NUMBER = /\d[\d,]*(?:\.\d+)?(?:\s?(?:µs|ms|req\/s|%|s\b))?/g;
 const LABEL_COLOUR = { latency: "t-plan", "from send": "t-send", lateness: "t-tool", queue: "t-stall" };
 const SIDE_COLOUR = { none: "t-none", "the server": "t-stall", "the tool": "t-tool" };
@@ -243,12 +243,13 @@ function commandSteps(command, output, at, options = {}) {
 }
 
 // The lines of a text report that a scene shows: those whose labels it names, in order, and a
-// `⋯` where it leaves lines out.
+// `⋯` where it leaves lines out. The first line is `header`, and a line `exit N` is `exit`.
 function pickLines(output, labels) {
   const kept = [];
   let skipped = false;
   output.forEach((line, index) => {
-    const label = index === 0 ? "header" : (/^\s+(from send|\S+)/.exec(line) || [])[1];
+    let label = index === 0 ? "header" : (/^\s+(from send|\S+)/.exec(line) || [])[1];
+    if (/^exit \d+$/.test(line)) label = "exit";
     if (labels.includes(label)) {
       if (skipped && kept.length) kept.push("⋯");
       kept.push(line);

@@ -95,6 +95,14 @@ function verdictColour(limit) {
   return { tool: "tool", server: "stall", none: "none" }[limit] || "muted";
 }
 
+// A rate as the command line writes it: a whole number, or one with k or M, as 2k. Null when
+// the text is no rate.
+function rateOf(text) {
+  const match = /^(\d+(?:\.\d+)?)([kM]?)$/.exec(text || "");
+  if (!match) return null;
+  return Number(match[1]) * { "": 1, k: 1e3, M: 1e6 }[match[2]];
+}
+
 // A value of a flag in a command, such as the rate of `-q 2000`, or null.
 function flagValue(command, flag) {
   const parts = command.split(/\s+/);

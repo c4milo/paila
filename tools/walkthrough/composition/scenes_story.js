@@ -97,7 +97,8 @@ SCENES.title = {
 SCENES.plan = {
   build(root, { session, chapter }) {
     const command = session.runs.stall_text.command;
-    this.rate = Number(flagValue(command, "-q")) || 2000;
+    this.rateText = flagValue(command, "-q") || flagValue(command, "--rate") || "2000";
+    this.rate = rateOf(this.rateText) || 2000;
     this.connections = Number(flagValue(command, "-c")) || 1;
     this.stall = stallMs(session.servers.stall.command) || 50;
     this.marks = chapter.marks;
@@ -105,7 +106,7 @@ SCENES.plan = {
     const gap = 1000 / this.rate;
     element(root, "div", "abs mono", "left:0;right:0;top:200px;text-align:center;font-size:44px;color:var(--ink)", 'planned(<span style="color:var(--plan)">i</span>) = start + <span style="color:var(--plan)">i</span> / rate');
     this.formula = root.lastChild;
-    element(root, "div", "abs", "left:0;right:0;top:272px;text-align:center;font:500 25px var(--font-text);color:var(--muted)", `<code style="font-family:var(--font-mono);color:var(--ink)">-q ${this.rate}</code>: one planned instant each ${escapeHtml(duration(gap / 1000))}`);
+    element(root, "div", "abs", "left:0;right:0;top:272px;text-align:center;font:500 25px var(--font-text);color:var(--muted)", `<code style="font-family:var(--font-mono);color:var(--ink)">-q ${escapeHtml(this.rateText)}</code>: one planned instant each ${escapeHtml(duration(gap / 1000))}`);
     this.rateLine = root.lastChild;
   },
   update(t) {
@@ -209,7 +210,7 @@ SCENES.first = {
     const run = session.runs.first;
     const server = session.servers.plain;
     this.limit = (/limit\s+(none|the server|the tool)/.exec(run.output.join("\n")) || [])[1] || "none";
-    this.terminal = new Terminal(root, { left: 96, top: 158, width: 1180, height: 790 }, { title: "paila — a first run", size: 20 });
+    this.terminal = new Terminal(root, { left: 96, top: 150, width: 1180, height: 800 }, { title: "paila — a first run", size: 19, lineHeight: 28 });
     this.script = [
       ...commandSteps(server.command, server.output, 0.4, { typing: 0.5, wait: 0.3 }),
       ...commandSteps(run.command, [...run.stderr, ...run.output], 1.8, { wait: 1.0 }),

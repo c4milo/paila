@@ -19,7 +19,16 @@ import chapters
 HERE = pathlib.Path(__file__).resolve().parent
 COMPOSITION = HERE / "composition"
 # Each script of the composition, in the order the page runs them.
-SCRIPTS = ["motion.js", "terminal.js", "charts.js", "scenes_story.js", "scenes_stall.js", "scenes_features.js", "main.js"]
+SCRIPTS = [
+    "motion.js",
+    "terminal.js",
+    "charts.js",
+    "scenes_story.js",
+    "scenes_stall.js",
+    "scenes_features.js",
+    "scenes_answer.js",
+    "main.js",
+]
 HYPERFRAMES = "hyperframes@0.10.7"
 FPS = 30
 # The GIF: the chapters it holds, its width and its frames a second.

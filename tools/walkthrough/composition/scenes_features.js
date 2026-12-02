@@ -51,7 +51,7 @@ SCENES.limit = {
       const grow = eased(t, at + 0.5, at + 1.6, "inOut");
       const rows = [
         ["late", "tool", signals.lateShare, signals.lateShareMax, `own sends ${duration(signals.latenessMax)} late or more: ${grouped(signals.lateNotQueued)} of ${grouped(signals.sentNotQueued)}`],
-        ["waited", "stall", signals.waitedShare, signals.waitedShareMax, `waited, refused or unanswered: ${grouped(signals.waited)} of ${grouped(paila.requests.planned)}`],
+        ["waited", "stall", signals.waitedShare, signals.waitedShareMax, `waited in the queue or refused: ${grouped(signals.waited)} of ${grouped(paila.requests.planned)}`],
       ];
       card.meters.innerHTML = rows
         .map(([name, colour, share, limit, about], row) => {
@@ -150,7 +150,7 @@ SCENES.request = {
   build(root, { session, chapter }) {
     this.marks = chapter.marks;
     const run = session.runs.request;
-    this.terminal = new Terminal(root, { left: 96, top: 158, width: 1180, height: 780 }, { title: "paila — method, headers and body", size: 20 });
+    this.terminal = new Terminal(root, { left: 96, top: 158, width: 1180, height: 780 }, { title: "paila — method, headers and body", size: 19, lineHeight: 28 });
     this.script = commandSteps(run.command, [...run.stderr, ...run.output], 0.5, { wait: 0.8 });
     this.notes = [
       [/^\s+request\s/, "plan", "request", "The method, the count of headers from the command line, and the bytes of the body.", this.marks.request],
@@ -241,21 +241,44 @@ SCENES.placed = {
   },
 };
 
+// The index of the blank line of `lines` nearest their middle, where the help splits in two.
+function middleBlank(lines) {
+  let best = Math.floor(lines.length / 2);
+  let distance = Infinity;
+  lines.forEach((line, index) => {
+    if (!line.trim() && Math.abs(index - lines.length / 2) < distance) {
+      best = index;
+      distance = Math.abs(index - lines.length / 2);
+    }
+  });
+  return best;
+}
+
 SCENES.outro = {
   build(root, { session }) {
-    this.help = session.runs.help.output;
-    this.terminal = new Terminal(root, { left: 960, top: 110, width: 864, height: 860 }, { title: "paila --help", size: 14, lineHeight: 20, padding: 18 });
-    this.script = commandSteps("paila --help", this.help, 0.3, { typing: 0.5, wait: 0.2, step: 0.03 });
-    this.left = element(root, "div", "abs", "left:96px;top:300px;width:800px");
-    this.left.innerHTML =
-      `<div style="font:800 170px/1 var(--font-text);letter-spacing:-0.05em;background:linear-gradient(180deg,#fff 30%,#f6b04a 140%);-webkit-background-clip:text;color:transparent">paila</div>` +
-      `<div style="font:500 32px/1.4 var(--font-text);color:var(--text);margin:26px 0 40px">Each latency counts from the planned instant,<br>and the report names the side that was the limit.</div>` +
-      `<div class="mono" style="font-size:26px;color:var(--send)">github.com/c4milo/paila</div>` +
-      `<div class="mono" style="font-size:26px;margin-top:14px"><span class="t-prompt">$ </span>${commandHtml("zig build -Drelease")}</div>`;
+    const help = session.runs.help.output;
+    const split = middleBlank(help);
+    const left = commandSteps("paila --help", help.slice(0, split), 0.3, { typing: 0.5, wait: 0.2, step: 0.03 });
+    const leftEnd = left[1].at + split * 0.03;
+    this.windows = [
+      [new Terminal(root, { left: 96, top: 300, width: 852, height: 690 }, { title: "paila --help", size: 14, lineHeight: 20, padding: 18 }), left],
+      [
+        new Terminal(root, { left: 972, top: 300, width: 852, height: 690 }, { title: "paila --help, continued", size: 14, lineHeight: 20, padding: 18 }),
+        [{ output: help.slice(split + 1), at: leftEnd, step: 0.03 }],
+      ],
+    ];
+    this.top = element(root, "div", "abs", "left:96px;right:96px;top:64px;height:200px;display:flex;align-items:center;gap:64px");
+    this.top.innerHTML =
+      `<div style="font:800 150px/1 var(--font-text);letter-spacing:-0.05em;background:linear-gradient(180deg,#fff 30%,#f6b04a 140%);-webkit-background-clip:text;color:transparent;padding-bottom:18px">paila</div>` +
+      `<div><div style="font:500 30px/1.4 var(--font-text);color:var(--text)">Each latency counts from the planned instant,<br>and the report names the side that was the limit.</div>` +
+      `<div class="mono" style="font-size:24px;margin-top:18px"><span style="color:var(--send)">github.com/c4milo/paila</span>` +
+      `<span class="t-gray">   ·   </span><span class="t-prompt">$ </span>${commandHtml("zig build -Drelease")}</div></div>`;
   },
   update(t) {
-    restyle(this.left, rise(t, 0.2, Infinity, 30));
-    this.terminal.element.style.opacity = shown(t, 0.1).toFixed(3);
-    this.terminal.update(t, this.script);
+    restyle(this.top, rise(t, 0.2, Infinity, 30));
+    for (const [terminal, script] of this.windows) {
+      terminal.element.style.opacity = shown(t, script[0].at - 0.3).toFixed(3);
+      terminal.update(t, script);
+    }
   },
 };

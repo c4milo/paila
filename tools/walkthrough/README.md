@@ -34,22 +34,29 @@ to [session.json](session.json). Then it renders that file into `<dir>/walkthrou
 ## How the recorder works
 
 - Each server starts on port 0. The recorder reads `listening on port <port>`, as
-  `tools/run_check.sh` does, and stops each server when the session ends.
+  `tools/run_check.sh` does, and stops each server when the session ends. The servers are
+  `stall_server`, with no stall, with a stall of 50 ms or of 300 ms each second, and with
+  `--tls`, and `python3 tools/closing_server.py --silent`, which answers the first request that
+  it reads and then none.
+- One server stops as soon as it prints its port, so its port has no server. The video shows
+  `kill %1` for that stop.
 - Each command runs from the repository's root, with `paila` and `stall_server` on the PATH. So
-  the text on screen is the command that ran.
+  the text on screen is the command that ran. A command that ends with `; echo "exit $?"` runs
+  under `sh -c`, and its output holds the exit status that the shell printed.
 - A text run keeps its stdout and its stderr. A JSON run keeps its JSON, and the histograms only
   where a chart reads them. The run of `--cpus` also keeps the lines of the JSON as paila wrote
   them.
 - Each verdict card wants a run whose `limit` is `none`, `server` or `tool`. The recorder tries
   the commands of that card in turn. When none gives the verdict, it keeps the last run and says
   so on stderr. The card shows the verdict that the run wrote.
-- The recorder refuses a JSON run where INV-1 does not hold.
+- The recorder refuses a JSON run where INV-1 does not hold, and a run whose output lacks the
+  line that its step expects, as `errors timeout:` or `exit 3`.
 - The run gives no planned instant. So `plan.py` computes each instant from the run's flags, and
   the recorder refuses a plan whose count in each second differs from the run's `perSecond`.
 - The random pattern passes `--seed` with `RANDOM_SEED` of `record.py`. The recorder refuses a
   run whose reported seed differs from the command's.
 
-A recording takes about 40 s. The numbers depend on the machine and on what else runs on it, so
+A recording takes about 45 s. The numbers depend on the machine and on what else runs on it, so
 record on a quiet machine.
 
 ## The chapters
@@ -66,16 +73,22 @@ record on a quiet machine.
    two shares of decision 21 and their limits.
 5. Four patterns of arrival: the planned instants of even, bursts, ramp and random, and the
    requests each run planned in each second.
-6. Method, headers and body: `-H`, `-T` and `-d` against the route `/post`.
+6. Method, headers and body: `--header`, `--content-type` and `--data` against the route
+   `/post`.
 7. h11, h2, h2 over TLS, and h3: each against the route that answers its version alone.
 8. Where the workers run: `--cpus`, and the JSON's `environment`.
+9. When no answer comes: `-t 100ms` against a server that stops for 300 ms each second, with
+   its `errors` and `connected` lines. Then three runs and their exit status: a value past its
+   limits, a port with no server, and a server that answers once.
+
+The closing card shows `paila --help` in two windows.
 
 ## When the command line changes
 
 - A command of the session is a line of `RUNS` in `record.py`.
 - A caption is a line of `chapters.py`.
 - A note on a line of the report finds its line by its label, as `latency` or `limit`, in
-  `composition/scenes_story.js`.
+  `composition/scenes_story.js` and `composition/scenes_answer.js`.
 
 Then record and render again. The page draws each frame from the time alone, so HyperFrames may
 render the frames in any order.
@@ -88,4 +101,5 @@ render the frames in any order.
   fonts from Google Fonts.
 
 HyperFrames runs with its telemetry off (`HYPERFRAMES_NO_TELEMETRY` and `DO_NOT_TRACK`) and
-installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render on 4 cores took 8 minutes.
+installs no skill (`HYPERFRAMES_SKIP_SKILLS`). A render of the 182 s video on 4 cores took
+about 9 minutes.

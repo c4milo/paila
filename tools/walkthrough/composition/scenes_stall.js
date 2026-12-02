@@ -17,7 +17,7 @@ SCENES.stall = {
     const json = session.runs.stall_json;
     this.output = [...text.stderr, ...text.output];
     this.result = json.result;
-    this.terminal = new Terminal(root, { left: 96, top: 150, width: 1180, height: 800 }, { title: "paila — a server that stalls", size: 20 });
+    this.terminal = new Terminal(root, { left: 96, top: 150, width: 1180, height: 800 }, { title: "paila — a server that stalls", size: 19, lineHeight: 28 });
     const server = session.servers.stall;
     this.script = [
       ...commandSteps(server.command, server.output, 0.3, { typing: 0.6, wait: 0.3 }),

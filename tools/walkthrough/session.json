@@ -5,26 +5,44 @@
   "plain": {
    "command": "stall_server &",
    "output": [
-    "listening on port 40275"
-   ]
+    "listening on port 34569"
+   ],
+   "stopped": false
   },
   "stall": {
    "command": "stall_server 50 1000 &",
    "output": [
-    "listening on port 39991"
-   ]
+    "listening on port 43369"
+   ],
+   "stopped": false
   },
   "long": {
    "command": "stall_server 300 1000 &",
    "output": [
-    "listening on port 44771"
-   ]
+    "listening on port 41771"
+   ],
+   "stopped": false
   },
   "tls": {
    "command": "stall_server --tls &",
    "output": [
-    "listening on port 41273"
-   ]
+    "listening on port 40411"
+   ],
+   "stopped": false
+  },
+  "gone": {
+   "command": "stall_server &",
+   "output": [
+    "listening on port 42699"
+   ],
+   "stopped": true
+  },
+  "silent": {
+   "command": "python3 tools/closing_server.py --silent &",
+   "output": [
+    "listening on port 42611"
+   ],
+   "stopped": false
   }
  },
  "runs": {
@@ -43,47 +61,63 @@
    "output": [
     "paila: a fixed-rate HTTP load generator on colibri and Rotor",
     "",
-    "  paila -q <rate> -z <seconds>s -c <connections> [flags] <url>",
-    "  paila -q <rate> -z <seconds>s -c <connections> [flags] --urls-from-file <file>",
-    "  paila --burst-delay <time> --burst-rate <n> -z <seconds>s -c <connections> [flags] <url>",
+    "  paila -q <rate> -z <time> -c <connections> [flags] <url>",
+    "  paila -q <rate> -z <time> -c <connections> [flags] --urls-from-file <file>",
+    "  paila --burst-delay <time> --burst-rate <n> -z <time> -c <connections> [flags] <url>",
     "",
     "Request i is planned at start + i / rate, and each latency counts from that instant.",
+    "A rate is a whole number, or one with k or M: 40000, 40k, 1.5M. A time is a number and",
+    "us, ms, s, m or h; -z and --warmup take whole seconds, and a bare number is seconds.",
     "",
-    "  -q <rate>               the requests a second, for all workers together",
-    "  -z <n>s                 the seconds of the plan",
-    "  --warmup <n>s           seconds before them, whose requests count in no number",
-    "  --burst-delay <time>    with --burst-rate <n>: n requests at one instant, each time;",
-    "                          a time is a number and us, ms, s, m or h; no -q beside them",
-    "  --arrivals random       gaps drawn at random from --seed <n>, 1 with none",
-    "  --ramp-to <rate>        the rate at the end: it changes in a line from -q",
-    "  -c <connections>        the connections",
-    "  -p <requests>           the requests of each connection at once: the streams of h2 or",
-    "                          h3, or the depth of an h11 pipeline; 16 at most",
-    "  --urls-from-file <file> one URL a line, each of one scheme, host and port",
-    "  -m <method>             the method: GET, or POST with a body",
-    "  -H \"<name>: <value>\"    a header of each request; it may repeat, 16 at most",
-    "  -T <type>               the header content-type",
-    "  -d <body>, -D <file>    the body of each request, as given or from a file of 1 MiB",
-    "  --http2                 h2",
-    "  --http-version <v>      1.1, 2 or 3",
-    "  --cacert <file>         a PEM bundle in place of the system's trust store",
-    "  --pin <sha256>          the SHA-256 of a server key's SubjectPublicKeyInfo, in hex",
-    "  --insecure              judge no chain, date or name: trust the pinned keys alone",
-    "  --worker-threads <n>    the workers asked for; one a core at most",
-    "  --cpus <list>           the core of each worker, as 2,3 or 2-5; no --worker-threads",
-    "  --output-format <f>     text or json",
-    "  --progress              one line a second to stderr",
-    "  --latency-correction    accepted: paila always times from the plan",
-    "  --no-tui                accepted: paila has no live terminal UI",
-    "  -h, --help              this text",
-    "  -V, --version           the version",
+    "The plan",
+    "  -q, --rate <rate>          the requests a second, for all workers together",
+    "  -z, --duration <time>      the time of the plan, a day at most",
+    "  --warmup <time>            time before it, whose requests count in no number",
+    "  --burst-delay <time>       with --burst-rate <n>: n requests at one instant, each time;",
+    "                             no -q beside them",
+    "  --arrivals random          gaps drawn at random from --seed <n>, 1 with none",
+    "  --ramp-to <rate>           the rate at the end: it changes in a line from -q",
+    "",
+    "The connections",
+    "  -c, --connections <n>      the connections, 1,024 at most",
+    "  -p, --streams <n>          the requests of each connection at once: the streams of h2",
+    "                             or h3, or the depth of an h11 pipeline; 16 at most",
+    "  -t, --timeout <time>       end a request this long after its send: 1ms to 1h",
+    "  --http2                    h2",
+    "  --http-version <v>         1.1, 2 or 3",
+    "",
+    "The requests",
+    "  --urls-from-file <file>    one URL a line, each of one scheme, host and port",
+    "  -m, --method <method>      the method: GET, or POST with a body",
+    "  -H, --header \"<n>: <v>\"    a header of each request; it may repeat, 16 at most",
+    "  -T, --content-type <type>  the header content-type",
+    "  -d, --data <body>          the body of each request",
+    "  -D, --data-file <file>     the body of each request, from a file of 1 MiB at most",
+    "",
+    "The trust",
+    "  --cacert <file>            a PEM bundle in place of the system's trust store",
+    "  --pin <sha256>             the SHA-256 of a server key's SubjectPublicKeyInfo, in hex",
+    "  --insecure                 judge no chain, date or name: trust the pinned keys alone",
+    "",
+    "The workers and the output",
+    "  --worker-threads <n>       the workers asked for; one a core at most",
+    "  --cpus <list>              the core of each worker, as 2,3 or 2-5; no --worker-threads",
+    "  --output-format <f>        text or json",
+    "  --progress                 one line a second to stderr",
+    "  --latency-correction       accepted: paila always times from the plan",
+    "  --no-tui                   accepted: paila has no live terminal UI",
+    "  -h, --help                 this text",
+    "  -V, --version              the version",
     "",
     "An https URL is checked against the system's trust store, or the bundle of --cacert. h3",
-    "needs an https URL."
+    "needs an https URL.",
+    "",
+    "Exit status: 0 when the plan ran, 1 when it could not start, 2 for a wrong argument, and",
+    "3 when it ran and no request got a response."
    ]
   },
   "first": {
-   "command": "paila -q 20000 -z 3s -c 4 -p 4 --http2 http://127.0.0.1:40275/ok",
+   "command": "paila -q 20k -z 3s -c 4 -p 4 --http2 http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "output": [
@@ -92,23 +126,24 @@
     "  offered    20,000 req/s for 3 s: 60,000 requests",
     "  reached    20,000 req/s: 60,000 answered, 0 failed, 0 refused, 0 unanswered",
     "",
-    "  latency    p50 65.9 µs   p99 670 µs   p99.9 1.86 ms   max 3.42 ms",
-    "  from send  p50 41.9 µs   p99 317 µs   p99.9 1.20 ms   max 2.36 ms",
-    "  lateness   p50 21.9 µs   p99 329 µs   p99.9 1.63 ms   max 3.36 ms",
-    "  queue      456 requests waited, p99 2.22 ms",
+    "  latency    p50 51.9 µs   p99 161 µs   p99.9 1.05 ms   max 2.13 ms",
+    "  from send  p50 33.9 µs   p99 95.9 µs   p99.9 528 µs   max 2.09 ms",
+    "  lateness   p50 16.9 µs   p99 58.9 µs   p99.9 725 µs   max 2.00 ms",
+    "  queue      91 requests waited, p99 1.33 ms",
     "",
     "  status     200: 60,000",
     "  errors     none",
+    "  connected  4 at the start, 0 after it",
     "",
-    "  workers    CPU 0.22, 0.21, 0.20, 0.21 of the plan's time",
-    "  limit      none: 0.7% of the requests waited for a stream, and 4.8% of the tool's own sends left late",
-    "  tail       the tool's own lateness is 1.24 ms at p99.9, so the latency past p99 holds it",
+    "  workers    CPU 0.21, 0.22, 0.20, 0.20 of the plan's time",
+    "  limit      none: 0.1% of the requests waited for a stream, and 0.3% of the tool's own sends left late",
+    "  tail       the tool's own lateness is 369 µs at p99.9, so the latency past p99 holds it",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "stall_text": {
-   "command": "paila -q 2000 -z 4s --warmup 1s -c 2 http://127.0.0.1:39991/ok",
+   "command": "paila -q 2k -z 4s --warmup 1s -c 2 http://127.0.0.1:43369/ok",
    "status": 0,
    "stderr": [],
    "output": [
@@ -118,43 +153,45 @@
     "  reached    2,000 req/s: 8,000 answered, 0 failed, 0 refused, 0 unanswered",
     "  warm-up    1 s before them: 2,000 requests, 2,000 answered, in no number below",
     "",
-    "  latency    p50 158 µs   p99 41.1 ms   p99.9 49.3 ms   max 50.1 ms",
-    "  from send  p50 95.9 µs   p99 789 µs   p99.9 7.29 ms   max 50.0 ms",
-    "  lateness   p50 52.9 µs   p99 40.1 ms   p99.9 48.3 ms   max 49.1 ms",
-    "  queue      579 requests waited, p99 48.6 ms",
+    "  latency    p50 143 µs   p99 40.5 ms   p99.9 49.1 ms   max 49.9 ms",
+    "  from send  p50 83.9 µs   p99 217 µs   p99.9 5.11 ms   max 49.9 ms",
+    "  lateness   p50 51.9 µs   p99 39.5 ms   p99.9 48.1 ms   max 48.9 ms",
+    "  queue      479 requests waited, p99 48.5 ms",
     "",
     "  status     200: 8,000",
     "  errors     none",
+    "  connected  2 at the start, 0 after it",
     "",
-    "  workers    CPU 0.09, 0.09 of the plan's time",
-    "  limit      the tool: 10.4% of its own sends left 100 µs late or more, and 10.0% names the tool",
+    "  workers    CPU 0.09, 0.08 of the plan's time",
+    "  limit      none: 5.9% of the requests waited for a stream, and 3.7% of the tool's own sends left late",
+    "  tail       the tool's own lateness is 571 µs at p99.9, so the latency past p99 holds it",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "stall_json": {
-   "command": "paila -q 2000 -z 4s --warmup 1s -c 2 --output-format json http://127.0.0.1:39991/ok",
+   "command": "paila -q 2k -z 4s --warmup 1s -c 2 --output-format json http://127.0.0.1:43369/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
      "total": 4.0,
-     "slowest": 0.049997182,
-     "fastest": 3.7029e-05,
-     "average": 0.00151277,
+     "slowest": 0.04988331,
+     "fastest": 5.0822e-05,
+     "average": 0.001464583,
      "requestsPerSec": 2000.0
     },
     "latencyPercentiles": {
-     "p10": 0.000110999,
-     "p25": 0.000126999,
-     "p50": 0.000170999,
-     "p75": 0.000222999,
-     "p90": 0.000290999,
-     "p95": 0.003231999,
-     "p99": 0.040735999,
-     "p99.9": 0.049247999,
-     "p99.99": 0.049997182
+     "p10": 9.7999e-05,
+     "p25": 0.000110999,
+     "p50": 0.000136999,
+     "p75": 0.000179999,
+     "p90": 0.000239999,
+     "p95": 0.003133999,
+     "p99": 0.040415999,
+     "p99.9": 0.049055999,
+     "p99.99": 0.04988331
     },
     "statusCodeDistribution": {
      "200": 8000
@@ -172,6 +209,11 @@
      "pattern": {
       "name": "even"
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 2,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -184,31 +226,31 @@
       "failed": 0,
       "refused": 0,
       "unanswered": 0,
-      "queued": 481
+      "queued": 464
      },
      "fromSendPercentiles": {
-      "p50": 9.9999e-05,
-      "p99": 0.000275999,
-      "p99.9": 0.003603999,
-      "max": 0.049952569
+      "p50": 7.9999e-05,
+      "p99": 0.000217999,
+      "p99.9": 0.003013999,
+      "max": 0.049852341
      },
      "sendLatenessPercentiles": {
-      "p50": 5.1999e-05,
-      "p99": 0.039743999,
-      "p99.9": 0.048255999,
-      "max": 0.049050936
+      "p50": 4.5999e-05,
+      "p99": 0.039423999,
+      "p99.9": 0.048063999,
+      "max": 0.048909816
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 4.9999e-05,
-      "p99": 0.000177999,
-      "p99.9": 0.001783999,
-      "max": 0.004375972
+      "p50": 4.4999e-05,
+      "p99": 0.000135999,
+      "p99.9": 0.000736999,
+      "max": 0.002989782
      },
      "queueWaitPercentiles": {
-      "p50": 0.020735999,
-      "p99": 0.048639999,
-      "p99.9": 0.048997182,
-      "max": 0.048997182
+      "p50": 0.021311999,
+      "p99": 0.048447999,
+      "p99.9": 0.04888331,
+      "max": 0.04888331
      },
      "warmup": {
       "seconds": 1,
@@ -222,35 +264,35 @@
      },
      "preamble": {
       "requests": 2,
-      "seconds": 0.000404183
+      "seconds": 0.000369873
      },
      "workerCpu": [
       {
-       "seconds": 0.373712928,
-       "share": 0.093
+       "seconds": 0.344287649,
+       "share": 0.086
       },
       {
-       "seconds": 0.355736756,
-       "share": 0.088
+       "seconds": 0.357635631,
+       "share": 0.089
       }
      ],
      "limit": "none",
      "limitSignals": {
-      "sentNotQueued": 7519,
-      "lateNotQueued": 586,
-      "lateShare": 0.077,
+      "sentNotQueued": 7536,
+      "lateNotQueued": 436,
+      "lateShare": 0.057,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": true,
-      "waited": 481,
-      "waitedShare": 0.06,
+      "waited": 464,
+      "waitedShare": 0.058,
       "waitedShareMax": 0.1
      },
      "environment": {
       "build": "ReleaseSafe",
       "arguments": [
        "-q",
-       "2000",
+       "2k",
        "-z",
        "4s",
        "--warmup",
@@ -259,9 +301,9 @@
        "2",
        "--output-format",
        "json",
-       "http://127.0.0.1:39991/ok"
+       "http://127.0.0.1:43369/ok"
       ],
-      "started": 1796187131,
+      "started": 1796188608,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -276,10 +318,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 114,
-       "latencyMean": 0.001528725,
-       "latencyMax": 0.050106883,
-       "latenessMax": 0.049143892
+       "queued": 115,
+       "latencyMean": 0.001465263,
+       "latencyMax": 0.049912835,
+       "latenessMax": 0.048941123
       },
       {
        "second": 2,
@@ -289,10 +331,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 105,
-       "latencyMean": 0.001508621,
-       "latencyMax": 0.049989243,
-       "latenessMax": 0.049050936
+       "queued": 106,
+       "latencyMean": 0.00147178,
+       "latencyMax": 0.049838,
+       "latenessMax": 0.048870065
       },
       {
        "second": 3,
@@ -302,10 +344,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 121,
-       "latencyMean": 0.001503283,
-       "latencyMax": 0.049997182,
-       "latenessMax": 0.04904782
+       "queued": 111,
+       "latencyMean": 0.00145879,
+       "latencyMax": 0.04987471,
+       "latenessMax": 0.048899457
       },
       {
        "second": 4,
@@ -315,10 +357,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 128,
-       "latencyMean": 0.001513427,
-       "latencyMax": 0.049946305,
-       "latenessMax": 0.048989657
+       "queued": 102,
+       "latencyMean": 0.001442071,
+       "latencyMax": 0.04988331,
+       "latenessMax": 0.048909816
       },
       {
        "second": 5,
@@ -328,273 +370,265 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 127,
-       "latencyMean": 0.00152575,
-       "latencyMax": 0.049965512,
-       "latenessMax": 0.049001117
+       "queued": 145,
+       "latencyMean": 0.001485689,
+       "latencyMax": 0.049856266,
+       "latenessMax": 0.048876494
       }
      ],
      "histograms": {
       "latency": [
        [
-        3.7999e-05,
+        5.0999e-05,
         1
        ],
        [
-        5.3999e-05,
+        6.2999e-05,
         1
        ],
        [
-        5.4999e-05,
+        7.3999e-05,
         1
-       ],
-       [
-        6.5999e-05,
-        1
-       ],
-       [
-        6.6999e-05,
-        1
-       ],
-       [
-        7.2999e-05,
-        2
        ],
        [
         7.4999e-05,
-        1
+        2
        ],
        [
-        7.6999e-05,
+        7.5999e-05,
         2
+       ],
+       [
+        7.7999e-05,
+        3
        ],
        [
         7.8999e-05,
-        4
+        5
        ],
        [
         7.9999e-05,
-        2
-       ],
-       [
-        8.0999e-05,
-        2
-       ],
-       [
-        8.1999e-05,
-        3
-       ],
-       [
-        8.2999e-05,
-        2
-       ],
-       [
-        8.3999e-05,
-        6
-       ],
-       [
-        8.4999e-05,
-        3
-       ],
-       [
-        8.5999e-05,
-        5
-       ],
-       [
-        8.6999e-05,
-        5
-       ],
-       [
-        8.7999e-05,
-        15
-       ],
-       [
-        8.8999e-05,
         12
        ],
        [
-        8.9999e-05,
-        14
+        8.0999e-05,
+        9
        ],
        [
-        9.0999e-05,
-        14
+        8.1999e-05,
+        12
        ],
        [
-        9.1999e-05,
-        17
+        8.2999e-05,
+        18
        ],
        [
-        9.2999e-05,
-        17
-       ],
-       [
-        9.3999e-05,
-        20
-       ],
-       [
-        9.4999e-05,
-        25
-       ],
-       [
-        9.5999e-05,
+        8.3999e-05,
         26
        ],
        [
-        9.6999e-05,
-        23
+        8.4999e-05,
+        30
        ],
        [
-        9.7999e-05,
-        23
+        8.5999e-05,
+        32
        ],
        [
-        9.8999e-05,
-        25
-       ],
-       [
-        9.9999e-05,
-        21
-       ],
-       [
-        0.000100999,
-        27
-       ],
-       [
-        0.000101999,
-        33
-       ],
-       [
-        0.000102999,
-        40
-       ],
-       [
-        0.000103999,
+        8.6999e-05,
         39
        ],
        [
-        0.000104999,
-        36
+        8.7999e-05,
+        44
        ],
        [
-        0.000105999,
+        8.8999e-05,
         47
        ],
        [
-        0.000106999,
-        63
+        8.9999e-05,
+        50
        ],
        [
-        0.000107999,
-        52
+        9.0999e-05,
+        49
        ],
        [
-        0.000108999,
-        63
+        9.1999e-05,
+        45
        ],
        [
-        0.000109999,
-        71
+        9.2999e-05,
+        60
        ],
        [
-        0.000110999,
-        76
-       ],
-       [
-        0.000111999,
-        69
-       ],
-       [
-        0.000112999,
-        57
-       ],
-       [
-        0.000113999,
-        65
-       ],
-       [
-        0.000114999,
-        83
-       ],
-       [
-        0.000115999,
-        79
-       ],
-       [
-        0.000116999,
-        67
-       ],
-       [
-        0.000117999,
-        84
-       ],
-       [
-        0.000118999,
-        94
-       ],
-       [
-        0.000119999,
-        89
-       ],
-       [
-        0.000120999,
-        75
-       ],
-       [
-        0.000121999,
-        84
-       ],
-       [
-        0.000122999,
-        79
-       ],
-       [
-        0.000123999,
-        68
-       ],
-       [
-        0.000124999,
-        63
-       ],
-       [
-        0.000125999,
-        64
-       ],
-       [
-        0.000126999,
-        75
-       ],
-       [
-        0.000127999,
-        63
-       ],
-       [
-        0.000128999,
-        81
-       ],
-       [
-        0.000129999,
+        9.3999e-05,
         61
        ],
        [
-        0.000130999,
-        71
+        9.4999e-05,
+        72
        ],
        [
-        0.000131999,
-        63
+        9.5999e-05,
+        79
        ],
        [
-        0.000132999,
+        9.6999e-05,
+        80
+       ],
+       [
+        9.7999e-05,
+        99
+       ],
+       [
+        9.8999e-05,
+        96
+       ],
+       [
+        9.9999e-05,
+        103
+       ],
+       [
+        0.000100999,
+        82
+       ],
+       [
+        0.000101999,
+        80
+       ],
+       [
+        0.000102999,
+        94
+       ],
+       [
+        0.000103999,
         75
        ],
        [
+        0.000104999,
+        83
+       ],
+       [
+        0.000105999,
+        101
+       ],
+       [
+        0.000106999,
+        86
+       ],
+       [
+        0.000107999,
+        88
+       ],
+       [
+        0.000108999,
+        82
+       ],
+       [
+        0.000109999,
+        90
+       ],
+       [
+        0.000110999,
+        78
+       ],
+       [
+        0.000111999,
+        88
+       ],
+       [
+        0.000112999,
+        80
+       ],
+       [
+        0.000113999,
+        70
+       ],
+       [
+        0.000114999,
+        79
+       ],
+       [
+        0.000115999,
+        71
+       ],
+       [
+        0.000116999,
+        78
+       ],
+       [
+        0.000117999,
+        78
+       ],
+       [
+        0.000118999,
+        82
+       ],
+       [
+        0.000119999,
+        77
+       ],
+       [
+        0.000120999,
+        71
+       ],
+       [
+        0.000121999,
+        68
+       ],
+       [
+        0.000122999,
+        75
+       ],
+       [
+        0.000123999,
+        86
+       ],
+       [
+        0.000124999,
+        83
+       ],
+       [
+        0.000125999,
+        98
+       ],
+       [
+        0.000126999,
+        87
+       ],
+       [
+        0.000127999,
+        85
+       ],
+       [
+        0.000128999,
+        95
+       ],
+       [
+        0.000129999,
+        63
+       ],
+       [
+        0.000130999,
+        79
+       ],
+       [
+        0.000131999,
+        68
+       ],
+       [
+        0.000132999,
+        78
+       ],
+       [
         0.000133999,
-        65
+        75
        ],
        [
         0.000134999,
-        76
+        61
        ],
        [
         0.000135999,
@@ -602,43 +636,43 @@
        ],
        [
         0.000136999,
-        56
+        59
        ],
        [
         0.000137999,
-        50
+        61
        ],
        [
         0.000138999,
-        58
+        65
        ],
        [
         0.000139999,
-        57
+        58
        ],
        [
         0.000140999,
-        54
-       ],
-       [
-        0.000141999,
-        47
-       ],
-       [
-        0.000142999,
         51
        ],
        [
+        0.000141999,
+        41
+       ],
+       [
+        0.000142999,
+        60
+       ],
+       [
         0.000143999,
-        56
+        45
        ],
        [
         0.000144999,
-        44
+        45
        ],
        [
         0.000145999,
-        48
+        54
        ],
        [
         0.000146999,
@@ -646,227 +680,227 @@
        ],
        [
         0.000147999,
-        63
-       ],
-       [
-        0.000148999,
-        56
-       ],
-       [
-        0.000149999,
-        32
-       ],
-       [
-        0.000150999,
-        32
-       ],
-       [
-        0.000151999,
-        30
-       ],
-       [
-        0.000152999,
-        37
-       ],
-       [
-        0.000153999,
-        24
-       ],
-       [
-        0.000154999,
-        29
-       ],
-       [
-        0.000155999,
-        25
-       ],
-       [
-        0.000156999,
-        14
-       ],
-       [
-        0.000157999,
-        21
-       ],
-       [
-        0.000158999,
-        29
-       ],
-       [
-        0.000159999,
-        22
-       ],
-       [
-        0.000160999,
-        12
-       ],
-       [
-        0.000161999,
-        14
-       ],
-       [
-        0.000162999,
-        30
-       ],
-       [
-        0.000163999,
-        28
-       ],
-       [
-        0.000164999,
-        24
-       ],
-       [
-        0.000165999,
-        35
-       ],
-       [
-        0.000166999,
-        49
-       ],
-       [
-        0.000167999,
-        34
-       ],
-       [
-        0.000168999,
-        44
-       ],
-       [
-        0.000169999,
-        54
-       ],
-       [
-        0.000170999,
-        41
-       ],
-       [
-        0.000171999,
-        39
-       ],
-       [
-        0.000172999,
-        34
-       ],
-       [
-        0.000173999,
-        54
-       ],
-       [
-        0.000174999,
-        43
-       ],
-       [
-        0.000175999,
-        45
-       ],
-       [
-        0.000176999,
-        59
-       ],
-       [
-        0.000177999,
-        50
-       ],
-       [
-        0.000178999,
-        56
-       ],
-       [
-        0.000179999,
-        56
-       ],
-       [
-        0.000180999,
-        43
-       ],
-       [
-        0.000181999,
-        46
-       ],
-       [
-        0.000182999,
-        45
-       ],
-       [
-        0.000183999,
-        45
-       ],
-       [
-        0.000184999,
-        51
-       ],
-       [
-        0.000185999,
-        52
-       ],
-       [
-        0.000186999,
-        59
-       ],
-       [
-        0.000187999,
-        49
-       ],
-       [
-        0.000188999,
-        44
-       ],
-       [
-        0.000189999,
-        39
-       ],
-       [
-        0.000190999,
-        28
-       ],
-       [
-        0.000191999,
-        34
-       ],
-       [
-        0.000192999,
-        43
-       ],
-       [
-        0.000193999,
-        36
-       ],
-       [
-        0.000194999,
-        26
-       ],
-       [
-        0.000195999,
-        34
-       ],
-       [
-        0.000196999,
-        43
-       ],
-       [
-        0.000197999,
         47
        ],
        [
-        0.000198999,
+        0.000148999,
+        38
+       ],
+       [
+        0.000149999,
+        43
+       ],
+       [
+        0.000150999,
+        44
+       ],
+       [
+        0.000151999,
+        37
+       ],
+       [
+        0.000152999,
         39
        ],
        [
-        0.000199999,
-        42
+        0.000153999,
+        55
        ],
        [
-        0.000200999,
+        0.000154999,
+        52
+       ],
+       [
+        0.000155999,
+        38
+       ],
+       [
+        0.000156999,
         46
        ],
        [
+        0.000157999,
+        49
+       ],
+       [
+        0.000158999,
+        43
+       ],
+       [
+        0.000159999,
+        47
+       ],
+       [
+        0.000160999,
+        61
+       ],
+       [
+        0.000161999,
+        41
+       ],
+       [
+        0.000162999,
+        47
+       ],
+       [
+        0.000163999,
+        53
+       ],
+       [
+        0.000164999,
+        53
+       ],
+       [
+        0.000165999,
+        53
+       ],
+       [
+        0.000166999,
+        44
+       ],
+       [
+        0.000167999,
+        47
+       ],
+       [
+        0.000168999,
+        47
+       ],
+       [
+        0.000169999,
+        38
+       ],
+       [
+        0.000170999,
+        57
+       ],
+       [
+        0.000171999,
+        42
+       ],
+       [
+        0.000172999,
+        37
+       ],
+       [
+        0.000173999,
+        48
+       ],
+       [
+        0.000174999,
+        45
+       ],
+       [
+        0.000175999,
+        46
+       ],
+       [
+        0.000176999,
+        27
+       ],
+       [
+        0.000177999,
+        35
+       ],
+       [
+        0.000178999,
+        34
+       ],
+       [
+        0.000179999,
+        34
+       ],
+       [
+        0.000180999,
+        41
+       ],
+       [
+        0.000181999,
+        50
+       ],
+       [
+        0.000182999,
+        43
+       ],
+       [
+        0.000183999,
+        29
+       ],
+       [
+        0.000184999,
+        38
+       ],
+       [
+        0.000185999,
+        36
+       ],
+       [
+        0.000186999,
+        38
+       ],
+       [
+        0.000187999,
+        33
+       ],
+       [
+        0.000188999,
+        22
+       ],
+       [
+        0.000189999,
+        24
+       ],
+       [
+        0.000190999,
+        26
+       ],
+       [
+        0.000191999,
+        22
+       ],
+       [
+        0.000192999,
+        38
+       ],
+       [
+        0.000193999,
+        19
+       ],
+       [
+        0.000194999,
+        21
+       ],
+       [
+        0.000195999,
+        23
+       ],
+       [
+        0.000196999,
+        26
+       ],
+       [
+        0.000197999,
+        39
+       ],
+       [
+        0.000198999,
+        15
+       ],
+       [
+        0.000199999,
+        22
+       ],
+       [
+        0.000200999,
+        15
+       ],
+       [
         0.000201999,
-        25
+        23
        ],
        [
         0.000202999,
-        28
+        17
        ],
        [
         0.000203999,
@@ -874,15 +908,15 @@
        ],
        [
         0.000204999,
-        44
+        33
        ],
        [
         0.000205999,
-        37
+        24
        ],
        [
         0.000206999,
-        39
+        17
        ],
        [
         0.000207999,
@@ -890,343 +924,319 @@
        ],
        [
         0.000208999,
-        30
+        17
        ],
        [
         0.000209999,
-        30
+        17
        ],
        [
         0.000210999,
-        33
+        15
        ],
        [
         0.000211999,
-        43
+        18
        ],
        [
         0.000212999,
-        21
+        18
        ],
        [
         0.000213999,
-        29
+        11
        ],
        [
         0.000214999,
-        32
+        17
        ],
        [
         0.000215999,
-        36
+        12
        ],
        [
         0.000216999,
-        27
+        18
        ],
        [
         0.000217999,
-        29
+        17
        ],
        [
         0.000218999,
-        29
+        10
        ],
        [
         0.000219999,
-        20
+        12
        ],
        [
         0.000220999,
-        29
+        13
        ],
        [
         0.000221999,
-        36
+        7
        ],
        [
         0.000222999,
-        18
+        16
        ],
        [
         0.000223999,
-        37
+        14
        ],
        [
         0.000224999,
-        38
+        13
        ],
        [
         0.000225999,
-        32
+        17
        ],
        [
         0.000226999,
-        30
+        11
        ],
        [
         0.000227999,
-        33
-       ],
-       [
-        0.000228999,
-        28
-       ],
-       [
-        0.000229999,
-        24
-       ],
-       [
-        0.000230999,
-        34
-       ],
-       [
-        0.000231999,
-        22
-       ],
-       [
-        0.000232999,
-        20
-       ],
-       [
-        0.000233999,
-        25
-       ],
-       [
-        0.000234999,
-        29
-       ],
-       [
-        0.000235999,
-        21
-       ],
-       [
-        0.000236999,
-        20
-       ],
-       [
-        0.000237999,
-        30
-       ],
-       [
-        0.000238999,
-        28
-       ],
-       [
-        0.000239999,
-        24
-       ],
-       [
-        0.000240999,
-        18
-       ],
-       [
-        0.000241999,
-        18
-       ],
-       [
-        0.000242999,
-        22
-       ],
-       [
-        0.000243999,
-        14
-       ],
-       [
-        0.000244999,
-        17
-       ],
-       [
-        0.000245999,
-        16
-       ],
-       [
-        0.000246999,
-        21
-       ],
-       [
-        0.000247999,
-        17
-       ],
-       [
-        0.000248999,
-        13
-       ],
-       [
-        0.000249999,
-        22
-       ],
-       [
-        0.000250999,
-        16
-       ],
-       [
-        0.000251999,
-        17
-       ],
-       [
-        0.000252999,
-        19
-       ],
-       [
-        0.000253999,
-        20
-       ],
-       [
-        0.000254999,
-        22
-       ],
-       [
-        0.000255999,
-        18
-       ],
-       [
-        0.000256999,
-        11
-       ],
-       [
-        0.000257999,
-        21
-       ],
-       [
-        0.000258999,
-        20
-       ],
-       [
-        0.000259999,
-        13
-       ],
-       [
-        0.000260999,
-        17
-       ],
-       [
-        0.000261999,
-        17
-       ],
-       [
-        0.000262999,
-        11
-       ],
-       [
-        0.000263999,
-        14
-       ],
-       [
-        0.000264999,
-        14
-       ],
-       [
-        0.000265999,
-        21
-       ],
-       [
-        0.000266999,
-        16
-       ],
-       [
-        0.000267999,
-        18
-       ],
-       [
-        0.000268999,
-        16
-       ],
-       [
-        0.000269999,
-        9
-       ],
-       [
-        0.000270999,
-        13
-       ],
-       [
-        0.000271999,
-        18
-       ],
-       [
-        0.000272999,
-        9
-       ],
-       [
-        0.000273999,
-        13
-       ],
-       [
-        0.000274999,
-        11
-       ],
-       [
-        0.000275999,
-        7
-       ],
-       [
-        0.000276999,
-        11
-       ],
-       [
-        0.000277999,
-        10
-       ],
-       [
-        0.000278999,
         4
        ],
        [
-        0.000279999,
+        0.000228999,
+        9
+       ],
+       [
+        0.000229999,
         11
+       ],
+       [
+        0.000230999,
+        10
+       ],
+       [
+        0.000231999,
+        15
+       ],
+       [
+        0.000232999,
+        8
+       ],
+       [
+        0.000233999,
+        8
+       ],
+       [
+        0.000234999,
+        10
+       ],
+       [
+        0.000235999,
+        5
+       ],
+       [
+        0.000236999,
+        9
+       ],
+       [
+        0.000237999,
+        10
+       ],
+       [
+        0.000238999,
+        8
+       ],
+       [
+        0.000239999,
+        14
+       ],
+       [
+        0.000240999,
+        5
+       ],
+       [
+        0.000241999,
+        6
+       ],
+       [
+        0.000242999,
+        9
+       ],
+       [
+        0.000243999,
+        6
+       ],
+       [
+        0.000244999,
+        8
+       ],
+       [
+        0.000245999,
+        8
+       ],
+       [
+        0.000246999,
+        7
+       ],
+       [
+        0.000247999,
+        6
+       ],
+       [
+        0.000248999,
+        7
+       ],
+       [
+        0.000249999,
+        4
+       ],
+       [
+        0.000250999,
+        8
+       ],
+       [
+        0.000251999,
+        2
+       ],
+       [
+        0.000252999,
+        5
+       ],
+       [
+        0.000253999,
+        2
+       ],
+       [
+        0.000254999,
+        3
+       ],
+       [
+        0.000255999,
+        6
+       ],
+       [
+        0.000256999,
+        9
+       ],
+       [
+        0.000257999,
+        8
+       ],
+       [
+        0.000258999,
+        3
+       ],
+       [
+        0.000259999,
+        2
+       ],
+       [
+        0.000260999,
+        8
+       ],
+       [
+        0.000261999,
+        6
+       ],
+       [
+        0.000262999,
+        6
+       ],
+       [
+        0.000263999,
+        6
+       ],
+       [
+        0.000264999,
+        3
+       ],
+       [
+        0.000265999,
+        1
+       ],
+       [
+        0.000266999,
+        1
+       ],
+       [
+        0.000267999,
+        3
+       ],
+       [
+        0.000268999,
+        2
+       ],
+       [
+        0.000269999,
+        1
+       ],
+       [
+        0.000271999,
+        3
+       ],
+       [
+        0.000273999,
+        3
+       ],
+       [
+        0.000274999,
+        2
+       ],
+       [
+        0.000275999,
+        2
+       ],
+       [
+        0.000276999,
+        2
+       ],
+       [
+        0.000278999,
+        2
        ],
        [
         0.000280999,
-        9
+        4
        ],
        [
         0.000281999,
-        10
+        1
        ],
        [
         0.000282999,
-        6
+        2
        ],
        [
         0.000283999,
-        7
-       ],
-       [
-        0.000284999,
-        11
+        4
        ],
        [
         0.000285999,
-        9
+        1
        ],
        [
         0.000286999,
-        10
+        4
        ],
        [
         0.000287999,
-        6
+        2
        ],
        [
         0.000288999,
-        10
+        2
        ],
        [
         0.000289999,
-        11
+        5
        ],
        [
         0.000290999,
-        7
+        1
        ],
        [
         0.000291999,
-        11
-       ],
-       [
-        0.000292999,
-        12
+        4
        ],
        [
         0.000293999,
@@ -1234,11 +1244,11 @@
        ],
        [
         0.000294999,
-        9
+        1
        ],
        [
         0.000295999,
-        9
+        3
        ],
        [
         0.000296999,
@@ -1246,102 +1256,82 @@
        ],
        [
         0.000297999,
-        8
-       ],
-       [
-        0.000298999,
-        5
-       ],
-       [
-        0.000299999,
-        6
-       ],
-       [
-        0.000300999,
-        8
-       ],
-       [
-        0.000301999,
-        4
-       ],
-       [
-        0.000302999,
-        3
-       ],
-       [
-        0.000303999,
-        8
-       ],
-       [
-        0.000304999,
-        4
-       ],
-       [
-        0.000305999,
-        6
-       ],
-       [
-        0.000306999,
-        8
-       ],
-       [
-        0.000307999,
-        7
-       ],
-       [
-        0.000308999,
-        3
-       ],
-       [
-        0.000309999,
-        4
-       ],
-       [
-        0.000310999,
-        4
-       ],
-       [
-        0.000311999,
-        3
-       ],
-       [
-        0.000312999,
-        1
-       ],
-       [
-        0.000313999,
         2
        ],
        [
-        0.000314999,
+        0.000298999,
+        4
+       ],
+       [
+        0.000299999,
         3
        ],
        [
-        0.000315999,
+        0.000300999,
+        1
+       ],
+       [
+        0.000301999,
+        1
+       ],
+       [
+        0.000302999,
+        1
+       ],
+       [
+        0.000303999,
         3
+       ],
+       [
+        0.000305999,
+        3
+       ],
+       [
+        0.000306999,
+        2
+       ],
+       [
+        0.000307999,
+        2
+       ],
+       [
+        0.000308999,
+        6
+       ],
+       [
+        0.000309999,
+        3
+       ],
+       [
+        0.000311999,
+        2
+       ],
+       [
+        0.000312999,
+        2
+       ],
+       [
+        0.000313999,
+        3
+       ],
+       [
+        0.000314999,
+        1
        ],
        [
         0.000316999,
         1
        ],
        [
-        0.000317999,
+        0.000319999,
         1
        ],
        [
-        0.000319999,
+        0.000320999,
         2
        ],
        [
-        0.000320999,
-        5
-       ],
-       [
         0.000321999,
-        4
-       ],
-       [
-        0.000322999,
         2
        ],
        [
@@ -1349,28 +1339,20 @@
         2
        ],
        [
-        0.000324999,
-        3
-       ],
-       [
         0.000325999,
-        3
+        1
        ],
        [
         0.000326999,
         1
        ],
        [
-        0.000327999,
+        0.000329999,
         2
        ],
        [
-        0.000329999,
-        1
-       ],
-       [
         0.000330999,
-        3
+        1
        ],
        [
         0.000331999,
@@ -1378,62 +1360,30 @@
        ],
        [
         0.000332999,
-        2
+        1
        ],
        [
         0.000333999,
         1
        ],
        [
-        0.000334999,
-        1
-       ],
-       [
-        0.000336999,
-        2
-       ],
-       [
-        0.000337999,
+        0.000335999,
         1
        ],
        [
         0.000338999,
-        4
-       ],
-       [
-        0.000339999,
-        3
+        2
        ],
        [
         0.000340999,
         1
        ],
        [
+        0.000341999,
+        1
+       ],
+       [
         0.000342999,
-        2
-       ],
-       [
-        0.000343999,
-        2
-       ],
-       [
-        0.000344999,
-        1
-       ],
-       [
-        0.000345999,
-        3
-       ],
-       [
-        0.000346999,
-        6
-       ],
-       [
-        0.000347999,
-        1
-       ],
-       [
-        0.000348999,
         1
        ],
        [
@@ -1441,20 +1391,12 @@
         1
        ],
        [
-        0.000351999,
+        0.000350999,
         1
        ],
        [
-        0.000352999,
-        2
-       ],
-       [
-        0.000353999,
-        2
-       ],
-       [
         0.000354999,
-        3
+        1
        ],
        [
         0.000355999,
@@ -1465,3185 +1407,7 @@
         1
        ],
        [
-        0.000358999,
-        2
-       ],
-       [
-        0.000359999,
-        1
-       ],
-       [
-        0.000363999,
-        1
-       ],
-       [
-        0.000366999,
-        1
-       ],
-       [
-        0.000367999,
-        2
-       ],
-       [
-        0.000368999,
-        1
-       ],
-       [
-        0.000369999,
-        1
-       ],
-       [
-        0.000371999,
-        1
-       ],
-       [
-        0.000373999,
-        2
-       ],
-       [
-        0.000375999,
-        1
-       ],
-       [
-        0.000376999,
-        1
-       ],
-       [
-        0.000378999,
-        2
-       ],
-       [
-        0.000379999,
-        1
-       ],
-       [
-        0.000384999,
-        1
-       ],
-       [
-        0.000386999,
-        1
-       ],
-       [
-        0.000389999,
-        2
-       ],
-       [
-        0.000392999,
-        1
-       ],
-       [
-        0.000395999,
-        2
-       ],
-       [
-        0.000396999,
-        2
-       ],
-       [
-        0.000398999,
-        1
-       ],
-       [
-        0.000401999,
-        1
-       ],
-       [
-        0.000402999,
-        2
-       ],
-       [
-        0.000403999,
-        1
-       ],
-       [
-        0.000404999,
-        1
-       ],
-       [
-        0.000406999,
-        2
-       ],
-       [
-        0.000410999,
-        2
-       ],
-       [
-        0.000413999,
-        1
-       ],
-       [
-        0.000417999,
-        1
-       ],
-       [
-        0.000424999,
-        1
-       ],
-       [
-        0.000426999,
-        1
-       ],
-       [
-        0.000433999,
-        1
-       ],
-       [
-        0.000436999,
-        1
-       ],
-       [
-        0.000438999,
-        1
-       ],
-       [
-        0.000441999,
-        1
-       ],
-       [
-        0.000442999,
-        1
-       ],
-       [
-        0.000443999,
-        2
-       ],
-       [
-        0.000461999,
-        1
-       ],
-       [
-        0.000463999,
-        1
-       ],
-       [
-        0.000473999,
-        1
-       ],
-       [
-        0.000474999,
-        1
-       ],
-       [
-        0.000481999,
-        1
-       ],
-       [
-        0.000495999,
-        1
-       ],
-       [
-        0.000502999,
-        1
-       ],
-       [
-        0.000504999,
-        1
-       ],
-       [
-        0.000511999,
-        1
-       ],
-       [
-        0.000515999,
-        1
-       ],
-       [
-        0.000523999,
-        2
-       ],
-       [
-        0.000530999,
-        1
-       ],
-       [
-        0.000538999,
-        1
-       ],
-       [
-        0.000540999,
-        1
-       ],
-       [
-        0.000547999,
-        1
-       ],
-       [
-        0.000550999,
-        1
-       ],
-       [
-        0.000552999,
-        1
-       ],
-       [
-        0.000554999,
-        1
-       ],
-       [
-        0.000565999,
-        1
-       ],
-       [
-        0.000567999,
-        1
-       ],
-       [
-        0.000569999,
-        1
-       ],
-       [
-        0.000579999,
-        1
-       ],
-       [
-        0.000600999,
-        1
-       ],
-       [
-        0.000603999,
-        1
-       ],
-       [
-        0.000612999,
-        1
-       ],
-       [
-        0.000613999,
-        1
-       ],
-       [
-        0.000619999,
-        1
-       ],
-       [
-        0.000634999,
-        1
-       ],
-       [
-        0.000635999,
-        1
-       ],
-       [
-        0.000640999,
-        1
-       ],
-       [
-        0.000645999,
-        1
-       ],
-       [
-        0.000648999,
-        1
-       ],
-       [
-        0.000679999,
-        1
-       ],
-       [
-        0.000698999,
-        1
-       ],
-       [
-        0.000730999,
-        1
-       ],
-       [
-        0.000737999,
-        1
-       ],
-       [
-        0.000738999,
-        1
-       ],
-       [
-        0.000741999,
-        1
-       ],
-       [
-        0.000745999,
-        1
-       ],
-       [
-        0.000760999,
-        1
-       ],
-       [
-        0.000792999,
-        1
-       ],
-       [
-        0.000798999,
-        1
-       ],
-       [
-        0.000799999,
-        1
-       ],
-       [
-        0.000802999,
-        1
-       ],
-       [
-        0.000808999,
-        1
-       ],
-       [
-        0.000876999,
-        2
-       ],
-       [
-        0.000887999,
-        1
-       ],
-       [
-        0.000900999,
-        1
-       ],
-       [
-        0.000907999,
-        1
-       ],
-       [
-        0.000915999,
-        1
-       ],
-       [
-        0.000942999,
-        1
-       ],
-       [
-        0.000950999,
-        1
-       ],
-       [
-        0.000974999,
-        1
-       ],
-       [
-        0.001004999,
-        1
-       ],
-       [
-        0.001016999,
-        1
-       ],
-       [
-        0.001047999,
-        1
-       ],
-       [
-        0.001054999,
-        1
-       ],
-       [
-        0.001056999,
-        1
-       ],
-       [
-        0.001112999,
-        1
-       ],
-       [
-        0.001113999,
-        1
-       ],
-       [
-        0.001118999,
-        1
-       ],
-       [
-        0.001163999,
-        1
-       ],
-       [
-        0.001173999,
-        1
-       ],
-       [
-        0.001192999,
-        1
-       ],
-       [
-        0.001245999,
-        1
-       ],
-       [
-        0.001270999,
-        1
-       ],
-       [
-        0.001285999,
-        1
-       ],
-       [
-        0.001291999,
-        1
-       ],
-       [
-        0.001302999,
-        2
-       ],
-       [
-        0.001313999,
-        1
-       ],
-       [
-        0.001315999,
-        1
-       ],
-       [
-        0.001316999,
-        1
-       ],
-       [
-        0.001336999,
-        1
-       ],
-       [
-        0.001375999,
-        1
-       ],
-       [
-        0.001376999,
-        1
-       ],
-       [
-        0.001385999,
-        1
-       ],
-       [
-        0.001431999,
-        1
-       ],
-       [
-        0.001462999,
-        1
-       ],
-       [
-        0.001469999,
-        1
-       ],
-       [
-        0.001489999,
-        1
-       ],
-       [
-        0.001503999,
-        1
-       ],
-       [
-        0.001569999,
-        1
-       ],
-       [
-        0.001578999,
-        1
-       ],
-       [
-        0.001601999,
-        1
-       ],
-       [
-        0.001620999,
-        1
-       ],
-       [
-        0.001672999,
-        1
-       ],
-       [
-        0.001695999,
-        1
-       ],
-       [
-        0.001762999,
-        1
-       ],
-       [
-        0.001776999,
-        1
-       ],
-       [
-        0.001839999,
-        1
-       ],
-       [
-        0.001845999,
-        1
-       ],
-       [
-        0.001849999,
-        1
-       ],
-       [
-        0.001858999,
-        1
-       ],
-       [
-        0.001865999,
-        1
-       ],
-       [
-        0.001875999,
-        1
-       ],
-       [
-        0.001879999,
-        1
-       ],
-       [
-        0.001887999,
-        1
-       ],
-       [
-        0.001898999,
-        1
-       ],
-       [
-        0.001968999,
-        1
-       ],
-       [
-        0.001975999,
-        1
-       ],
-       [
-        0.002005999,
-        1
-       ],
-       [
-        0.002093999,
-        1
-       ],
-       [
-        0.002129999,
-        1
-       ],
-       [
-        0.002151999,
-        1
-       ],
-       [
-        0.002255999,
-        1
-       ],
-       [
-        0.002263999,
-        1
-       ],
-       [
-        0.002271999,
-        1
-       ],
-       [
-        0.002295999,
-        1
-       ],
-       [
-        0.002297999,
-        1
-       ],
-       [
-        0.002307999,
-        1
-       ],
-       [
-        0.002317999,
-        1
-       ],
-       [
-        0.002345999,
-        1
-       ],
-       [
-        0.002357999,
-        1
-       ],
-       [
-        0.002377999,
-        1
-       ],
-       [
-        0.002385999,
-        1
-       ],
-       [
-        0.002445999,
-        1
-       ],
-       [
-        0.002493999,
-        1
-       ],
-       [
-        0.002567999,
-        1
-       ],
-       [
-        0.002611999,
-        1
-       ],
-       [
-        0.002663999,
-        1
-       ],
-       [
-        0.002709999,
-        1
-       ],
-       [
-        0.002731999,
-        1
-       ],
-       [
-        0.002741999,
-        1
-       ],
-       [
-        0.002743999,
-        1
-       ],
-       [
-        0.002783999,
-        1
-       ],
-       [
-        0.002785999,
-        1
-       ],
-       [
-        0.002815999,
-        1
-       ],
-       [
-        0.002859999,
-        1
-       ],
-       [
-        0.002917999,
-        1
-       ],
-       [
-        0.003079999,
-        1
-       ],
-       [
-        0.003197999,
-        1
-       ],
-       [
-        0.003201999,
-        1
-       ],
-       [
-        0.003231999,
-        1
-       ],
-       [
-        0.003247999,
-        1
-       ],
-       [
-        0.003335999,
-        1
-       ],
-       [
-        0.003533999,
-        1
-       ],
-       [
-        0.003561999,
-        1
-       ],
-       [
-        0.003621999,
-        1
-       ],
-       [
-        0.003655999,
-        1
-       ],
-       [
-        0.003689999,
-        1
-       ],
-       [
-        0.003769999,
-        1
-       ],
-       [
-        0.003819999,
-        1
-       ],
-       [
-        0.003831999,
-        1
-       ],
-       [
-        0.004155999,
-        1
-       ],
-       [
-        0.004215999,
-        1
-       ],
-       [
-        0.004295999,
-        1
-       ],
-       [
-        0.004467999,
-        1
-       ],
-       [
-        0.004499999,
-        1
-       ],
-       [
-        0.004587999,
-        1
-       ],
-       [
-        0.004623999,
-        1
-       ],
-       [
-        0.004723999,
-        1
-       ],
-       [
-        0.004803999,
-        1
-       ],
-       [
-        0.005107999,
-        1
-       ],
-       [
-        0.005143999,
-        1
-       ],
-       [
-        0.005247999,
-        1
-       ],
-       [
-        0.005463999,
-        1
-       ],
-       [
-        0.005543999,
-        1
-       ],
-       [
-        0.005587999,
-        1
-       ],
-       [
-        0.005679999,
-        1
-       ],
-       [
-        0.005775999,
-        1
-       ],
-       [
-        0.006071999,
-        1
-       ],
-       [
-        0.006107999,
-        1
-       ],
-       [
-        0.006203999,
-        1
-       ],
-       [
-        0.006431999,
-        1
-       ],
-       [
-        0.006491999,
-        1
-       ],
-       [
-        0.006543999,
-        1
-       ],
-       [
-        0.006635999,
-        1
-       ],
-       [
-        0.006739999,
-        1
-       ],
-       [
-        0.006959999,
-        1
-       ],
-       [
-        0.007043999,
-        1
-       ],
-       [
-        0.007159999,
-        1
-       ],
-       [
-        0.007399999,
-        1
-       ],
-       [
-        0.007443999,
-        1
-       ],
-       [
-        0.007507999,
-        1
-       ],
-       [
-        0.007591999,
-        1
-       ],
-       [
-        0.007711999,
-        1
-       ],
-       [
-        0.007911999,
-        1
-       ],
-       [
-        0.007987999,
-        1
-       ],
-       [
-        0.008115999,
-        1
-       ],
-       [
-        0.008375999,
-        1
-       ],
-       [
-        0.008399999,
-        1
-       ],
-       [
-        0.008471999,
-        1
-       ],
-       [
-        0.008543999,
-        1
-       ],
-       [
-        0.008679999,
-        1
-       ],
-       [
-        0.008871999,
-        1
-       ],
-       [
-        0.008959999,
-        1
-       ],
-       [
-        0.009063999,
-        1
-       ],
-       [
-        0.009351999,
-        2
-       ],
-       [
-        0.009431999,
-        1
-       ],
-       [
-        0.009503999,
-        1
-       ],
-       [
-        0.009647999,
-        1
-       ],
-       [
-        0.009823999,
-        1
-       ],
-       [
-        0.009919999,
-        1
-       ],
-       [
-        0.009975999,
-        1
-       ],
-       [
-        0.010311999,
-        1
-       ],
-       [
-        0.010319999,
-        1
-       ],
-       [
-        0.010399999,
-        1
-       ],
-       [
-        0.010455999,
-        1
-       ],
-       [
-        0.010615999,
-        1
-       ],
-       [
-        0.010775999,
-        1
-       ],
-       [
-        0.010879999,
-        1
-       ],
-       [
-        0.010935999,
-        1
-       ],
-       [
-        0.011263999,
-        1
-       ],
-       [
-        0.011295999,
-        1
-       ],
-       [
-        0.011359999,
-        1
-       ],
-       [
-        0.011407999,
-        1
-       ],
-       [
-        0.011567999,
-        1
-       ],
-       [
-        0.011719999,
-        1
-       ],
-       [
-        0.011847999,
-        1
-       ],
-       [
-        0.011887999,
-        1
-       ],
-       [
-        0.012215999,
-        1
-       ],
-       [
-        0.012247999,
-        1
-       ],
-       [
-        0.012327999,
-        1
-       ],
-       [
-        0.012367999,
-        1
-       ],
-       [
-        0.012535999,
-        1
-       ],
-       [
-        0.012687999,
-        1
-       ],
-       [
-        0.012807999,
-        1
-       ],
-       [
-        0.012839999,
-        1
-       ],
-       [
-        0.013127999,
-        1
-       ],
-       [
-        0.013231999,
-        1
-       ],
-       [
-        0.013287999,
-        1
-       ],
-       [
-        0.013319999,
-        1
-       ],
-       [
-        0.013495999,
-        1
-       ],
-       [
-        0.013623999,
-        1
-       ],
-       [
-        0.013775999,
-        1
-       ],
-       [
-        0.013791999,
-        1
-       ],
-       [
-        0.014095999,
-        1
-       ],
-       [
-        0.014191999,
-        1
-       ],
-       [
-        0.014255999,
-        1
-       ],
-       [
-        0.014271999,
-        1
-       ],
-       [
-        0.014455999,
-        1
-       ],
-       [
-        0.014583999,
-        1
-       ],
-       [
-        0.014743999,
-        1
-       ],
-       [
-        0.014751999,
-        1
-       ],
-       [
-        0.015055999,
-        1
-       ],
-       [
-        0.015167999,
-        1
-       ],
-       [
-        0.015199999,
-        1
-       ],
-       [
-        0.015215999,
-        1
-       ],
-       [
-        0.015415999,
-        1
-       ],
-       [
-        0.015535999,
-        1
-       ],
-       [
-        0.015687999,
-        1
-       ],
-       [
-        0.015703999,
-        1
-       ],
-       [
-        0.015967999,
-        1
-       ],
-       [
-        0.016127999,
-        1
-       ],
-       [
-        0.016135999,
-        1
-       ],
-       [
-        0.016183999,
-        1
-       ],
-       [
-        0.016375999,
-        1
-       ],
-       [
-        0.016479999,
-        1
-       ],
-       [
-        0.016607999,
-        1
-       ],
-       [
-        0.016671999,
-        1
-       ],
-       [
-        0.016927999,
-        1
-       ],
-       [
-        0.017055999,
-        1
-       ],
-       [
-        0.017103999,
-        1
-       ],
-       [
-        0.017135999,
-        1
-       ],
-       [
-        0.017343999,
-        1
-       ],
-       [
-        0.017439999,
-        1
-       ],
-       [
-        0.017551999,
-        1
-       ],
-       [
-        0.017631999,
-        1
-       ],
-       [
-        0.017839999,
-        1
-       ],
-       [
-        0.017887999,
-        1
-       ],
-       [
-        0.017983999,
-        1
-       ],
-       [
-        0.018111999,
-        1
-       ],
-       [
-        0.018319999,
-        1
-       ],
-       [
-        0.018383999,
-        1
-       ],
-       [
-        0.018495999,
-        1
-       ],
-       [
-        0.018591999,
-        1
-       ],
-       [
-        0.018831999,
-        2
-       ],
-       [
-        0.018943999,
-        1
-       ],
-       [
-        0.019071999,
-        1
-       ],
-       [
-        0.019279999,
-        1
-       ],
-       [
-        0.019343999,
-        1
-       ],
-       [
-        0.019455999,
-        1
-       ],
-       [
-        0.019551999,
-        1
-       ],
-       [
-        0.019791999,
-        1
-       ],
-       [
-        0.019807999,
-        1
-       ],
-       [
-        0.019887999,
-        1
-       ],
-       [
-        0.019983999,
-        1
-       ],
-       [
-        0.020239999,
-        1
-       ],
-       [
-        0.020303999,
-        1
-       ],
-       [
-        0.020415999,
-        1
-       ],
-       [
-        0.020495999,
-        1
-       ],
-       [
-        0.020751999,
-        1
-       ],
-       [
-        0.020767999,
-        1
-       ],
-       [
-        0.020847999,
-        1
-       ],
-       [
-        0.020959999,
-        1
-       ],
-       [
-        0.021215999,
-        1
-       ],
-       [
-        0.021263999,
-        1
-       ],
-       [
-        0.021375999,
-        1
-       ],
-       [
-        0.021471999,
-        1
-       ],
-       [
-        0.021695999,
-        1
-       ],
-       [
-        0.021727999,
-        1
-       ],
-       [
-        0.021791999,
-        1
-       ],
-       [
-        0.021919999,
-        1
-       ],
-       [
-        0.022175999,
-        1
-       ],
-       [
-        0.022223999,
-        1
-       ],
-       [
-        0.022319999,
-        1
-       ],
-       [
-        0.022431999,
-        1
-       ],
-       [
-        0.022655999,
-        1
-       ],
-       [
-        0.022703999,
-        1
-       ],
-       [
-        0.022735999,
-        1
-       ],
-       [
-        0.022895999,
-        1
-       ],
-       [
-        0.023135999,
-        1
-       ],
-       [
-        0.023183999,
-        1
-       ],
-       [
-        0.023263999,
-        1
-       ],
-       [
-        0.023407999,
-        1
-       ],
-       [
-        0.023615999,
-        1
-       ],
-       [
-        0.023631999,
-        1
-       ],
-       [
-        0.023679999,
-        1
-       ],
-       [
-        0.023855999,
-        1
-       ],
-       [
-        0.024079999,
-        1
-       ],
-       [
-        0.024127999,
-        1
-       ],
-       [
-        0.024207999,
-        1
-       ],
-       [
-        0.024383999,
-        1
-       ],
-       [
-        0.024511999,
-        1
-       ],
-       [
-        0.024607999,
-        1
-       ],
-       [
-        0.024623999,
-        1
-       ],
-       [
-        0.024831999,
-        1
-       ],
-       [
-        0.025071999,
-        1
-       ],
-       [
-        0.025087999,
-        1
-       ],
-       [
-        0.025151999,
-        1
-       ],
-       [
-        0.025343999,
-        1
-       ],
-       [
-        0.025455999,
-        1
-       ],
-       [
-        0.025567999,
-        1
-       ],
-       [
-        0.025583999,
-        1
-       ],
-       [
-        0.025807999,
-        1
-       ],
-       [
-        0.025999999,
-        2
-       ],
-       [
-        0.026095999,
-        1
-       ],
-       [
-        0.026319999,
-        1
-       ],
-       [
-        0.026415999,
-        1
-       ],
-       [
-        0.026511999,
-        1
-       ],
-       [
-        0.026543999,
-        1
-       ],
-       [
-        0.026767999,
-        1
-       ],
-       [
-        0.026943999,
-        2
-       ],
-       [
-        0.027055999,
-        1
-       ],
-       [
-        0.027279999,
-        1
-       ],
-       [
-        0.027359999,
-        1
-       ],
-       [
-        0.027455999,
-        1
-       ],
-       [
-        0.027519999,
-        1
-       ],
-       [
-        0.027727999,
-        1
-       ],
-       [
-        0.027903999,
-        1
-       ],
-       [
-        0.027919999,
-        1
-       ],
-       [
-        0.027983999,
-        1
-       ],
-       [
-        0.028255999,
-        1
-       ],
-       [
-        0.028319999,
-        1
-       ],
-       [
-        0.028399999,
-        1
-       ],
-       [
-        0.028479999,
-        1
-       ],
-       [
-        0.028687999,
-        1
-       ],
-       [
-        0.028847999,
-        1
-       ],
-       [
-        0.028879999,
-        1
-       ],
-       [
-        0.028927999,
-        1
-       ],
-       [
-        0.029215999,
-        1
-       ],
-       [
-        0.029263999,
-        1
-       ],
-       [
-        0.029359999,
-        1
-       ],
-       [
-        0.029439999,
-        1
-       ],
-       [
-        0.029631999,
-        1
-       ],
-       [
-        0.029807999,
-        1
-       ],
-       [
-        0.029855999,
-        1
-       ],
-       [
-        0.029871999,
-        1
-       ],
-       [
-        0.030143999,
-        1
-       ],
-       [
-        0.030223999,
-        1
-       ],
-       [
-        0.030287999,
-        1
-       ],
-       [
-        0.030399999,
-        1
-       ],
-       [
-        0.030591999,
-        1
-       ],
-       [
-        0.030751999,
-        1
-       ],
-       [
-        0.030831999,
-        2
-       ],
-       [
-        0.031119999,
-        1
-       ],
-       [
-        0.031135999,
-        1
-       ],
-       [
-        0.031231999,
-        1
-       ],
-       [
-        0.031375999,
-        1
-       ],
-       [
-        0.031551999,
-        1
-       ],
-       [
-        0.031711999,
-        1
-       ],
-       [
-        0.031775999,
-        1
-       ],
-       [
-        0.031807999,
-        1
-       ],
-       [
-        0.032079999,
-        1
-       ],
-       [
-        0.032111999,
-        1
-       ],
-       [
-        0.032143999,
-        1
-       ],
-       [
-        0.032335999,
-        1
-       ],
-       [
-        0.032511999,
-        1
-       ],
-       [
-        0.032639999,
-        1
-       ],
-       [
-        0.032719999,
-        1
-       ],
-       [
-        0.032767999,
-        1
-       ],
-       [
-        0.032991999,
-        1
-       ],
-       [
-        0.033055999,
-        1
-       ],
-       [
-        0.033087999,
-        1
-       ],
-       [
-        0.033311999,
-        1
-       ],
-       [
-        0.033503999,
-        1
-       ],
-       [
-        0.033599999,
-        1
-       ],
-       [
-        0.033631999,
-        1
-       ],
-       [
-        0.033759999,
-        1
-       ],
-       [
-        0.033983999,
-        2
-       ],
-       [
-        0.034047999,
-        1
-       ],
-       [
-        0.034303999,
-        1
-       ],
-       [
-        0.034463999,
-        1
-       ],
-       [
-        0.034559999,
-        2
-       ],
-       [
-        0.034719999,
-        1
-       ],
-       [
-        0.034943999,
-        2
-       ],
-       [
-        0.035007999,
-        1
-       ],
-       [
-        0.035263999,
-        1
-       ],
-       [
-        0.035423999,
-        1
-       ],
-       [
-        0.035519999,
-        2
-       ],
-       [
-        0.035647999,
-        1
-       ],
-       [
-        0.035903999,
-        2
-       ],
-       [
-        0.035967999,
-        1
-       ],
-       [
-        0.036223999,
-        1
-       ],
-       [
-        0.036383999,
-        1
-       ],
-       [
-        0.036447999,
-        1
-       ],
-       [
-        0.036479999,
-        1
-       ],
-       [
-        0.036607999,
-        1
-       ],
-       [
-        0.036863999,
-        2
-       ],
-       [
-        0.036927999,
-        1
-       ],
-       [
-        0.037215999,
-        1
-       ],
-       [
-        0.037343999,
-        1
-       ],
-       [
-        0.037407999,
-        1
-       ],
-       [
-        0.037439999,
-        1
-       ],
-       [
-        0.037599999,
-        1
-       ],
-       [
-        0.037823999,
-        2
-       ],
-       [
-        0.037887999,
-        1
-       ],
-       [
-        0.038143999,
-        1
-       ],
-       [
-        0.038303999,
-        1
-       ],
-       [
-        0.038367999,
-        1
-       ],
-       [
-        0.038399999,
-        1
-       ],
-       [
-        0.038559999,
-        1
-       ],
-       [
-        0.038751999,
-        1
-       ],
-       [
-        0.038783999,
-        1
-       ],
-       [
-        0.038847999,
-        1
-       ],
-       [
-        0.039103999,
-        1
-       ],
-       [
-        0.039263999,
-        2
-       ],
-       [
-        0.039359999,
-        1
-       ],
-       [
-        0.039519999,
-        1
-       ],
-       [
-        0.039711999,
-        1
-       ],
-       [
-        0.039743999,
-        1
-       ],
-       [
-        0.039807999,
-        1
-       ],
-       [
-        0.040063999,
-        1
-       ],
-       [
-        0.040223999,
-        2
-       ],
-       [
-        0.040319999,
-        1
-       ],
-       [
-        0.040479999,
-        1
-       ],
-       [
-        0.040639999,
-        2
-       ],
-       [
-        0.040735999,
-        1
-       ],
-       [
-        0.040991999,
-        1
-       ],
-       [
-        0.041119999,
-        2
-       ],
-       [
-        0.041279999,
-        1
-       ],
-       [
-        0.041471999,
-        1
-       ],
-       [
-        0.041599999,
-        2
-       ],
-       [
-        0.041663999,
-        1
-       ],
-       [
-        0.041983999,
-        1
-       ],
-       [
-        0.042079999,
-        2
-       ],
-       [
-        0.042239999,
-        1
-       ],
-       [
-        0.042431999,
-        1
-       ],
-       [
-        0.042559999,
-        2
-       ],
-       [
-        0.042623999,
-        1
-       ],
-       [
-        0.042943999,
-        1
-       ],
-       [
-        0.043007999,
-        1
-       ],
-       [
-        0.043039999,
-        1
-       ],
-       [
-        0.043135999,
-        1
-       ],
-       [
-        0.043391999,
-        1
-       ],
-       [
-        0.043487999,
-        2
-       ],
-       [
-        0.043583999,
-        1
-       ],
-       [
-        0.043903999,
-        1
-       ],
-       [
-        0.043967999,
-        1
-       ],
-       [
-        0.043999999,
-        1
-       ],
-       [
-        0.044095999,
-        1
-       ],
-       [
-        0.044383999,
-        1
-       ],
-       [
-        0.044447999,
-        2
-       ],
-       [
-        0.044511999,
-        1
-       ],
-       [
-        0.044895999,
-        1
-       ],
-       [
-        0.044927999,
-        2
-       ],
-       [
-        0.045023999,
-        1
-       ],
-       [
-        0.045343999,
-        1
-       ],
-       [
-        0.045407999,
-        2
-       ],
-       [
-        0.045439999,
-        1
-       ],
-       [
-        0.045855999,
-        1
-       ],
-       [
-        0.045887999,
-        2
-       ],
-       [
-        0.045983999,
-        1
-       ],
-       [
-        0.046303999,
-        1
-       ],
-       [
-        0.046367999,
-        3
-       ],
-       [
-        0.046847999,
-        3
-       ],
-       [
-        0.046911999,
-        1
-       ],
-       [
-        0.047263999,
-        1
-       ],
-       [
-        0.047295999,
-        2
-       ],
-       [
-        0.047327999,
-        1
-       ],
-       [
-        0.047775999,
-        2
-       ],
-       [
-        0.047807999,
-        1
-       ],
-       [
-        0.047839999,
-        1
-       ],
-       [
-        0.048223999,
-        1
-       ],
-       [
-        0.048255999,
-        2
-       ],
-       [
-        0.048287999,
-        1
-       ],
-       [
-        0.048703999,
-        1
-       ],
-       [
-        0.048735999,
-        3
-       ],
-       [
-        0.049151999,
-        2
-       ],
-       [
-        0.049183999,
-        1
-       ],
-       [
-        0.049247999,
-        1
-       ],
-       [
-        0.049567999,
-        2
-       ],
-       [
-        0.049599999,
-        1
-       ],
-       [
-        0.049631999,
-        1
-       ],
-       [
-        0.049951999,
-        1
-       ],
-       [
-        0.049983999,
-        1
-       ],
-       [
-        0.050015999,
-        2
-       ]
-      ],
-      "fromSend": [
-       [
-        9.99e-07,
-        2
-       ],
-       [
-        1.2999e-05,
-        1
-       ],
-       [
-        1.8999e-05,
-        3
-       ],
-       [
-        1.9999e-05,
-        3
-       ],
-       [
-        2.0999e-05,
-        4
-       ],
-       [
-        2.1999e-05,
-        1
-       ],
-       [
-        2.3999e-05,
-        17
-       ],
-       [
-        2.4999e-05,
-        26
-       ],
-       [
-        2.5999e-05,
-        10
-       ],
-       [
-        2.6999e-05,
-        7
-       ],
-       [
-        2.7999e-05,
-        9
-       ],
-       [
-        2.8999e-05,
-        12
-       ],
-       [
-        2.9999e-05,
-        21
-       ],
-       [
-        3.0999e-05,
-        15
-       ],
-       [
-        3.1999e-05,
-        33
-       ],
-       [
-        3.2999e-05,
-        23
-       ],
-       [
-        3.3999e-05,
-        15
-       ],
-       [
-        3.4999e-05,
-        12
-       ],
-       [
-        3.5999e-05,
-        10
-       ],
-       [
-        3.6999e-05,
-        27
-       ],
-       [
-        3.7999e-05,
-        22
-       ],
-       [
-        3.8999e-05,
-        36
-       ],
-       [
-        3.9999e-05,
-        33
-       ],
-       [
-        4.0999e-05,
-        46
-       ],
-       [
-        4.1999e-05,
-        25
-       ],
-       [
-        4.2999e-05,
-        24
-       ],
-       [
-        4.3999e-05,
-        10
-       ],
-       [
-        4.4999e-05,
-        12
-       ],
-       [
-        4.5999e-05,
-        11
-       ],
-       [
-        4.6999e-05,
-        4
-       ],
-       [
-        4.7999e-05,
-        15
-       ],
-       [
-        4.8999e-05,
-        6
-       ],
-       [
-        4.9999e-05,
-        11
-       ],
-       [
-        5.0999e-05,
-        6
-       ],
-       [
-        5.1999e-05,
-        7
-       ],
-       [
-        5.2999e-05,
-        7
-       ],
-       [
-        5.3999e-05,
-        20
-       ],
-       [
-        5.4999e-05,
-        15
-       ],
-       [
-        5.5999e-05,
-        14
-       ],
-       [
-        5.6999e-05,
-        23
-       ],
-       [
-        5.7999e-05,
-        26
-       ],
-       [
-        5.8999e-05,
-        21
-       ],
-       [
-        5.9999e-05,
-        27
-       ],
-       [
-        6.0999e-05,
-        21
-       ],
-       [
-        6.1999e-05,
-        26
-       ],
-       [
-        6.2999e-05,
-        28
-       ],
-       [
-        6.3999e-05,
-        30
-       ],
-       [
-        6.4999e-05,
-        39
-       ],
-       [
-        6.5999e-05,
-        60
-       ],
-       [
-        6.6999e-05,
-        42
-       ],
-       [
-        6.7999e-05,
-        63
-       ],
-       [
-        6.8999e-05,
-        57
-       ],
-       [
-        6.9999e-05,
-        66
-       ],
-       [
-        7.0999e-05,
-        85
-       ],
-       [
-        7.1999e-05,
-        80
-       ],
-       [
-        7.2999e-05,
-        85
-       ],
-       [
-        7.3999e-05,
-        97
-       ],
-       [
-        7.4999e-05,
-        99
-       ],
-       [
-        7.5999e-05,
-        109
-       ],
-       [
-        7.6999e-05,
-        107
-       ],
-       [
-        7.7999e-05,
-        105
-       ],
-       [
-        7.8999e-05,
-        110
-       ],
-       [
-        7.9999e-05,
-        105
-       ],
-       [
-        8.0999e-05,
-        109
-       ],
-       [
-        8.1999e-05,
-        120
-       ],
-       [
-        8.2999e-05,
-        118
-       ],
-       [
-        8.3999e-05,
-        127
-       ],
-       [
-        8.4999e-05,
-        135
-       ],
-       [
-        8.5999e-05,
-        139
-       ],
-       [
-        8.6999e-05,
-        122
-       ],
-       [
-        8.7999e-05,
-        102
-       ],
-       [
-        8.8999e-05,
-        115
-       ],
-       [
-        8.9999e-05,
-        102
-       ],
-       [
-        9.0999e-05,
-        110
-       ],
-       [
-        9.1999e-05,
-        107
-       ],
-       [
-        9.2999e-05,
-        89
-       ],
-       [
-        9.3999e-05,
-        80
-       ],
-       [
-        9.4999e-05,
-        79
-       ],
-       [
-        9.5999e-05,
-        65
-       ],
-       [
-        9.6999e-05,
-        58
-       ],
-       [
-        9.7999e-05,
-        77
-       ],
-       [
-        9.8999e-05,
-        55
-       ],
-       [
-        9.9999e-05,
-        45
-       ],
-       [
-        0.000100999,
-        56
-       ],
-       [
-        0.000101999,
-        49
-       ],
-       [
-        0.000102999,
-        57
-       ],
-       [
-        0.000103999,
-        60
-       ],
-       [
-        0.000104999,
-        61
-       ],
-       [
-        0.000105999,
-        54
-       ],
-       [
-        0.000106999,
-        50
-       ],
-       [
-        0.000107999,
-        48
-       ],
-       [
-        0.000108999,
-        67
-       ],
-       [
-        0.000109999,
-        69
-       ],
-       [
-        0.000110999,
-        52
-       ],
-       [
-        0.000111999,
-        68
-       ],
-       [
-        0.000112999,
-        61
-       ],
-       [
-        0.000113999,
-        46
-       ],
-       [
-        0.000114999,
-        62
-       ],
-       [
-        0.000115999,
-        70
-       ],
-       [
-        0.000116999,
-        49
-       ],
-       [
-        0.000117999,
-        66
-       ],
-       [
-        0.000118999,
-        47
-       ],
-       [
-        0.000119999,
-        49
-       ],
-       [
-        0.000120999,
-        51
-       ],
-       [
-        0.000121999,
-        44
-       ],
-       [
-        0.000122999,
-        53
-       ],
-       [
-        0.000123999,
-        46
-       ],
-       [
-        0.000124999,
-        50
-       ],
-       [
-        0.000125999,
-        54
-       ],
-       [
-        0.000126999,
-        54
-       ],
-       [
-        0.000127999,
-        41
-       ],
-       [
-        0.000128999,
-        58
-       ],
-       [
-        0.000129999,
-        44
-       ],
-       [
-        0.000130999,
-        52
-       ],
-       [
-        0.000131999,
-        49
-       ],
-       [
-        0.000132999,
-        42
-       ],
-       [
-        0.000133999,
-        45
-       ],
-       [
-        0.000134999,
-        46
-       ],
-       [
-        0.000135999,
-        50
-       ],
-       [
-        0.000136999,
-        40
-       ],
-       [
-        0.000137999,
-        54
-       ],
-       [
-        0.000138999,
-        37
-       ],
-       [
-        0.000139999,
-        46
-       ],
-       [
-        0.000140999,
-        32
-       ],
-       [
-        0.000141999,
-        50
-       ],
-       [
-        0.000142999,
-        33
-       ],
-       [
-        0.000143999,
-        42
-       ],
-       [
-        0.000144999,
-        42
-       ],
-       [
-        0.000145999,
-        40
-       ],
-       [
-        0.000146999,
-        34
-       ],
-       [
-        0.000147999,
-        30
-       ],
-       [
-        0.000148999,
-        40
-       ],
-       [
-        0.000149999,
-        40
-       ],
-       [
-        0.000150999,
-        30
-       ],
-       [
-        0.000151999,
-        30
-       ],
-       [
-        0.000152999,
-        33
-       ],
-       [
-        0.000153999,
-        39
-       ],
-       [
-        0.000154999,
-        43
-       ],
-       [
-        0.000155999,
-        33
-       ],
-       [
-        0.000156999,
-        31
-       ],
-       [
-        0.000157999,
-        36
-       ],
-       [
-        0.000158999,
-        28
-       ],
-       [
-        0.000159999,
-        32
-       ],
-       [
-        0.000160999,
-        39
-       ],
-       [
-        0.000161999,
-        32
-       ],
-       [
-        0.000162999,
-        33
-       ],
-       [
-        0.000163999,
-        26
-       ],
-       [
-        0.000164999,
-        41
-       ],
-       [
-        0.000165999,
-        25
-       ],
-       [
-        0.000166999,
-        28
-       ],
-       [
-        0.000167999,
-        33
-       ],
-       [
-        0.000168999,
-        29
-       ],
-       [
-        0.000169999,
-        39
-       ],
-       [
-        0.000170999,
-        22
-       ],
-       [
-        0.000171999,
-        30
-       ],
-       [
-        0.000172999,
-        20
-       ],
-       [
-        0.000173999,
-        26
-       ],
-       [
-        0.000174999,
-        24
-       ],
-       [
-        0.000175999,
-        23
-       ],
-       [
-        0.000176999,
-        17
-       ],
-       [
-        0.000177999,
-        23
-       ],
-       [
-        0.000178999,
-        24
-       ],
-       [
-        0.000179999,
-        19
-       ],
-       [
-        0.000180999,
-        15
-       ],
-       [
-        0.000181999,
-        12
-       ],
-       [
-        0.000182999,
-        27
-       ],
-       [
-        0.000183999,
-        10
-       ],
-       [
-        0.000184999,
-        12
-       ],
-       [
-        0.000185999,
-        16
-       ],
-       [
-        0.000186999,
-        19
-       ],
-       [
-        0.000187999,
-        14
-       ],
-       [
-        0.000188999,
-        14
-       ],
-       [
-        0.000189999,
-        13
-       ],
-       [
-        0.000190999,
-        16
-       ],
-       [
-        0.000191999,
-        13
-       ],
-       [
-        0.000192999,
-        12
-       ],
-       [
-        0.000193999,
-        20
-       ],
-       [
-        0.000194999,
-        14
-       ],
-       [
-        0.000195999,
-        9
-       ],
-       [
-        0.000196999,
-        17
-       ],
-       [
-        0.000197999,
-        9
-       ],
-       [
-        0.000198999,
-        7
-       ],
-       [
-        0.000199999,
-        7
-       ],
-       [
-        0.000200999,
-        7
-       ],
-       [
-        0.000201999,
-        13
-       ],
-       [
-        0.000202999,
-        5
-       ],
-       [
-        0.000203999,
-        5
-       ],
-       [
-        0.000204999,
-        3
-       ],
-       [
-        0.000205999,
-        9
-       ],
-       [
-        0.000206999,
-        8
-       ],
-       [
-        0.000207999,
-        6
-       ],
-       [
-        0.000208999,
-        13
-       ],
-       [
-        0.000209999,
-        14
-       ],
-       [
-        0.000210999,
-        3
-       ],
-       [
-        0.000211999,
-        4
-       ],
-       [
-        0.000212999,
-        11
-       ],
-       [
-        0.000213999,
-        7
-       ],
-       [
-        0.000214999,
-        5
-       ],
-       [
-        0.000215999,
-        4
-       ],
-       [
-        0.000216999,
-        7
-       ],
-       [
-        0.000217999,
-        2
-       ],
-       [
-        0.000218999,
-        4
-       ],
-       [
-        0.000219999,
-        4
-       ],
-       [
-        0.000220999,
-        3
-       ],
-       [
-        0.000221999,
-        4
-       ],
-       [
-        0.000222999,
-        4
-       ],
-       [
-        0.000223999,
-        10
-       ],
-       [
-        0.000225999,
-        3
-       ],
-       [
-        0.000226999,
-        7
-       ],
-       [
-        0.000227999,
-        4
-       ],
-       [
-        0.000228999,
-        4
-       ],
-       [
-        0.000229999,
-        1
-       ],
-       [
-        0.000230999,
-        3
-       ],
-       [
-        0.000231999,
-        3
-       ],
-       [
-        0.000232999,
-        1
-       ],
-       [
-        0.000233999,
-        1
-       ],
-       [
-        0.000234999,
-        4
-       ],
-       [
-        0.000235999,
-        4
-       ],
-       [
-        0.000236999,
-        1
-       ],
-       [
-        0.000238999,
-        2
-       ],
-       [
-        0.000240999,
-        1
-       ],
-       [
-        0.000241999,
-        1
-       ],
-       [
-        0.000242999,
-        3
-       ],
-       [
-        0.000243999,
-        3
-       ],
-       [
-        0.000245999,
-        1
-       ],
-       [
-        0.000246999,
-        1
-       ],
-       [
-        0.000247999,
-        3
-       ],
-       [
-        0.000249999,
-        2
-       ],
-       [
-        0.000250999,
-        2
-       ],
-       [
-        0.000251999,
-        1
-       ],
-       [
-        0.000252999,
-        1
-       ],
-       [
-        0.000254999,
-        2
-       ],
-       [
-        0.000255999,
-        1
-       ],
-       [
-        0.000256999,
-        2
-       ],
-       [
-        0.000257999,
-        3
-       ],
-       [
-        0.000258999,
-        2
-       ],
-       [
-        0.000260999,
-        1
-       ],
-       [
-        0.000262999,
-        1
-       ],
-       [
-        0.000263999,
-        3
-       ],
-       [
-        0.000264999,
-        2
-       ],
-       [
-        0.000265999,
-        1
-       ],
-       [
-        0.000267999,
-        1
-       ],
-       [
-        0.000268999,
-        3
-       ],
-       [
-        0.000271999,
-        1
-       ],
-       [
-        0.000275999,
-        1
-       ],
-       [
-        0.000276999,
-        1
-       ],
-       [
-        0.000277999,
-        3
-       ],
-       [
-        0.000278999,
-        1
-       ],
-       [
-        0.000280999,
-        2
-       ],
-       [
-        0.000283999,
-        1
-       ],
-       [
-        0.000287999,
-        1
-       ],
-       [
-        0.000290999,
-        1
-       ],
-       [
-        0.000304999,
-        2
-       ],
-       [
-        0.000305999,
-        1
-       ],
-       [
-        0.000308999,
-        1
-       ],
-       [
-        0.000312999,
-        1
-       ],
-       [
-        0.000317999,
-        1
-       ],
-       [
-        0.000322999,
-        1
-       ],
-       [
-        0.000326999,
-        1
-       ],
-       [
-        0.000334999,
-        1
-       ],
-       [
-        0.000337999,
-        1
-       ],
-       [
-        0.000350999,
+        0.000357999,
         1
        ],
        [
@@ -4655,15 +1419,19 @@
         1
        ],
        [
-        0.000364999,
+        0.000363999,
         1
        ],
        [
-        0.000375999,
+        0.000371999,
         1
        ],
        [
-        0.000386999,
+        0.000378999,
+        1
+       ],
+       [
+        0.000379999,
         1
        ],
        [
@@ -4675,15 +1443,11 @@
         1
        ],
        [
-        0.000394999,
-        2
-       ],
-       [
-        0.000406999,
+        0.000400999,
         1
        ],
        [
-        0.000410999,
+        0.000409999,
         1
        ],
        [
@@ -4691,63 +1455,135 @@
         1
        ],
        [
-        0.000436999,
+        0.000424999,
+        2
+       ],
+       [
+        0.000445999,
         1
        ],
        [
-        0.000473999,
+        0.000446999,
         1
        ],
        [
-        0.000490999,
+        0.000449999,
         1
        ],
        [
-        0.000493999,
+        0.000469999,
         1
        ],
        [
-        0.000517999,
+        0.000470999,
         1
        ],
        [
-        0.000519999,
+        0.000486999,
         1
        ],
        [
-        0.000526999,
+        0.000510999,
         1
        ],
        [
-        0.000531999,
+        0.000515999,
         1
        ],
        [
-        0.000590999,
+        0.000537999,
         1
        ],
        [
-        0.000619999,
+        0.000547999,
         1
        ],
        [
-        0.000634999,
+        0.000553999,
         1
        ],
        [
-        0.000664999,
+        0.000557999,
         1
        ],
        [
-        0.000689999,
+        0.000564999,
         1
        ],
        [
-        0.000734999,
+        0.000573999,
         1
        ],
        [
-        0.000738999,
+        0.000574999,
+        1
+       ],
+       [
+        0.000580999,
+        1
+       ],
+       [
+        0.000593999,
+        1
+       ],
+       [
+        0.000600999,
+        1
+       ],
+       [
+        0.000606999,
+        1
+       ],
+       [
+        0.000610999,
+        1
+       ],
+       [
+        0.000620999,
+        1
+       ],
+       [
+        0.000672999,
+        1
+       ],
+       [
+        0.000682999,
+        2
+       ],
+       [
+        0.000688999,
+        1
+       ],
+       [
+        0.000693999,
+        1
+       ],
+       [
+        0.000715999,
+        1
+       ],
+       [
+        0.000796999,
+        1
+       ],
+       [
+        0.000820999,
+        1
+       ],
+       [
+        0.000832999,
+        1
+       ],
+       [
+        0.000833999,
+        1
+       ],
+       [
+        0.000836999,
+        1
+       ],
+       [
+        0.000839999,
         1
        ],
        [
@@ -4755,55 +1591,163 @@
         1
        ],
        [
-        0.000991999,
+        0.000933999,
         1
        ],
        [
-        0.001052999,
+        0.000955999,
         1
        ],
        [
-        0.001062999,
+        0.000989999,
         1
        ],
        [
-        0.001071999,
+        0.001049999,
         1
        ],
        [
-        0.001190999,
+        0.001065999,
         1
        ],
        [
-        0.001195999,
+        0.001067999,
         1
        ],
        [
-        0.001204999,
+        0.001079999,
         1
        ],
        [
-        0.001219999,
+        0.001080999,
         1
        ],
        [
-        0.001697999,
+        0.001123999,
         1
        ],
        [
-        0.001823999,
+        0.001173999,
         1
        ],
        [
-        0.001840999,
+        0.001225999,
         1
        ],
        [
-        0.002042999,
+        0.001228999,
         1
        ],
        [
-        0.002221999,
+        0.001229999,
+        1
+       ],
+       [
+        0.001290999,
+        1
+       ],
+       [
+        0.001294999,
+        1
+       ],
+       [
+        0.001313999,
+        1
+       ],
+       [
+        0.001360999,
+        1
+       ],
+       [
+        0.001493999,
+        1
+       ],
+       [
+        0.001499999,
+        1
+       ],
+       [
+        0.001506999,
+        1
+       ],
+       [
+        0.001515999,
+        1
+       ],
+       [
+        0.001530999,
+        1
+       ],
+       [
+        0.001532999,
+        1
+       ],
+       [
+        0.001539999,
+        1
+       ],
+       [
+        0.001578999,
+        1
+       ],
+       [
+        0.001646999,
+        1
+       ],
+       [
+        0.001653999,
+        1
+       ],
+       [
+        0.001654999,
+        1
+       ],
+       [
+        0.001725999,
+        1
+       ],
+       [
+        0.001736999,
+        1
+       ],
+       [
+        0.001757999,
+        1
+       ],
+       [
+        0.001833999,
+        1
+       ],
+       [
+        0.001875999,
+        1
+       ],
+       [
+        0.001899999,
+        1
+       ],
+       [
+        0.001955999,
+        1
+       ],
+       [
+        0.002034999,
+        1
+       ],
+       [
+        0.002055999,
+        1
+       ],
+       [
+        0.002127999,
+        1
+       ],
+       [
+        0.002193999,
+        1
+       ],
+       [
+        0.002195999,
         1
        ],
        [
@@ -4811,86 +1755,2664 @@
         1
        ],
        [
-        0.002253999,
+        0.002227999,
         1
        ],
        [
-        0.002325999,
+        0.002241999,
         1
        ],
        [
-        0.002533999,
+        0.002249999,
         1
        ],
        [
-        0.002673999,
+        0.002335999,
         1
        ],
        [
-        0.002705999,
+        0.002449999,
         1
        ],
        [
-        0.003029999,
+        0.002461999,
         1
        ],
        [
-        0.003151999,
+        0.002467999,
         1
        ],
        [
-        0.003153999,
+        0.002473999,
         1
        ],
        [
-        0.003603999,
+        0.002487999,
         1
        ],
        [
-        0.049471999,
+        0.002495999,
         1
        ],
        [
-        0.049503999,
+        0.002545999,
         1
        ],
        [
-        0.049535999,
+        0.002571999,
+        1
+       ],
+       [
+        0.002601999,
+        1
+       ],
+       [
+        0.002613999,
+        1
+       ],
+       [
+        0.002617999,
+        1
+       ],
+       [
+        0.002713999,
+        1
+       ],
+       [
+        0.002811999,
+        1
+       ],
+       [
+        0.002829999,
+        1
+       ],
+       [
+        0.002913999,
+        1
+       ],
+       [
+        0.002973999,
+        1
+       ],
+       [
+        0.002975999,
+        1
+       ],
+       [
+        0.002981999,
+        1
+       ],
+       [
+        0.003037999,
+        1
+       ],
+       [
+        0.003067999,
+        1
+       ],
+       [
+        0.003109999,
+        1
+       ],
+       [
+        0.003133999,
+        1
+       ],
+       [
+        0.003137999,
+        1
+       ],
+       [
+        0.003165999,
+        1
+       ],
+       [
+        0.003169999,
+        1
+       ],
+       [
+        0.003209999,
+        1
+       ],
+       [
+        0.003425999,
+        1
+       ],
+       [
+        0.003429999,
+        1
+       ],
+       [
+        0.003441999,
+        1
+       ],
+       [
+        0.003487999,
+        1
+       ],
+       [
+        0.003575999,
+        1
+       ],
+       [
+        0.003585999,
+        1
+       ],
+       [
+        0.003679999,
+        1
+       ],
+       [
+        0.003883999,
+        1
+       ],
+       [
+        0.003911999,
+        1
+       ],
+       [
+        0.003963999,
+        1
+       ],
+       [
+        0.004127999,
+        1
+       ],
+       [
+        0.004135999,
+        1
+       ],
+       [
+        0.004175999,
+        1
+       ],
+       [
+        0.004395999,
+        1
+       ],
+       [
+        0.004403999,
+        1
+       ],
+       [
+        0.004539999,
+        1
+       ],
+       [
+        0.004559999,
+        1
+       ],
+       [
+        0.004651999,
+        1
+       ],
+       [
+        0.004827999,
+        1
+       ],
+       [
+        0.005099999,
+        1
+       ],
+       [
+        0.005107999,
+        1
+       ],
+       [
+        0.005143999,
+        1
+       ],
+       [
+        0.005359999,
+        1
+       ],
+       [
+        0.005491999,
+        1
+       ],
+       [
+        0.005523999,
+        1
+       ],
+       [
+        0.005623999,
+        1
+       ],
+       [
+        0.005795999,
+        1
+       ],
+       [
+        0.006067999,
+        1
+       ],
+       [
+        0.006071999,
+        1
+       ],
+       [
+        0.006099999,
+        1
+       ],
+       [
+        0.006315999,
+        1
+       ],
+       [
+        0.006447999,
+        1
+       ],
+       [
+        0.006495999,
+        1
+       ],
+       [
+        0.006579999,
+        1
+       ],
+       [
+        0.006743999,
+        1
+       ],
+       [
+        0.007027999,
+        1
+       ],
+       [
+        0.007031999,
+        1
+       ],
+       [
+        0.007067999,
+        1
+       ],
+       [
+        0.007259999,
+        1
+       ],
+       [
+        0.007399999,
+        1
+       ],
+       [
+        0.007447999,
+        1
+       ],
+       [
+        0.007555999,
+        1
+       ],
+       [
+        0.007699999,
+        1
+       ],
+       [
+        0.007979999,
+        1
+       ],
+       [
+        0.007983999,
+        1
+       ],
+       [
+        0.007991999,
+        1
+       ],
+       [
+        0.008215999,
+        1
+       ],
+       [
+        0.008359999,
+        1
+       ],
+       [
+        0.008423999,
+        1
+       ],
+       [
+        0.008519999,
+        1
+       ],
+       [
+        0.008671999,
+        1
+       ],
+       [
+        0.008935999,
+        1
+       ],
+       [
+        0.008943999,
+        1
+       ],
+       [
+        0.008967999,
+        1
+       ],
+       [
+        0.009183999,
+        1
+       ],
+       [
+        0.009311999,
+        1
+       ],
+       [
+        0.009383999,
+        1
+       ],
+       [
+        0.009479999,
+        1
+       ],
+       [
+        0.009631999,
+        1
+       ],
+       [
+        0.009887999,
+        1
+       ],
+       [
+        0.009895999,
+        1
+       ],
+       [
+        0.009943999,
+        1
+       ],
+       [
+        0.010151999,
+        1
+       ],
+       [
+        0.010255999,
+        1
+       ],
+       [
+        0.010359999,
+        1
+       ],
+       [
+        0.010455999,
+        1
+       ],
+       [
+        0.010591999,
+        1
+       ],
+       [
+        0.010847999,
+        1
+       ],
+       [
+        0.010871999,
+        1
+       ],
+       [
+        0.010911999,
+        1
+       ],
+       [
+        0.011103999,
+        1
+       ],
+       [
+        0.011207999,
+        1
+       ],
+       [
+        0.011327999,
+        1
+       ],
+       [
+        0.011423999,
+        1
+       ],
+       [
+        0.011551999,
+        1
+       ],
+       [
+        0.011799999,
+        1
+       ],
+       [
+        0.011847999,
+        1
+       ],
+       [
+        0.011879999,
+        1
+       ],
+       [
+        0.012071999,
+        1
+       ],
+       [
+        0.012167999,
+        1
+       ],
+       [
+        0.012295999,
+        1
+       ],
+       [
+        0.012391999,
+        1
+       ],
+       [
+        0.012511999,
+        1
+       ],
+       [
+        0.012743999,
+        1
+       ],
+       [
+        0.012815999,
+        1
+       ],
+       [
+        0.012839999,
+        1
+       ],
+       [
+        0.012999999,
+        1
+       ],
+       [
+        0.013119999,
+        1
+       ],
+       [
+        0.013263999,
+        1
+       ],
+       [
+        0.013359999,
+        1
+       ],
+       [
+        0.013479999,
+        1
+       ],
+       [
+        0.013695999,
+        1
+       ],
+       [
+        0.013783999,
+        1
+       ],
+       [
+        0.013815999,
+        1
+       ],
+       [
+        0.013967999,
+        1
+       ],
+       [
+        0.014071999,
+        1
+       ],
+       [
+        0.014239999,
+        1
+       ],
+       [
+        0.014327999,
+        1
+       ],
+       [
+        0.014447999,
+        1
+       ],
+       [
+        0.014655999,
+        1
+       ],
+       [
+        0.014751999,
+        1
+       ],
+       [
+        0.014775999,
+        1
+       ],
+       [
+        0.014935999,
+        1
+       ],
+       [
+        0.015031999,
+        1
+       ],
+       [
+        0.015207999,
+        1
+       ],
+       [
+        0.015287999,
+        1
+       ],
+       [
+        0.015415999,
+        1
+       ],
+       [
+        0.015607999,
+        1
+       ],
+       [
+        0.015719999,
+        1
+       ],
+       [
+        0.015743999,
+        1
+       ],
+       [
+        0.015895999,
+        1
+       ],
+       [
+        0.015991999,
+        1
+       ],
+       [
+        0.016175999,
+        1
+       ],
+       [
+        0.016255999,
+        1
+       ],
+       [
+        0.016375999,
+        1
+       ],
+       [
+        0.016559999,
+        1
+       ],
+       [
+        0.016703999,
+        1
+       ],
+       [
+        0.016719999,
+        1
+       ],
+       [
+        0.016863999,
+        1
+       ],
+       [
+        0.016959999,
+        1
+       ],
+       [
+        0.017151999,
+        1
+       ],
+       [
+        0.017231999,
+        1
+       ],
+       [
+        0.017343999,
+        1
+       ],
+       [
+        0.017519999,
+        1
+       ],
+       [
+        0.017663999,
+        1
+       ],
+       [
+        0.017679999,
+        1
+       ],
+       [
+        0.017823999,
+        1
+       ],
+       [
+        0.017903999,
+        1
+       ],
+       [
+        0.018111999,
+        1
+       ],
+       [
+        0.018207999,
+        1
+       ],
+       [
+        0.018303999,
+        1
+       ],
+       [
+        0.018479999,
+        1
+       ],
+       [
+        0.018639999,
+        1
+       ],
+       [
+        0.018655999,
+        1
+       ],
+       [
+        0.018783999,
+        1
+       ],
+       [
+        0.018863999,
+        1
+       ],
+       [
+        0.019087999,
+        1
+       ],
+       [
+        0.019167999,
+        1
+       ],
+       [
+        0.019263999,
+        1
+       ],
+       [
+        0.019439999,
+        1
+       ],
+       [
+        0.019599999,
+        1
+       ],
+       [
+        0.019631999,
+        1
+       ],
+       [
+        0.019743999,
+        1
+       ],
+       [
+        0.019823999,
+        1
+       ],
+       [
+        0.020047999,
+        1
+       ],
+       [
+        0.020143999,
+        1
+       ],
+       [
+        0.020223999,
+        1
+       ],
+       [
+        0.020399999,
+        1
+       ],
+       [
+        0.020559999,
+        1
+       ],
+       [
+        0.020591999,
+        1
+       ],
+       [
+        0.020719999,
+        1
+       ],
+       [
+        0.020783999,
+        1
+       ],
+       [
+        0.020991999,
+        1
+       ],
+       [
+        0.021087999,
+        1
+       ],
+       [
+        0.021199999,
+        1
+       ],
+       [
+        0.021359999,
+        1
+       ],
+       [
+        0.021519999,
+        1
+       ],
+       [
+        0.021535999,
+        1
+       ],
+       [
+        0.021663999,
+        1
+       ],
+       [
+        0.021743999,
+        1
+       ],
+       [
+        0.021951999,
+        1
+       ],
+       [
+        0.022063999,
+        1
+       ],
+       [
+        0.022159999,
+        1
+       ],
+       [
+        0.022303999,
+        1
+       ],
+       [
+        0.022479999,
+        1
+       ],
+       [
+        0.022511999,
+        1
+       ],
+       [
+        0.022639999,
+        1
+       ],
+       [
+        0.022719999,
+        1
+       ],
+       [
+        0.022927999,
+        1
+       ],
+       [
+        0.023039999,
+        1
+       ],
+       [
+        0.023103999,
+        1
+       ],
+       [
+        0.023279999,
+        1
+       ],
+       [
+        0.023439999,
+        1
+       ],
+       [
+        0.023487999,
+        1
+       ],
+       [
+        0.023599999,
+        1
+       ],
+       [
+        0.023679999,
+        1
+       ],
+       [
+        0.023887999,
+        1
+       ],
+       [
+        0.023999999,
+        1
+       ],
+       [
+        0.024063999,
+        1
+       ],
+       [
+        0.024239999,
+        1
+       ],
+       [
+        0.024415999,
+        1
+       ],
+       [
+        0.024447999,
+        1
+       ],
+       [
+        0.024527999,
+        1
+       ],
+       [
+        0.024623999,
+        1
+       ],
+       [
+        0.024863999,
+        1
+       ],
+       [
+        0.024975999,
+        1
+       ],
+       [
+        0.025007999,
+        1
+       ],
+       [
+        0.025183999,
+        1
+       ],
+       [
+        0.025375999,
+        1
+       ],
+       [
+        0.025423999,
+        1
+       ],
+       [
+        0.025487999,
+        1
+       ],
+       [
+        0.025599999,
+        1
+       ],
+       [
+        0.025839999,
+        1
+       ],
+       [
+        0.025935999,
+        1
+       ],
+       [
+        0.025967999,
+        1
+       ],
+       [
+        0.026159999,
+        1
+       ],
+       [
+        0.026351999,
+        1
+       ],
+       [
+        0.026383999,
+        1
+       ],
+       [
+        0.026447999,
+        1
+       ],
+       [
+        0.026559999,
+        1
+       ],
+       [
+        0.026799999,
+        1
+       ],
+       [
+        0.026911999,
+        1
+       ],
+       [
+        0.026943999,
+        1
+       ],
+       [
+        0.027119999,
+        1
+       ],
+       [
+        0.027311999,
+        1
+       ],
+       [
+        0.027359999,
+        1
+       ],
+       [
+        0.027423999,
+        1
+       ],
+       [
+        0.027519999,
+        1
+       ],
+       [
+        0.027743999,
+        1
+       ],
+       [
+        0.027871999,
+        1
+       ],
+       [
+        0.027903999,
+        1
+       ],
+       [
+        0.028063999,
+        1
+       ],
+       [
+        0.028255999,
+        1
+       ],
+       [
+        0.028335999,
+        1
+       ],
+       [
+        0.028383999,
+        1
+       ],
+       [
+        0.028479999,
+        1
+       ],
+       [
+        0.028719999,
+        1
+       ],
+       [
+        0.028847999,
+        1
+       ],
+       [
+        0.028863999,
+        1
+       ],
+       [
+        0.028959999,
+        1
+       ],
+       [
+        0.029231999,
+        1
+       ],
+       [
+        0.029295999,
+        1
+       ],
+       [
+        0.029343999,
+        1
+       ],
+       [
+        0.029439999,
+        1
+       ],
+       [
+        0.029695999,
+        1
+       ],
+       [
+        0.029807999,
+        1
+       ],
+       [
+        0.029823999,
+        1
+       ],
+       [
+        0.029919999,
+        1
+       ],
+       [
+        0.030207999,
+        1
+       ],
+       [
+        0.030255999,
+        1
+       ],
+       [
+        0.030303999,
+        1
+       ],
+       [
+        0.030383999,
+        1
+       ],
+       [
+        0.030655999,
+        1
+       ],
+       [
+        0.030751999,
+        1
+       ],
+       [
+        0.030767999,
+        1
+       ],
+       [
+        0.030879999,
+        1
+       ],
+       [
+        0.031183999,
+        1
+       ],
+       [
+        0.031231999,
         2
        ],
        [
-        0.049919999,
+        0.031343999,
+        1
+       ],
+       [
+        0.031615999,
+        1
+       ],
+       [
+        0.031711999,
+        1
+       ],
+       [
+        0.031743999,
+        1
+       ],
+       [
+        0.031823999,
+        1
+       ],
+       [
+        0.032127999,
+        1
+       ],
+       [
+        0.032191999,
         2
        ],
        [
-        0.049951999,
+        0.032303999,
         1
        ],
        [
-        0.049983999,
+        0.032575999,
         1
+       ],
+       [
+        0.032671999,
+        1
+       ],
+       [
+        0.032703999,
+        1
+       ],
+       [
+        0.032767999,
+        1
+       ],
+       [
+        0.033087999,
+        1
+       ],
+       [
+        0.033183999,
+        2
+       ],
+       [
+        0.033247999,
+        1
+       ],
+       [
+        0.033567999,
+        1
+       ],
+       [
+        0.033663999,
+        1
+       ],
+       [
+        0.033695999,
+        1
+       ],
+       [
+        0.033727999,
+        1
+       ],
+       [
+        0.034079999,
+        1
+       ],
+       [
+        0.034111999,
+        1
+       ],
+       [
+        0.034143999,
+        1
+       ],
+       [
+        0.034207999,
+        1
+       ],
+       [
+        0.034527999,
+        1
+       ],
+       [
+        0.034623999,
+        1
+       ],
+       [
+        0.034655999,
+        1
+       ],
+       [
+        0.034687999,
+        1
+       ],
+       [
+        0.035007999,
+        1
+       ],
+       [
+        0.035103999,
+        2
+       ],
+       [
+        0.035135999,
+        1
+       ],
+       [
+        0.035487999,
+        1
+       ],
+       [
+        0.035583999,
+        1
+       ],
+       [
+        0.035615999,
+        1
+       ],
+       [
+        0.035647999,
+        1
+       ],
+       [
+        0.035967999,
+        1
+       ],
+       [
+        0.035999999,
+        1
+       ],
+       [
+        0.036063999,
+        1
+       ],
+       [
+        0.036127999,
+        1
+       ],
+       [
+        0.036479999,
+        1
+       ],
+       [
+        0.036511999,
+        1
+       ],
+       [
+        0.036575999,
+        1
+       ],
+       [
+        0.036607999,
+        1
+       ],
+       [
+        0.036959999,
+        1
+       ],
+       [
+        0.037023999,
+        2
+       ],
+       [
+        0.037055999,
+        1
+       ],
+       [
+        0.037407999,
+        1
+       ],
+       [
+        0.037503999,
+        1
+       ],
+       [
+        0.037535999,
+        2
+       ],
+       [
+        0.037887999,
+        1
+       ],
+       [
+        0.037983999,
+        3
+       ],
+       [
+        0.038367999,
+        1
+       ],
+       [
+        0.038463999,
+        1
+       ],
+       [
+        0.038495999,
+        2
+       ],
+       [
+        0.038847999,
+        1
+       ],
+       [
+        0.038943999,
+        3
+       ],
+       [
+        0.039359999,
+        1
+       ],
+       [
+        0.039423999,
+        1
+       ],
+       [
+        0.039455999,
+        2
+       ],
+       [
+        0.039839999,
+        1
+       ],
+       [
+        0.039903999,
+        3
+       ],
+       [
+        0.040319999,
+        1
+       ],
+       [
+        0.040383999,
+        1
+       ],
+       [
+        0.040415999,
+        2
+       ],
+       [
+        0.040799999,
+        1
+       ],
+       [
+        0.040863999,
+        2
+       ],
+       [
+        0.040895999,
+        1
+       ],
+       [
+        0.041279999,
+        1
+       ],
+       [
+        0.041343999,
+        1
+       ],
+       [
+        0.041375999,
+        1
+       ],
+       [
+        0.041407999,
+        1
+       ],
+       [
+        0.041759999,
+        1
+       ],
+       [
+        0.041791999,
+        1
+       ],
+       [
+        0.041823999,
+        1
+       ],
+       [
+        0.041855999,
+        1
+       ],
+       [
+        0.042271999,
+        1
+       ],
+       [
+        0.042303999,
+        1
+       ],
+       [
+        0.042335999,
+        1
+       ],
+       [
+        0.042367999,
+        1
+       ],
+       [
+        0.042751999,
+        2
+       ],
+       [
+        0.042783999,
+        1
+       ],
+       [
+        0.042815999,
+        1
+       ],
+       [
+        0.043231999,
+        1
+       ],
+       [
+        0.043263999,
+        1
+       ],
+       [
+        0.043295999,
+        1
+       ],
+       [
+        0.043327999,
+        1
+       ],
+       [
+        0.043711999,
+        1
+       ],
+       [
+        0.043743999,
+        1
+       ],
+       [
+        0.043775999,
+        2
+       ],
+       [
+        0.044191999,
+        1
+       ],
+       [
+        0.044223999,
+        1
+       ],
+       [
+        0.044255999,
+        1
+       ],
+       [
+        0.044287999,
+        1
+       ],
+       [
+        0.044671999,
+        1
+       ],
+       [
+        0.044703999,
+        2
+       ],
+       [
+        0.044735999,
+        1
+       ],
+       [
+        0.045151999,
+        1
+       ],
+       [
+        0.045215999,
+        2
+       ],
+       [
+        0.045279999,
+        1
+       ],
+       [
+        0.045631999,
+        2
+       ],
+       [
+        0.045695999,
+        2
+       ],
+       [
+        0.046111999,
+        1
+       ],
+       [
+        0.046143999,
+        1
+       ],
+       [
+        0.046175999,
+        1
+       ],
+       [
+        0.046207999,
+        1
+       ],
+       [
+        0.046591999,
+        1
+       ],
+       [
+        0.046623999,
+        2
+       ],
+       [
+        0.046655999,
+        1
+       ],
+       [
+        0.047071999,
+        1
+       ],
+       [
+        0.047103999,
+        1
+       ],
+       [
+        0.047135999,
+        1
+       ],
+       [
+        0.047199999,
+        1
+       ],
+       [
+        0.047551999,
+        1
+       ],
+       [
+        0.047583999,
+        2
+       ],
+       [
+        0.047615999,
+        1
+       ],
+       [
+        0.048031999,
+        1
+       ],
+       [
+        0.048063999,
+        1
+       ],
+       [
+        0.048095999,
+        1
+       ],
+       [
+        0.048127999,
+        1
+       ],
+       [
+        0.048479999,
+        2
+       ],
+       [
+        0.048511999,
+        1
+       ],
+       [
+        0.048543999,
+        1
+       ],
+       [
+        0.048991999,
+        3
+       ],
+       [
+        0.049055999,
+        1
+       ],
+       [
+        0.049407999,
+        2
+       ],
+       [
+        0.049439999,
+        2
+       ],
+       [
+        0.049855999,
+        1
+       ],
+       [
+        0.049887999,
+        3
        ]
       ],
-      "sendLatenessNotQueued": [
+      "fromSend": [
        [
-        1.8999e-05,
+        9.99e-07,
+        5
+       ],
+       [
+        1.5999e-05,
+        1
+       ],
+       [
+        1.7999e-05,
         1
        ],
        [
         1.9999e-05,
-        1
+        13
        ],
        [
         2.0999e-05,
+        1
+       ],
+       [
+        2.1999e-05,
         2
        ],
        [
         2.2999e-05,
-        3
+        6
        ],
        [
         2.3999e-05,
+        15
+       ],
+       [
+        2.4999e-05,
+        46
+       ],
+       [
+        2.5999e-05,
+        40
+       ],
+       [
+        2.6999e-05,
+        10
+       ],
+       [
+        2.7999e-05,
+        9
+       ],
+       [
+        2.8999e-05,
+        14
+       ],
+       [
+        2.9999e-05,
+        18
+       ],
+       [
+        3.0999e-05,
+        16
+       ],
+       [
+        3.1999e-05,
+        15
+       ],
+       [
+        3.2999e-05,
+        14
+       ],
+       [
+        3.3999e-05,
+        16
+       ],
+       [
+        3.4999e-05,
+        14
+       ],
+       [
+        3.5999e-05,
+        9
+       ],
+       [
+        3.6999e-05,
+        30
+       ],
+       [
+        3.7999e-05,
+        20
+       ],
+       [
+        3.8999e-05,
+        17
+       ],
+       [
+        3.9999e-05,
+        18
+       ],
+       [
+        4.0999e-05,
+        9
+       ],
+       [
+        4.1999e-05,
+        9
+       ],
+       [
+        4.2999e-05,
+        7
+       ],
+       [
+        4.3999e-05,
         5
+       ],
+       [
+        4.4999e-05,
+        6
+       ],
+       [
+        4.5999e-05,
+        9
+       ],
+       [
+        4.6999e-05,
+        13
+       ],
+       [
+        4.7999e-05,
+        14
+       ],
+       [
+        4.8999e-05,
+        22
+       ],
+       [
+        4.9999e-05,
+        31
+       ],
+       [
+        5.0999e-05,
+        54
+       ],
+       [
+        5.1999e-05,
+        50
+       ],
+       [
+        5.2999e-05,
+        58
+       ],
+       [
+        5.3999e-05,
+        62
+       ],
+       [
+        5.4999e-05,
+        96
+       ],
+       [
+        5.5999e-05,
+        66
+       ],
+       [
+        5.6999e-05,
+        69
+       ],
+       [
+        5.7999e-05,
+        95
+       ],
+       [
+        5.8999e-05,
+        98
+       ],
+       [
+        5.9999e-05,
+        88
+       ],
+       [
+        6.0999e-05,
+        119
+       ],
+       [
+        6.1999e-05,
+        107
+       ],
+       [
+        6.2999e-05,
+        111
+       ],
+       [
+        6.3999e-05,
+        131
+       ],
+       [
+        6.4999e-05,
+        141
+       ],
+       [
+        6.5999e-05,
+        149
+       ],
+       [
+        6.6999e-05,
+        154
+       ],
+       [
+        6.7999e-05,
+        162
+       ],
+       [
+        6.8999e-05,
+        160
+       ],
+       [
+        6.9999e-05,
+        134
+       ],
+       [
+        7.0999e-05,
+        150
+       ],
+       [
+        7.1999e-05,
+        141
+       ],
+       [
+        7.2999e-05,
+        166
+       ],
+       [
+        7.3999e-05,
+        163
+       ],
+       [
+        7.4999e-05,
+        135
+       ],
+       [
+        7.5999e-05,
+        171
+       ],
+       [
+        7.6999e-05,
+        163
+       ],
+       [
+        7.7999e-05,
+        153
+       ],
+       [
+        7.8999e-05,
+        160
+       ],
+       [
+        7.9999e-05,
+        144
+       ],
+       [
+        8.0999e-05,
+        122
+       ],
+       [
+        8.1999e-05,
+        107
+       ],
+       [
+        8.2999e-05,
+        118
+       ],
+       [
+        8.3999e-05,
+        102
+       ],
+       [
+        8.4999e-05,
+        113
+       ],
+       [
+        8.5999e-05,
+        105
+       ],
+       [
+        8.6999e-05,
+        80
+       ],
+       [
+        8.7999e-05,
+        90
+       ],
+       [
+        8.8999e-05,
+        81
+       ],
+       [
+        8.9999e-05,
+        80
+       ],
+       [
+        9.0999e-05,
+        62
+       ],
+       [
+        9.1999e-05,
+        84
+       ],
+       [
+        9.2999e-05,
+        76
+       ],
+       [
+        9.3999e-05,
+        68
+       ],
+       [
+        9.4999e-05,
+        63
+       ],
+       [
+        9.5999e-05,
+        46
+       ],
+       [
+        9.6999e-05,
+        43
+       ],
+       [
+        9.7999e-05,
+        53
+       ],
+       [
+        9.8999e-05,
+        48
+       ],
+       [
+        9.9999e-05,
+        57
+       ],
+       [
+        0.000100999,
+        27
+       ],
+       [
+        0.000101999,
+        34
+       ],
+       [
+        0.000102999,
+        34
+       ],
+       [
+        0.000103999,
+        39
+       ],
+       [
+        0.000104999,
+        39
+       ],
+       [
+        0.000105999,
+        31
+       ],
+       [
+        0.000106999,
+        35
+       ],
+       [
+        0.000107999,
+        34
+       ],
+       [
+        0.000108999,
+        35
+       ],
+       [
+        0.000109999,
+        43
+       ],
+       [
+        0.000110999,
+        46
+       ],
+       [
+        0.000111999,
+        44
+       ],
+       [
+        0.000112999,
+        34
+       ],
+       [
+        0.000113999,
+        40
+       ],
+       [
+        0.000114999,
+        39
+       ],
+       [
+        0.000115999,
+        37
+       ],
+       [
+        0.000116999,
+        38
+       ],
+       [
+        0.000117999,
+        44
+       ],
+       [
+        0.000118999,
+        35
+       ],
+       [
+        0.000119999,
+        38
+       ],
+       [
+        0.000120999,
+        41
+       ],
+       [
+        0.000121999,
+        20
+       ],
+       [
+        0.000122999,
+        44
+       ],
+       [
+        0.000123999,
+        41
+       ],
+       [
+        0.000124999,
+        48
+       ],
+       [
+        0.000125999,
+        52
+       ],
+       [
+        0.000126999,
+        39
+       ],
+       [
+        0.000127999,
+        52
+       ],
+       [
+        0.000128999,
+        37
+       ],
+       [
+        0.000129999,
+        36
+       ],
+       [
+        0.000130999,
+        40
+       ],
+       [
+        0.000131999,
+        33
+       ],
+       [
+        0.000132999,
+        37
+       ],
+       [
+        0.000133999,
+        36
+       ],
+       [
+        0.000134999,
+        36
+       ],
+       [
+        0.000135999,
+        40
+       ],
+       [
+        0.000136999,
+        37
+       ],
+       [
+        0.000137999,
+        24
+       ],
+       [
+        0.000138999,
+        37
+       ],
+       [
+        0.000139999,
+        28
+       ],
+       [
+        0.000140999,
+        29
+       ],
+       [
+        0.000141999,
+        24
+       ],
+       [
+        0.000142999,
+        27
+       ],
+       [
+        0.000143999,
+        18
+       ],
+       [
+        0.000144999,
+        27
+       ],
+       [
+        0.000145999,
+        29
+       ],
+       [
+        0.000146999,
+        22
+       ],
+       [
+        0.000147999,
+        25
+       ],
+       [
+        0.000148999,
+        24
+       ],
+       [
+        0.000149999,
+        20
+       ],
+       [
+        0.000150999,
+        14
+       ],
+       [
+        0.000151999,
+        19
+       ],
+       [
+        0.000152999,
+        22
+       ],
+       [
+        0.000153999,
+        15
+       ],
+       [
+        0.000154999,
+        15
+       ],
+       [
+        0.000155999,
+        18
+       ],
+       [
+        0.000156999,
+        17
+       ],
+       [
+        0.000157999,
+        19
+       ],
+       [
+        0.000158999,
+        16
+       ],
+       [
+        0.000159999,
+        14
+       ],
+       [
+        0.000160999,
+        10
+       ],
+       [
+        0.000161999,
+        10
+       ],
+       [
+        0.000162999,
+        19
+       ],
+       [
+        0.000163999,
+        10
+       ],
+       [
+        0.000164999,
+        9
+       ],
+       [
+        0.000165999,
+        11
+       ],
+       [
+        0.000166999,
+        5
+       ],
+       [
+        0.000167999,
+        6
+       ],
+       [
+        0.000168999,
+        6
+       ],
+       [
+        0.000169999,
+        10
+       ],
+       [
+        0.000170999,
+        9
+       ],
+       [
+        0.000171999,
+        9
+       ],
+       [
+        0.000172999,
+        10
+       ],
+       [
+        0.000173999,
+        9
+       ],
+       [
+        0.000174999,
+        7
+       ],
+       [
+        0.000175999,
+        6
+       ],
+       [
+        0.000176999,
+        5
+       ],
+       [
+        0.000177999,
+        12
+       ],
+       [
+        0.000178999,
+        6
+       ],
+       [
+        0.000179999,
+        7
+       ],
+       [
+        0.000180999,
+        5
+       ],
+       [
+        0.000181999,
+        5
+       ],
+       [
+        0.000182999,
+        3
+       ],
+       [
+        0.000183999,
+        2
+       ],
+       [
+        0.000184999,
+        5
+       ],
+       [
+        0.000185999,
+        4
+       ],
+       [
+        0.000186999,
+        4
+       ],
+       [
+        0.000187999,
+        3
+       ],
+       [
+        0.000188999,
+        3
+       ],
+       [
+        0.000189999,
+        4
+       ],
+       [
+        0.000190999,
+        5
+       ],
+       [
+        0.000191999,
+        3
+       ],
+       [
+        0.000192999,
+        5
+       ],
+       [
+        0.000193999,
+        1
+       ],
+       [
+        0.000194999,
+        4
+       ],
+       [
+        0.000195999,
+        6
+       ],
+       [
+        0.000197999,
+        4
+       ],
+       [
+        0.000198999,
+        2
+       ],
+       [
+        0.000200999,
+        2
+       ],
+       [
+        0.000202999,
+        1
+       ],
+       [
+        0.000203999,
+        3
+       ],
+       [
+        0.000204999,
+        3
+       ],
+       [
+        0.000205999,
+        6
+       ],
+       [
+        0.000207999,
+        4
+       ],
+       [
+        0.000208999,
+        2
+       ],
+       [
+        0.000210999,
+        2
+       ],
+       [
+        0.000211999,
+        2
+       ],
+       [
+        0.000213999,
+        2
+       ],
+       [
+        0.000214999,
+        3
+       ],
+       [
+        0.000215999,
+        4
+       ],
+       [
+        0.000217999,
+        1
+       ],
+       [
+        0.000218999,
+        3
+       ],
+       [
+        0.000223999,
+        1
+       ],
+       [
+        0.000224999,
+        2
+       ],
+       [
+        0.000229999,
+        1
+       ],
+       [
+        0.000231999,
+        1
+       ],
+       [
+        0.000234999,
+        1
+       ],
+       [
+        0.000241999,
+        1
+       ],
+       [
+        0.000242999,
+        1
+       ],
+       [
+        0.000243999,
+        1
+       ],
+       [
+        0.000245999,
+        1
+       ],
+       [
+        0.000248999,
+        1
+       ],
+       [
+        0.000250999,
+        1
+       ],
+       [
+        0.000253999,
+        1
+       ],
+       [
+        0.000254999,
+        1
+       ],
+       [
+        0.000257999,
+        1
+       ],
+       [
+        0.000259999,
+        1
+       ],
+       [
+        0.000263999,
+        1
+       ],
+       [
+        0.000266999,
+        2
+       ],
+       [
+        0.000269999,
+        1
+       ],
+       [
+        0.000272999,
+        1
+       ],
+       [
+        0.000277999,
+        1
+       ],
+       [
+        0.000280999,
+        1
+       ],
+       [
+        0.000282999,
+        1
+       ],
+       [
+        0.000283999,
+        1
+       ],
+       [
+        0.000294999,
+        1
+       ],
+       [
+        0.000296999,
+        1
+       ],
+       [
+        0.000301999,
+        1
+       ],
+       [
+        0.000308999,
+        1
+       ],
+       [
+        0.000312999,
+        1
+       ],
+       [
+        0.000316999,
+        1
+       ],
+       [
+        0.000326999,
+        1
+       ],
+       [
+        0.000349999,
+        1
+       ],
+       [
+        0.000369999,
+        1
+       ],
+       [
+        0.000374999,
+        1
+       ],
+       [
+        0.000376999,
+        1
+       ],
+       [
+        0.000391999,
+        1
+       ],
+       [
+        0.000421999,
+        1
+       ],
+       [
+        0.000432999,
+        1
+       ],
+       [
+        0.000452999,
+        1
+       ],
+       [
+        0.000513999,
+        1
+       ],
+       [
+        0.000541999,
+        1
+       ],
+       [
+        0.000550999,
+        1
+       ],
+       [
+        0.000571999,
+        1
+       ],
+       [
+        0.000627999,
+        1
+       ],
+       [
+        0.000633999,
+        1
+       ],
+       [
+        0.000680999,
+        1
+       ],
+       [
+        0.000728999,
+        1
+       ],
+       [
+        0.000856999,
+        1
+       ],
+       [
+        0.001018999,
+        1
+       ],
+       [
+        0.001028999,
+        1
+       ],
+       [
+        0.001088999,
+        1
+       ],
+       [
+        0.001323999,
+        1
+       ],
+       [
+        0.001459999,
+        1
+       ],
+       [
+        0.001783999,
+        1
+       ],
+       [
+        0.001812999,
+        1
+       ],
+       [
+        0.001829999,
+        1
+       ],
+       [
+        0.001830999,
+        1
+       ],
+       [
+        0.001913999,
+        1
+       ],
+       [
+        0.001936999,
+        1
+       ],
+       [
+        0.001963999,
+        1
+       ],
+       [
+        0.001969999,
+        1
+       ],
+       [
+        0.002543999,
+        1
+       ],
+       [
+        0.002569999,
+        1
+       ],
+       [
+        0.002573999,
+        1
+       ],
+       [
+        0.003003999,
+        2
+       ],
+       [
+        0.003009999,
+        1
+       ],
+       [
+        0.003013999,
+        1
+       ],
+       [
+        0.049343999,
+        1
+       ],
+       [
+        0.049375999,
+        3
+       ],
+       [
+        0.049759999,
+        1
+       ],
+       [
+        0.049855999,
+        3
+       ]
+      ],
+      "sendLatenessNotQueued": [
+       [
+        2.0999e-05,
+        1
+       ],
+       [
+        2.2999e-05,
+        2
+       ],
+       [
+        2.3999e-05,
+        1
        ],
        [
         2.4999e-05,
@@ -4902,495 +4424,475 @@
        ],
        [
         2.6999e-05,
-        3
-       ],
-       [
-        2.7999e-05,
-        3
-       ],
-       [
-        2.8999e-05,
-        15
-       ],
-       [
-        2.9999e-05,
-        44
-       ],
-       [
-        3.0999e-05,
-        82
-       ],
-       [
-        3.1999e-05,
-        156
-       ],
-       [
-        3.2999e-05,
-        253
-       ],
-       [
-        3.3999e-05,
-        273
-       ],
-       [
-        3.4999e-05,
-        245
-       ],
-       [
-        3.5999e-05,
-        263
-       ],
-       [
-        3.6999e-05,
-        235
-       ],
-       [
-        3.7999e-05,
-        216
-       ],
-       [
-        3.8999e-05,
-        182
-       ],
-       [
-        3.9999e-05,
-        192
-       ],
-       [
-        4.0999e-05,
-        166
-       ],
-       [
-        4.1999e-05,
-        145
-       ],
-       [
-        4.2999e-05,
-        159
-       ],
-       [
-        4.3999e-05,
-        166
-       ],
-       [
-        4.4999e-05,
-        190
-       ],
-       [
-        4.5999e-05,
-        187
-       ],
-       [
-        4.6999e-05,
-        170
-       ],
-       [
-        4.7999e-05,
-        162
-       ],
-       [
-        4.8999e-05,
-        158
-       ],
-       [
-        4.9999e-05,
-        127
-       ],
-       [
-        5.0999e-05,
-        127
-       ],
-       [
-        5.1999e-05,
-        102
-       ],
-       [
-        5.2999e-05,
-        102
-       ],
-       [
-        5.3999e-05,
-        98
-       ],
-       [
-        5.4999e-05,
-        81
-       ],
-       [
-        5.5999e-05,
-        87
-       ],
-       [
-        5.6999e-05,
-        92
-       ],
-       [
-        5.7999e-05,
-        84
-       ],
-       [
-        5.8999e-05,
-        80
-       ],
-       [
-        5.9999e-05,
-        68
-       ],
-       [
-        6.0999e-05,
-        67
-       ],
-       [
-        6.1999e-05,
-        69
-       ],
-       [
-        6.2999e-05,
-        49
-       ],
-       [
-        6.3999e-05,
-        66
-       ],
-       [
-        6.4999e-05,
-        52
-       ],
-       [
-        6.5999e-05,
-        65
-       ],
-       [
-        6.6999e-05,
-        66
-       ],
-       [
-        6.7999e-05,
-        51
-       ],
-       [
-        6.8999e-05,
-        51
-       ],
-       [
-        6.9999e-05,
-        61
-       ],
-       [
-        7.0999e-05,
-        49
-       ],
-       [
-        7.1999e-05,
-        64
-       ],
-       [
-        7.2999e-05,
-        55
-       ],
-       [
-        7.3999e-05,
-        71
-       ],
-       [
-        7.4999e-05,
-        59
-       ],
-       [
-        7.5999e-05,
-        56
-       ],
-       [
-        7.6999e-05,
-        62
-       ],
-       [
-        7.7999e-05,
-        78
-       ],
-       [
-        7.8999e-05,
-        65
-       ],
-       [
-        7.9999e-05,
-        59
-       ],
-       [
-        8.0999e-05,
-        73
-       ],
-       [
-        8.1999e-05,
-        67
-       ],
-       [
-        8.2999e-05,
-        49
-       ],
-       [
-        8.3999e-05,
-        61
-       ],
-       [
-        8.4999e-05,
-        53
-       ],
-       [
-        8.5999e-05,
-        58
-       ],
-       [
-        8.6999e-05,
-        44
-       ],
-       [
-        8.7999e-05,
-        53
-       ],
-       [
-        8.8999e-05,
-        48
-       ],
-       [
-        8.9999e-05,
-        56
-       ],
-       [
-        9.0999e-05,
-        46
-       ],
-       [
-        9.1999e-05,
-        55
-       ],
-       [
-        9.2999e-05,
-        44
-       ],
-       [
-        9.3999e-05,
-        45
-       ],
-       [
-        9.4999e-05,
-        36
-       ],
-       [
-        9.5999e-05,
-        48
-       ],
-       [
-        9.6999e-05,
-        37
-       ],
-       [
-        9.7999e-05,
-        40
-       ],
-       [
-        9.8999e-05,
-        48
-       ],
-       [
-        9.9999e-05,
-        29
-       ],
-       [
-        0.000100999,
-        34
-       ],
-       [
-        0.000101999,
-        37
-       ],
-       [
-        0.000102999,
-        27
-       ],
-       [
-        0.000103999,
-        27
-       ],
-       [
-        0.000104999,
-        28
-       ],
-       [
-        0.000105999,
-        19
-       ],
-       [
-        0.000106999,
-        18
-       ],
-       [
-        0.000107999,
-        11
-       ],
-       [
-        0.000108999,
-        20
-       ],
-       [
-        0.000109999,
-        18
-       ],
-       [
-        0.000110999,
-        19
-       ],
-       [
-        0.000111999,
-        15
-       ],
-       [
-        0.000112999,
-        8
-       ],
-       [
-        0.000113999,
-        7
-       ],
-       [
-        0.000114999,
-        16
-       ],
-       [
-        0.000115999,
-        14
-       ],
-       [
-        0.000116999,
-        12
-       ],
-       [
-        0.000117999,
-        11
-       ],
-       [
-        0.000118999,
-        14
-       ],
-       [
-        0.000119999,
-        10
-       ],
-       [
-        0.000120999,
-        10
-       ],
-       [
-        0.000121999,
-        6
-       ],
-       [
-        0.000122999,
-        7
-       ],
-       [
-        0.000123999,
         9
        ],
        [
-        0.000124999,
-        4
+        2.7999e-05,
+        19
        ],
        [
-        0.000125999,
-        7
+        2.8999e-05,
+        35
        ],
        [
-        0.000126999,
-        7
+        2.9999e-05,
+        67
        ],
        [
-        0.000127999,
+        3.0999e-05,
+        150
+       ],
+       [
+        3.1999e-05,
+        216
+       ],
+       [
+        3.2999e-05,
+        278
+       ],
+       [
+        3.3999e-05,
+        346
+       ],
+       [
+        3.4999e-05,
+        312
+       ],
+       [
+        3.5999e-05,
+        311
+       ],
+       [
+        3.6999e-05,
+        261
+       ],
+       [
+        3.7999e-05,
+        263
+       ],
+       [
+        3.8999e-05,
+        238
+       ],
+       [
+        3.9999e-05,
+        251
+       ],
+       [
+        4.0999e-05,
+        222
+       ],
+       [
+        4.1999e-05,
+        188
+       ],
+       [
+        4.2999e-05,
+        193
+       ],
+       [
+        4.3999e-05,
+        188
+       ],
+       [
+        4.4999e-05,
+        234
+       ],
+       [
+        4.5999e-05,
+        259
+       ],
+       [
+        4.6999e-05,
+        294
+       ],
+       [
+        4.7999e-05,
+        259
+       ],
+       [
+        4.8999e-05,
+        213
+       ],
+       [
+        4.9999e-05,
+        180
+       ],
+       [
+        5.0999e-05,
+        104
+       ],
+       [
+        5.1999e-05,
+        94
+       ],
+       [
+        5.2999e-05,
+        71
+       ],
+       [
+        5.3999e-05,
+        93
+       ],
+       [
+        5.4999e-05,
+        70
+       ],
+       [
+        5.5999e-05,
+        73
+       ],
+       [
+        5.6999e-05,
+        68
+       ],
+       [
+        5.7999e-05,
+        45
+       ],
+       [
+        5.8999e-05,
+        52
+       ],
+       [
+        5.9999e-05,
+        39
+       ],
+       [
+        6.0999e-05,
+        40
+       ],
+       [
+        6.1999e-05,
+        55
+       ],
+       [
+        6.2999e-05,
+        41
+       ],
+       [
+        6.3999e-05,
+        51
+       ],
+       [
+        6.4999e-05,
+        48
+       ],
+       [
+        6.5999e-05,
+        39
+       ],
+       [
+        6.6999e-05,
+        49
+       ],
+       [
+        6.7999e-05,
+        39
+       ],
+       [
+        6.8999e-05,
+        36
+       ],
+       [
+        6.9999e-05,
+        30
+       ],
+       [
+        7.0999e-05,
+        35
+       ],
+       [
+        7.1999e-05,
+        32
+       ],
+       [
+        7.2999e-05,
+        34
+       ],
+       [
+        7.3999e-05,
+        37
+       ],
+       [
+        7.4999e-05,
+        35
+       ],
+       [
+        7.5999e-05,
+        33
+       ],
+       [
+        7.6999e-05,
+        29
+       ],
+       [
+        7.7999e-05,
+        39
+       ],
+       [
+        7.8999e-05,
+        39
+       ],
+       [
+        7.9999e-05,
+        43
+       ],
+       [
+        8.0999e-05,
+        35
+       ],
+       [
+        8.1999e-05,
+        32
+       ],
+       [
+        8.2999e-05,
+        34
+       ],
+       [
+        8.3999e-05,
+        47
+       ],
+       [
+        8.4999e-05,
+        36
+       ],
+       [
+        8.5999e-05,
+        30
+       ],
+       [
+        8.6999e-05,
+        24
+       ],
+       [
+        8.7999e-05,
+        26
+       ],
+       [
+        8.8999e-05,
+        33
+       ],
+       [
+        8.9999e-05,
+        24
+       ],
+       [
+        9.0999e-05,
+        32
+       ],
+       [
+        9.1999e-05,
+        33
+       ],
+       [
+        9.2999e-05,
+        22
+       ],
+       [
+        9.3999e-05,
+        26
+       ],
+       [
+        9.4999e-05,
+        33
+       ],
+       [
+        9.5999e-05,
+        28
+       ],
+       [
+        9.6999e-05,
+        24
+       ],
+       [
+        9.7999e-05,
+        45
+       ],
+       [
+        9.8999e-05,
+        28
+       ],
+       [
+        9.9999e-05,
+        22
+       ],
+       [
+        0.000100999,
+        20
+       ],
+       [
+        0.000101999,
+        24
+       ],
+       [
+        0.000102999,
+        19
+       ],
+       [
+        0.000103999,
+        8
+       ],
+       [
+        0.000104999,
+        18
+       ],
+       [
+        0.000105999,
+        14
+       ],
+       [
+        0.000106999,
+        9
+       ],
+       [
+        0.000107999,
+        9
+       ],
+       [
+        0.000108999,
+        15
+       ],
+       [
+        0.000109999,
+        16
+       ],
+       [
+        0.000110999,
+        6
+       ],
+       [
+        0.000111999,
+        8
+       ],
+       [
+        0.000112999,
+        10
+       ],
+       [
+        0.000113999,
+        11
+       ],
+       [
+        0.000114999,
         5
        ],
        [
+        0.000115999,
+        6
+       ],
+       [
+        0.000116999,
+        6
+       ],
+       [
+        0.000117999,
+        9
+       ],
+       [
+        0.000118999,
+        6
+       ],
+       [
+        0.000119999,
+        5
+       ],
+       [
+        0.000120999,
+        11
+       ],
+       [
+        0.000121999,
+        7
+       ],
+       [
+        0.000122999,
+        11
+       ],
+       [
+        0.000123999,
+        7
+       ],
+       [
+        0.000124999,
+        9
+       ],
+       [
+        0.000125999,
+        12
+       ],
+       [
+        0.000126999,
+        10
+       ],
+       [
+        0.000127999,
+        11
+       ],
+       [
         0.000128999,
-        3
+        5
        ],
        [
         0.000129999,
-        3
+        10
        ],
        [
         0.000130999,
-        2
+        13
        ],
        [
         0.000131999,
+        7
+       ],
+       [
+        0.000132999,
         4
        ],
        [
         0.000133999,
-        3
+        9
        ],
        [
         0.000134999,
-        6
+        8
        ],
        [
         0.000135999,
-        5
+        9
        ],
        [
         0.000136999,
-        3
-       ],
-       [
-        0.000137999,
-        2
-       ],
-       [
-        0.000138999,
-        2
-       ],
-       [
-        0.000139999,
         6
        ],
        [
-        0.000140999,
+        0.000137999,
         4
+       ],
+       [
+        0.000138999,
+        4
+       ],
+       [
+        0.000139999,
+        5
        ],
        [
         0.000141999,
-        2
+        1
        ],
        [
         0.000142999,
-        1
-       ],
-       [
-        0.000143999,
-        3
-       ],
-       [
-        0.000144999,
         4
        ],
        [
-        0.000145999,
-        1
-       ],
-       [
-        0.000146999,
+        0.000144999,
         1
        ],
        [
         0.000147999,
-        5
-       ],
-       [
-        0.000148999,
-        2
-       ],
-       [
-        0.000149999,
-        3
+        1
        ],
        [
         0.000150999,
@@ -5410,14 +4912,14 @@
        ],
        [
         0.000154999,
-        3
+        1
        ],
        [
-        0.000156999,
-        3
+        0.000155999,
+        2
        ],
        [
-        0.000158999,
+        0.000157999,
         1
        ],
        [
@@ -5425,43 +4927,19 @@
         1
        ],
        [
-        0.000160999,
+        0.000167999,
         1
        ],
        [
-        0.000162999,
+        0.000168999,
         1
        ],
        [
-        0.000163999,
-        1
-       ],
-       [
-        0.000166999,
-        1
-       ],
-       [
-        0.000170999,
-        2
-       ],
-       [
-        0.000172999,
+        0.000169999,
         1
        ],
        [
         0.000173999,
-        2
-       ],
-       [
-        0.000174999,
-        1
-       ],
-       [
-        0.000176999,
-        1
-       ],
-       [
-        0.000177999,
         1
        ],
        [
@@ -5473,51 +4951,7 @@
         1
        ],
        [
-        0.000181999,
-        2
-       ],
-       [
-        0.000183999,
-        3
-       ],
-       [
-        0.000185999,
-        1
-       ],
-       [
-        0.000187999,
-        2
-       ],
-       [
-        0.000189999,
-        1
-       ],
-       [
-        0.000190999,
-        2
-       ],
-       [
-        0.000191999,
-        3
-       ],
-       [
-        0.000192999,
-        1
-       ],
-       [
-        0.000193999,
-        1
-       ],
-       [
-        0.000194999,
-        2
-       ],
-       [
-        0.000195999,
-        3
-       ],
-       [
-        0.000196999,
+        0.000188999,
         1
        ],
        [
@@ -5529,183 +4963,87 @@
         1
        ],
        [
+        0.000199999,
+        1
+       ],
+       [
         0.000200999,
         1
        ],
        [
-        0.000202999,
+        0.000205999,
         2
        ],
        [
-        0.000203999,
+        0.000221999,
         1
        ],
        [
-        0.000205999,
+        0.000223999,
         1
        ],
        [
-        0.000207999,
-        1
-       ],
-       [
-        0.000208999,
-        3
-       ],
-       [
-        0.000209999,
-        1
-       ],
-       [
-        0.000216999,
-        1
-       ],
-       [
-        0.000217999,
-        1
-       ],
-       [
-        0.000222999,
-        1
-       ],
-       [
-        0.000227999,
-        1
-       ],
-       [
-        0.000230999,
+        0.000228999,
         1
        ],
        [
         0.000232999,
-        1
-       ],
-       [
-        0.000246999,
-        1
-       ],
-       [
-        0.000250999,
-        1
-       ],
-       [
-        0.000263999,
-        1
-       ],
-       [
-        0.000292999,
-        1
-       ],
-       [
-        0.000295999,
-        1
-       ],
-       [
-        0.000297999,
-        1
-       ],
-       [
-        0.000304999,
-        1
-       ],
-       [
-        0.000308999,
-        1
-       ],
-       [
-        0.000309999,
-        1
-       ],
-       [
-        0.000348999,
-        1
-       ],
-       [
-        0.000356999,
         2
        ],
        [
-        0.000378999,
+        0.000299999,
         1
        ],
        [
-        0.000380999,
+        0.000324999,
         1
        ],
        [
-        0.000423999,
+        0.000345999,
         1
        ],
        [
-        0.000479999,
+        0.000365999,
         1
        ],
        [
-        0.000551999,
+        0.000471999,
         1
        ],
        [
-        0.000564999,
+        0.000683999,
         1
        ],
        [
-        0.000706999,
+        0.000736999,
         1
        ],
        [
-        0.000786999,
+        0.001541999,
         1
        ],
        [
-        0.000790999,
+        0.001649999,
         1
        ],
        [
-        0.000912999,
+        0.002147999,
         1
        ],
        [
-        0.001234999,
+        0.002367999,
         1
        ],
        [
-        0.001296999,
+        0.002377999,
         1
        ],
        [
-        0.001531999,
+        0.002715999,
         1
        ],
        [
-        0.001783999,
-        1
-       ],
-       [
-        0.001874999,
-        1
-       ],
-       [
-        0.001949999,
-        1
-       ],
-       [
-        0.002151999,
-        1
-       ],
-       [
-        0.002207999,
-        1
-       ],
-       [
-        0.002319999,
-        1
-       ],
-       [
-        0.002643999,
-        1
-       ],
-       [
-        0.004375999,
+        0.002989999,
         1
        ]
       ]
@@ -5714,28 +5052,28 @@
    }
   },
   "limit_none": {
-   "command": "paila -q 20000 -z 2s -c 4 -p 4 --http2 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila -q 20k -z 2s -c 4 -p 4 --http2 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
-     "total": 2.000064468,
-     "slowest": 0.003344603,
-     "fastest": 3.934e-06,
-     "average": 7.9697e-05,
-     "requestsPerSec": 19999.355
+     "total": 2.000013188,
+     "slowest": 0.003166473,
+     "fastest": 1.5577e-05,
+     "average": 6.597e-05,
+     "requestsPerSec": 19999.868
     },
     "latencyPercentiles": {
-     "p10": 5.0999e-05,
-     "p25": 5.2999e-05,
-     "p50": 5.7999e-05,
-     "p75": 7.7999e-05,
-     "p90": 0.000132999,
-     "p95": 0.000177999,
-     "p99": 0.000301999,
-     "p99.9": 0.001694999,
-     "p99.99": 0.003063999
+     "p10": 4.8999e-05,
+     "p25": 5.0999e-05,
+     "p50": 5.4999e-05,
+     "p75": 6.3999e-05,
+     "p90": 7.7999e-05,
+     "p95": 9.1999e-05,
+     "p99": 0.000198999,
+     "p99.9": 0.001661999,
+     "p99.99": 0.002965999
     },
     "statusCodeDistribution": {
      "200": 40000
@@ -5753,6 +5091,11 @@
      "pattern": {
       "name": "even"
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 4,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -5765,31 +5108,31 @@
       "failed": 0,
       "refused": 0,
       "unanswered": 0,
-      "queued": 92
+      "queued": 101
      },
      "fromSendPercentiles": {
-      "p50": 3.9999e-05,
-      "p99": 0.000186999,
-      "p99.9": 0.000331999,
-      "max": 0.00326449
+      "p50": 3.5999e-05,
+      "p99": 0.000118999,
+      "p99.9": 0.000362999,
+      "max": 0.002917495
      },
      "sendLatenessPercentiles": {
-      "p50": 1.8999e-05,
-      "p99": 0.000182999,
-      "p99.9": 0.001481999,
-      "max": 0.003168527
+      "p50": 1.7999e-05,
+      "p99": 8.2999e-05,
+      "p99.9": 0.001489999,
+      "max": 0.00309118
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 1.8999e-05,
-      "p99": 0.000162999,
-      "p99.9": 0.000578999,
-      "max": 0.003168527
+      "p50": 1.7999e-05,
+      "p99": 6.8999e-05,
+      "p99.9": 0.000745999,
+      "max": 0.00309118
      },
      "queueWaitPercentiles": {
-      "p50": 0.000723999,
-      "p99": 0.002544603,
-      "p99.9": 0.002544603,
-      "max": 0.002544603
+      "p50": 0.000629999,
+      "p99": 0.002365999,
+      "p99.9": 0.002366473,
+      "max": 0.002366473
      },
      "warmup": {
       "seconds": 0,
@@ -5803,35 +5146,35 @@
      },
      "preamble": {
       "requests": 4,
-      "seconds": 0.000445073
+      "seconds": 0.000374937
      },
      "workerCpu": [
       {
-       "seconds": 0.370301414,
-       "share": 0.185
+       "seconds": 0.469058306,
+       "share": 0.234
       },
       {
-       "seconds": 0.395143749,
-       "share": 0.197
+       "seconds": 0.432955622,
+       "share": 0.216
       },
       {
-       "seconds": 0.378345864,
-       "share": 0.189
+       "seconds": 0.448464382,
+       "share": 0.224
       },
       {
-       "seconds": 0.375498258,
-       "share": 0.187
+       "seconds": 0.440425024,
+       "share": 0.22
       }
      ],
      "limit": "none",
      "limitSignals": {
-      "sentNotQueued": 39908,
-      "lateNotQueued": 1062,
-      "lateShare": 0.026,
+      "sentNotQueued": 39899,
+      "lateNotQueued": 219,
+      "lateShare": 0.005,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": true,
-      "waited": 92,
+      "waited": 101,
       "waitedShare": 0.002,
       "waitedShareMax": 0.1
      },
@@ -5839,7 +5182,7 @@
       "build": "ReleaseSafe",
       "arguments": [
        "-q",
-       "20000",
+       "20k",
        "-z",
        "2s",
        "-c",
@@ -5849,9 +5192,9 @@
        "--http2",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187136,
+      "started": 1796188613,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -5866,10 +5209,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 72,
-       "latencyMean": 9.1733e-05,
-       "latencyMax": 0.003344603,
-       "latenessMax": 0.003168527
+       "queued": 71,
+       "latencyMean": 7.064e-05,
+       "latencyMax": 0.003165338,
+       "latenessMax": 0.00309118
       },
       {
        "second": 2,
@@ -5879,38 +5222,38 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 20,
-       "latencyMean": 6.7661e-05,
-       "latencyMax": 0.002352775,
-       "latenessMax": 0.002271155
+       "queued": 30,
+       "latencyMean": 6.13e-05,
+       "latencyMax": 0.003166473,
+       "latenessMax": 0.002794123
       }
      ]
     }
    }
   },
   "limit_server": {
-   "command": "paila -q 2000 -z 2s -c 2 --output-format json http://127.0.0.1:44771/ok",
+   "command": "paila -q 2k -z 2s -c 2 --output-format json http://127.0.0.1:41771/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
-     "total": 2.001375458,
-     "slowest": 0.300070656,
-     "fastest": 5.5615e-05,
-     "average": 0.047199412,
-     "requestsPerSec": 1998.625
+     "total": 2.00002099,
+     "slowest": 0.300307176,
+     "fastest": 6.0917e-05,
+     "average": 0.047121885,
+     "requestsPerSec": 1999.979
     },
     "latencyPercentiles": {
-     "p10": 0.000108999,
-     "p25": 0.000124999,
-     "p50": 0.000146999,
-     "p75": 0.060799999,
-     "p90": 0.204799999,
-     "p95": 0.252415999,
-     "p99": 0.290815999,
-     "p99.9": 0.299263999,
-     "p99.99": 0.300070656
+     "p10": 0.000106999,
+     "p25": 0.000123999,
+     "p50": 0.000163999,
+     "p75": 0.059871999,
+     "p90": 0.204671999,
+     "p95": 0.252543999,
+     "p99": 0.291327999,
+     "p99.9": 0.299519999,
+     "p99.99": 0.300307176
     },
     "statusCodeDistribution": {
      "200": 4000
@@ -5928,6 +5271,11 @@
      "pattern": {
       "name": "even"
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 2,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -5940,31 +5288,31 @@
       "failed": 0,
       "refused": 0,
       "unanswered": 0,
-      "queued": 1266
+      "queued": 1274
      },
      "fromSendPercentiles": {
-      "p50": 7.2999e-05,
-      "p99": 0.000201999,
-      "p99.9": 0.005479999,
-      "max": 0.300024623
+      "p50": 7.4999e-05,
+      "p99": 0.000242999,
+      "p99.9": 0.002577999,
+      "max": 0.300248638
      },
      "sendLatenessPercentiles": {
       "p50": 5.6999e-05,
-      "p99": 0.289791999,
-      "p99.9": 0.298495999,
-      "max": 0.299118659
+      "p99": 0.290303999,
+      "p99.9": 0.298751999,
+      "max": 0.299351814
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 4.9999e-05,
-      "p99": 0.000122999,
-      "p99.9": 0.000546999,
-      "max": 0.000942128
+      "p50": 4.2999e-05,
+      "p99": 0.000158999,
+      "p99.9": 0.002233999,
+      "max": 0.002855796
      },
      "queueWaitPercentiles": {
-      "p50": 0.147967999,
-      "p99": 0.296447999,
-      "p99.9": 0.299007999,
-      "max": 0.299070656
+      "p50": 0.146559999,
+      "p99": 0.296703999,
+      "p99.9": 0.299307176,
+      "max": 0.299307176
      },
      "warmup": {
       "seconds": 0,
@@ -5978,44 +5326,44 @@
      },
      "preamble": {
       "requests": 2,
-      "seconds": 0.190758531
+      "seconds": 0.193042015
      },
      "workerCpu": [
       {
-       "seconds": 0.113207726,
-       "share": 0.056
+       "seconds": 0.116816217,
+       "share": 0.058
       },
       {
-       "seconds": 0.117469049,
-       "share": 0.058
+       "seconds": 0.134714938,
+       "share": 0.067
       }
      ],
      "limit": "server",
      "limitSignals": {
-      "sentNotQueued": 2734,
-      "lateNotQueued": 78,
-      "lateShare": 0.028,
+      "sentNotQueued": 2726,
+      "lateNotQueued": 224,
+      "lateShare": 0.082,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": true,
-      "waited": 1266,
-      "waitedShare": 0.316,
+      "waited": 1274,
+      "waitedShare": 0.318,
       "waitedShareMax": 0.1
      },
      "environment": {
       "build": "ReleaseSafe",
       "arguments": [
        "-q",
-       "2000",
+       "2k",
        "-z",
        "2s",
        "-c",
        "2",
        "--output-format",
        "json",
-       "http://127.0.0.1:44771/ok"
+       "http://127.0.0.1:41771/ok"
       ],
-      "started": 1796187138,
+      "started": 1796188616,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -6030,10 +5378,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 638,
-       "latencyMean": 0.047412229,
-       "latencyMax": 0.300070656,
-       "latenessMax": 0.299118659
+       "queued": 647,
+       "latencyMean": 0.047441908,
+       "latencyMax": 0.300307176,
+       "latenessMax": 0.299351814
       },
       {
        "second": 2,
@@ -6043,38 +5391,38 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 628,
-       "latencyMean": 0.046986595,
-       "latencyMax": 0.299997647,
-       "latenessMax": 0.299032269
+       "queued": 627,
+       "latencyMean": 0.046801862,
+       "latencyMax": 0.300289314,
+       "latenessMax": 0.299324536
       }
      ]
     }
    }
   },
   "limit_tool": {
-   "command": "paila -q 100000 -z 2s -c 32 -p 16 --http2 --worker-threads 1 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila -q 100k -z 2s -c 32 -p 16 --http2 --worker-threads 1 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
-     "total": 2.000034982,
-     "slowest": 0.008374227,
-     "fastest": 1.1944e-05,
-     "average": 0.000255483,
-     "requestsPerSec": 99998.25
+     "total": 2.000097349,
+     "slowest": 0.004441581,
+     "fastest": 1.1797e-05,
+     "average": 0.000207768,
+     "requestsPerSec": 99995.132
     },
     "latencyPercentiles": {
-     "p10": 5.1999e-05,
-     "p25": 9.8999e-05,
-     "p50": 0.000170999,
-     "p75": 0.000217999,
-     "p90": 0.000319999,
-     "p95": 0.000640999,
-     "p99": 0.002909999,
-     "p99.9": 0.006395999,
-     "p99.99": 0.008175999
+     "p10": 8.5999e-05,
+     "p25": 0.000108999,
+     "p50": 0.000141999,
+     "p75": 0.000189999,
+     "p90": 0.000409999,
+     "p95": 0.000718999,
+     "p99": 0.001024999,
+     "p99.9": 0.002851999,
+     "p99.99": 0.004231999
     },
     "statusCodeDistribution": {
      "200": 200000
@@ -6092,6 +5440,11 @@
      "pattern": {
       "name": "even"
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 32,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -6104,31 +5457,31 @@
       "failed": 0,
       "refused": 0,
       "unanswered": 0,
-      "queued": 522
+      "queued": 0
      },
      "fromSendPercentiles": {
-      "p50": 7.1999e-05,
-      "p99": 0.002627999,
-      "p99.9": 0.006379999,
-      "max": 0.00826182
+      "p50": 5.4999e-05,
+      "p99": 0.000390999,
+      "p99.9": 0.001634999,
+      "max": 0.002690317
      },
      "sendLatenessPercentiles": {
-      "p50": 9.6999e-05,
-      "p99": 0.000495999,
-      "p99.9": 0.002069999,
-      "max": 0.003589667
+      "p50": 8.9999e-05,
+      "p99": 0.000668999,
+      "p99.9": 0.002191999,
+      "max": 0.003930159
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 9.6999e-05,
-      "p99": 0.000461999,
-      "p99.9": 0.000711999,
-      "max": 0.001324807
+      "p50": 8.9999e-05,
+      "p99": 0.000668999,
+      "p99.9": 0.002191999,
+      "max": 0.003930159
      },
      "queueWaitPercentiles": {
-      "p50": 0.000727999,
-      "p99": 0.003083999,
-      "p99.9": 0.003132026,
-      "max": 0.003132026
+      "p50": 0.0,
+      "p99": 0.0,
+      "p99.9": 0.0,
+      "max": 0.0
      },
      "warmup": {
       "seconds": 0,
@@ -6142,31 +5495,31 @@
      },
      "preamble": {
       "requests": 32,
-      "seconds": 0.002368795
+      "seconds": 0.002010219
      },
      "workerCpu": [
       {
-       "seconds": 1.979390041,
-       "share": 0.989
+       "seconds": 1.984694527,
+       "share": 0.992
       }
      ],
      "limit": "tool",
      "limitSignals": {
-      "sentNotQueued": 199478,
-      "lateNotQueued": 95191,
-      "lateShare": 0.477,
+      "sentNotQueued": 200000,
+      "lateNotQueued": 80892,
+      "lateShare": 0.404,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": false,
-      "waited": 522,
-      "waitedShare": 0.002,
+      "waited": 0,
+      "waitedShare": 0.0,
       "waitedShareMax": 0.1
      },
      "environment": {
       "build": "ReleaseSafe",
       "arguments": [
        "-q",
-       "100000",
+       "100k",
        "-z",
        "2s",
        "-c",
@@ -6178,9 +5531,9 @@
        "1",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187140,
+      "started": 1796188618,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -6195,10 +5548,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 433,
-       "latencyMean": 0.000260357,
-       "latencyMax": 0.008374227,
-       "latenessMax": 0.003589667
+       "queued": 0,
+       "latencyMean": 0.000247736,
+       "latencyMax": 0.004441581,
+       "latenessMax": 0.003930159
       },
       {
        "second": 2,
@@ -6208,38 +5561,38 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 89,
-       "latencyMean": 0.00025061,
-       "latencyMax": 0.004085608,
-       "latenessMax": 0.000887578
+       "queued": 0,
+       "latencyMean": 0.0001678,
+       "latencyMax": 0.002330268,
+       "latenessMax": 0.001870516
       }
      ]
     }
    }
   },
   "pattern_even": {
-   "command": "paila -q 40 -z 2s -c 4 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila -q 40 -z 2s -c 4 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
      "total": 2.0,
-     "slowest": 0.001621698,
-     "fastest": 0.000168825,
-     "average": 0.000371253,
+     "slowest": 0.003818451,
+     "fastest": 0.000161139,
+     "average": 0.000344911,
      "requestsPerSec": 40.0
     },
     "latencyPercentiles": {
-     "p10": 0.000273999,
-     "p25": 0.000306999,
-     "p50": 0.000344999,
-     "p75": 0.000377999,
-     "p90": 0.000450999,
-     "p95": 0.000464999,
-     "p99": 0.001621698,
-     "p99.9": 0.001621698,
-     "p99.99": 0.001621698
+     "p10": 0.000214999,
+     "p25": 0.000248999,
+     "p50": 0.000283999,
+     "p75": 0.000337999,
+     "p90": 0.000363999,
+     "p95": 0.000391999,
+     "p99": 0.003818451,
+     "p99.9": 0.003818451,
+     "p99.99": 0.003818451
     },
     "statusCodeDistribution": {
      "200": 80
@@ -6257,6 +5610,11 @@
      "pattern": {
       "name": "even"
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 4,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -6272,22 +5630,22 @@
       "queued": 0
      },
      "fromSendPercentiles": {
-      "p50": 0.000228999,
-      "p99": 0.000455678,
-      "p99.9": 0.000455678,
-      "max": 0.000455678
+      "p50": 0.000175999,
+      "p99": 0.001018909,
+      "p99.9": 0.001018909,
+      "max": 0.001018909
      },
      "sendLatenessPercentiles": {
-      "p50": 0.000114999,
-      "p99": 0.001432106,
-      "p99.9": 0.001432106,
-      "max": 0.001432106
+      "p50": 9.8999e-05,
+      "p99": 0.003675743,
+      "p99.9": 0.003675743,
+      "max": 0.003675743
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 0.000114999,
-      "p99": 0.001432106,
-      "p99.9": 0.001432106,
-      "max": 0.001432106
+      "p50": 9.8999e-05,
+      "p99": 0.003675743,
+      "p99.9": 0.003675743,
+      "max": 0.003675743
      },
      "queueWaitPercentiles": {
       "p50": 0.0,
@@ -6307,31 +5665,31 @@
      },
      "preamble": {
       "requests": 4,
-      "seconds": 0.00038161
+      "seconds": 0.00039672
      },
      "workerCpu": [
       {
-       "seconds": 0.002954214,
+       "seconds": 0.002177477,
        "share": 0.001
       },
       {
-       "seconds": 0.002739562,
+       "seconds": 0.00220858,
        "share": 0.001
       },
       {
-       "seconds": 0.002767586,
+       "seconds": 0.002201928,
        "share": 0.001
       },
       {
-       "seconds": 0.002776114,
+       "seconds": 0.002229937,
        "share": 0.001
       }
      ],
      "limit": "tool",
      "limitSignals": {
       "sentNotQueued": 80,
-      "lateNotQueued": 55,
-      "lateShare": 0.687,
+      "lateNotQueued": 39,
+      "lateShare": 0.487,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": false,
@@ -6350,9 +5708,9 @@
        "4",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187142,
+      "started": 1796188620,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -6368,9 +5726,9 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.000346689,
-       "latencyMax": 0.00045092,
-       "latenessMax": 0.000191884
+       "latencyMean": 0.000359037,
+       "latencyMax": 0.003818451,
+       "latenessMax": 0.003675743
       },
       {
        "second": 2,
@@ -6381,37 +5739,37 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.000395817,
-       "latencyMax": 0.001621698,
-       "latenessMax": 0.001432106
+       "latencyMean": 0.000330786,
+       "latencyMax": 0.001128112,
+       "latenessMax": 0.000199916
       }
      ]
     }
    }
   },
   "pattern_bursts": {
-   "command": "paila --burst-delay 250ms --burst-rate 10 -z 2s -c 4 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila --burst-delay 250ms --burst-rate 10 -z 2s -c 4 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
      "total": 2.0,
-     "slowest": 0.003519043,
-     "fastest": 0.000131334,
-     "average": 0.000411555,
+     "slowest": 0.000605069,
+     "fastest": 0.000176371,
+     "average": 0.000359073,
      "requestsPerSec": 40.0
     },
     "latencyPercentiles": {
-     "p10": 0.000231999,
-     "p25": 0.000301999,
-     "p50": 0.000363999,
-     "p75": 0.000452999,
-     "p90": 0.000523999,
-     "p95": 0.000533999,
-     "p99": 0.003519043,
-     "p99.9": 0.003519043,
-     "p99.99": 0.003519043
+     "p10": 0.000257999,
+     "p25": 0.000288999,
+     "p50": 0.000337999,
+     "p75": 0.000420999,
+     "p90": 0.000501999,
+     "p95": 0.000530999,
+     "p99": 0.000605069,
+     "p99.9": 0.000605069,
+     "p99.99": 0.000605069
     },
     "statusCodeDistribution": {
      "200": 80
@@ -6431,6 +5789,11 @@
       "burstRequests": 10,
       "burstPeriod": 0.25
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 4,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -6446,28 +5809,28 @@
       "queued": 48
      },
      "fromSendPercentiles": {
-      "p50": 8.8999e-05,
-      "p99": 0.003063083,
-      "p99.9": 0.003063083,
-      "max": 0.003063083
+      "p50": 7.8999e-05,
+      "p99": 0.000326707,
+      "p99.9": 0.000326707,
+      "max": 0.000326707
      },
      "sendLatenessPercentiles": {
-      "p50": 0.000257999,
-      "p99": 0.00052945,
-      "p99.9": 0.00052945,
-      "max": 0.00052945
+      "p50": 0.000270999,
+      "p99": 0.000527494,
+      "p99.9": 0.000527494,
+      "max": 0.000527494
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 0.000141999,
-      "p99": 0.000257127,
-      "p99.9": 0.000257127,
-      "max": 0.000257127
+      "p50": 0.000111999,
+      "p99": 0.000235633,
+      "p99.9": 0.000235633,
+      "max": 0.000235633
      },
      "queueWaitPercentiles": {
-      "p50": 0.000318999,
-      "p99": 0.000523229,
-      "p99.9": 0.000523229,
-      "max": 0.000523229
+      "p50": 0.000313999,
+      "p99": 0.000522688,
+      "p99.9": 0.000522688,
+      "max": 0.000522688
      },
      "warmup": {
       "seconds": 0,
@@ -6481,31 +5844,31 @@
      },
      "preamble": {
       "requests": 4,
-      "seconds": 0.000526324
+      "seconds": 0.000395396
      },
      "workerCpu": [
       {
-       "seconds": 0.00197812,
+       "seconds": 0.001805985,
        "share": 0.0
       },
       {
-       "seconds": 0.001732408,
+       "seconds": 0.001839365,
        "share": 0.0
       },
       {
-       "seconds": 0.001927991,
+       "seconds": 0.001794714,
        "share": 0.0
       },
       {
-       "seconds": 0.001808932,
+       "seconds": 0.001840788,
        "share": 0.0
       }
      ],
      "limit": "tool",
      "limitSignals": {
       "sentNotQueued": 32,
-      "lateNotQueued": 28,
-      "lateShare": 0.875,
+      "lateNotQueued": 23,
+      "lateShare": 0.718,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": false,
@@ -6526,9 +5889,9 @@
        "4",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187144,
+      "started": 1796188622,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -6544,9 +5907,9 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 24,
-       "latencyMean": 0.000333891,
-       "latencyMax": 0.000535328,
-       "latenessMax": 0.000453242
+       "latencyMean": 0.000332831,
+       "latencyMax": 0.000523556,
+       "latenessMax": 0.000492527
       },
       {
        "second": 2,
@@ -6557,37 +5920,37 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 24,
-       "latencyMean": 0.00048922,
-       "latencyMax": 0.003519043,
-       "latenessMax": 0.00052945
+       "latencyMean": 0.000385315,
+       "latencyMax": 0.000605069,
+       "latenessMax": 0.000527494
       }
      ]
     }
    }
   },
   "pattern_ramp": {
-   "command": "paila -q 10 --ramp-to 70 -z 2s -c 4 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila -q 10 --ramp-to 70 -z 2s -c 4 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
      "total": 2.0,
-     "slowest": 0.009325089,
-     "fastest": 0.000213894,
-     "average": 0.000465551,
+     "slowest": 0.000467136,
+     "fastest": 0.000174631,
+     "average": 0.000278805,
      "requestsPerSec": 40.0
     },
     "latencyPercentiles": {
-     "p10": 0.000260999,
-     "p25": 0.000304999,
-     "p50": 0.000351999,
-     "p75": 0.000407999,
-     "p90": 0.000445999,
-     "p95": 0.000461999,
-     "p99": 0.009325089,
-     "p99.9": 0.009325089,
-     "p99.99": 0.009325089
+     "p10": 0.000207999,
+     "p25": 0.000231999,
+     "p50": 0.000264999,
+     "p75": 0.000315999,
+     "p90": 0.000365999,
+     "p95": 0.000390999,
+     "p99": 0.000467136,
+     "p99.9": 0.000467136,
+     "p99.99": 0.000467136
     },
     "statusCodeDistribution": {
      "200": 80
@@ -6607,6 +5970,11 @@
       "rateStart": 10,
       "rateEnd": 70
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 4,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -6622,22 +5990,22 @@
       "queued": 0
      },
      "fromSendPercentiles": {
-      "p50": 0.000231999,
-      "p99": 0.009075667,
-      "p99.9": 0.009075667,
-      "max": 0.009075667
+      "p50": 0.000172999,
+      "p99": 0.0003187,
+      "p99.9": 0.0003187,
+      "max": 0.0003187
      },
      "sendLatenessPercentiles": {
-      "p50": 0.000107999,
-      "p99": 0.000249422,
-      "p99.9": 0.000249422,
-      "max": 0.000249422
+      "p50": 8.8999e-05,
+      "p99": 0.000230001,
+      "p99.9": 0.000230001,
+      "max": 0.000230001
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 0.000107999,
-      "p99": 0.000249422,
-      "p99.9": 0.000249422,
-      "max": 0.000249422
+      "p50": 8.8999e-05,
+      "p99": 0.000230001,
+      "p99.9": 0.000230001,
+      "max": 0.000230001
      },
      "queueWaitPercentiles": {
       "p50": 0.0,
@@ -6657,31 +6025,31 @@
      },
      "preamble": {
       "requests": 4,
-      "seconds": 0.000411311
+      "seconds": 0.000397953
      },
      "workerCpu": [
       {
-       "seconds": 0.003055432,
+       "seconds": 0.002556625,
        "share": 0.001
       },
       {
-       "seconds": 0.00290614,
+       "seconds": 0.002420613,
        "share": 0.001
       },
       {
-       "seconds": 0.003260156,
+       "seconds": 0.002415848,
        "share": 0.001
       },
       {
-       "seconds": 0.003169152,
+       "seconds": 0.002486881,
        "share": 0.001
       }
      ],
      "limit": "tool",
      "limitSignals": {
       "sentNotQueued": 80,
-      "lateNotQueued": 49,
-      "lateShare": 0.612,
+      "lateNotQueued": 30,
+      "lateShare": 0.375,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": false,
@@ -6702,9 +6070,9 @@
        "4",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187146,
+      "started": 1796188624,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -6720,9 +6088,9 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.0007216,
-       "latencyMax": 0.009325089,
-       "latenessMax": 0.000249422
+       "latencyMean": 0.000325454,
+       "latencyMax": 0.000467136,
+       "latenessMax": 0.000208884
       },
       {
        "second": 2,
@@ -6733,37 +6101,37 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.000349166,
-       "latencyMax": 0.000461897,
-       "latenessMax": 0.000247239
+       "latencyMean": 0.000257601,
+       "latencyMax": 0.00044079,
+       "latenessMax": 0.000230001
       }
      ]
     }
    }
   },
   "pattern_random": {
-   "command": "paila -q 40 --arrivals random --seed 1 -z 2s -c 4 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila -q 40 --arrivals random --seed 7 -z 2s -c 4 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
      "total": 2.0,
-     "slowest": 0.001343151,
-     "fastest": 0.000180869,
-     "average": 0.000337782,
+     "slowest": 0.000657481,
+     "fastest": 0.000157043,
+     "average": 0.000268978,
      "requestsPerSec": 40.0
     },
     "latencyPercentiles": {
-     "p10": 0.000215999,
-     "p25": 0.000266999,
-     "p50": 0.000312999,
-     "p75": 0.000367999,
-     "p90": 0.000436999,
-     "p95": 0.000494999,
-     "p99": 0.001343151,
-     "p99.9": 0.001343151,
-     "p99.99": 0.001343151
+     "p10": 0.000190999,
+     "p25": 0.000217999,
+     "p50": 0.000258999,
+     "p75": 0.000303999,
+     "p90": 0.000345999,
+     "p95": 0.000369999,
+     "p99": 0.000657481,
+     "p99.9": 0.000657481,
+     "p99.99": 0.000657481
     },
     "statusCodeDistribution": {
      "200": 80
@@ -6780,7 +6148,12 @@
      "streams": 1,
      "pattern": {
       "name": "random",
-      "seed": 1
+      "seed": 7
+     },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 4,
+      "afterStart": 0
      },
      "method": "GET",
      "headers": 0,
@@ -6797,22 +6170,22 @@
       "queued": 0
      },
      "fromSendPercentiles": {
-      "p50": 0.000201999,
-      "p99": 0.000558476,
-      "p99.9": 0.000558476,
-      "max": 0.000558476
+      "p50": 0.000159999,
+      "p99": 0.00033132,
+      "p99.9": 0.00033132,
+      "max": 0.00033132
      },
      "sendLatenessPercentiles": {
-      "p50": 0.000111999,
-      "p99": 0.001093767,
-      "p99.9": 0.001093767,
-      "max": 0.001093767
+      "p50": 9.1999e-05,
+      "p99": 0.000505276,
+      "p99.9": 0.000505276,
+      "max": 0.000505276
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 0.000111999,
-      "p99": 0.001093767,
-      "p99.9": 0.001093767,
-      "max": 0.001093767
+      "p50": 9.1999e-05,
+      "p99": 0.000505276,
+      "p99.9": 0.000505276,
+      "max": 0.000505276
      },
      "queueWaitPercentiles": {
       "p50": 0.0,
@@ -6832,31 +6205,31 @@
      },
      "preamble": {
       "requests": 4,
-      "seconds": 0.000550316
+      "seconds": 0.000290199
      },
      "workerCpu": [
       {
-       "seconds": 0.002562319,
+       "seconds": 0.002907313,
        "share": 0.001
       },
       {
-       "seconds": 0.002500769,
+       "seconds": 0.002367718,
        "share": 0.001
       },
       {
-       "seconds": 0.003225241,
+       "seconds": 0.00250347,
        "share": 0.001
       },
       {
-       "seconds": 0.003168465,
+       "seconds": 0.002548481,
        "share": 0.001
       }
      ],
      "limit": "tool",
      "limitSignals": {
       "sentNotQueued": 80,
-      "lateNotQueued": 46,
-      "lateShare": 0.575,
+      "lateNotQueued": 32,
+      "lateShare": 0.4,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": false,
@@ -6872,16 +6245,16 @@
        "--arrivals",
        "random",
        "--seed",
-       "1",
+       "7",
        "-z",
        "2s",
        "-c",
        "4",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187148,
+      "started": 1796188626,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -6891,35 +6264,35 @@
       {
        "second": 1,
        "warmup": false,
-       "planned": 58,
-       "answered": 58,
+       "planned": 39,
+       "answered": 39,
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.000347561,
-       "latencyMax": 0.001343151,
-       "latenessMax": 0.001093767
+       "latencyMean": 0.000277083,
+       "latencyMax": 0.000657481,
+       "latenessMax": 0.000505276
       },
       {
        "second": 2,
        "warmup": false,
-       "planned": 22,
-       "answered": 22,
+       "planned": 41,
+       "answered": 41,
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.000312002,
-       "latencyMax": 0.00049049,
-       "latenessMax": 0.000211179
+       "latencyMean": 0.000261267,
+       "latencyMax": 0.000401464,
+       "latenessMax": 0.000168157
       }
      ]
     }
    }
   },
   "request": {
-   "command": "paila -q 2000 -z 1s -c 2 -H \"X-Paila: a check\" -T text/plain -d \"the body of the check\" http://127.0.0.1:40275/post",
+   "command": "paila -q 2k -z 1s -c 2 --header \"X-Paila: a check\" --content-type text/plain --data \"the body of the check\" http://127.0.0.1:34569/post",
    "status": 0,
    "stderr": [],
    "output": [
@@ -6929,22 +6302,24 @@
     "  offered    2,000 req/s for 1 s: 2,000 requests",
     "  reached    2,000 req/s: 2,000 answered, 0 failed, 0 refused, 0 unanswered",
     "",
-    "  latency    p50 157 µs   p99 877 µs   p99.9 2.28 ms   max 3.20 ms",
-    "  from send  p50 96.9 µs   p99 223 µs   p99.9 1.91 ms   max 2.07 ms",
-    "  lateness   p50 49.9 µs   p99 342 µs   p99.9 2.08 ms   max 2.22 ms",
-    "  queue      19 requests waited, p99 2.20 ms",
+    "  latency    p50 149 µs   p99 1.76 ms   p99.9 9.53 ms   max 11.2 ms",
+    "  from send  p50 84.9 µs   p99 312 µs   p99.9 2.96 ms   max 2.97 ms",
+    "  lateness   p50 54.9 µs   p99 931 µs   p99.9 8.53 ms   max 10.3 ms",
+    "  queue      25 requests waited, p99 10.2 ms",
     "",
     "  status     200: 2,000",
     "  errors     none",
+    "  connected  2 at the start, 0 after it",
     "",
-    "  workers    CPU 0.07, 0.07 of the plan's time",
-    "  limit      the tool: 14.8% of its own sends left 100 µs late or more, and 10.0% names the tool",
+    "  workers    CPU 0.08, 0.08 of the plan's time",
+    "  limit      none: 1.2% of the requests waited for a stream, and 6.3% of the tool's own sends left late",
+    "  tail       the tool's own lateness is 839 µs at p99.9, so the latency past p99 holds it",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "h11": {
-   "command": "paila -q 2000 -z 2s -c 4 http://127.0.0.1:40275/h11",
+   "command": "paila -q 2k -z 2s -c 4 http://127.0.0.1:34569/h11",
    "status": 0,
    "stderr": [],
    "output": [
@@ -6953,22 +6328,24 @@
     "  offered    2,000 req/s for 2 s: 4,000 requests",
     "  reached    2,000 req/s: 4,000 answered, 0 failed, 0 refused, 0 unanswered",
     "",
-    "  latency    p50 162 µs   p99 380 µs   p99.9 2.16 ms   max 3.05 ms",
-    "  from send  p50 104 µs   p99 233 µs   p99.9 1.33 ms   max 2.95 ms",
-    "  lateness   p50 49.9 µs   p99 163 µs   p99.9 897 µs   max 2.59 ms",
-    "  queue      6 requests waited, p99 1.05 ms",
+    "  latency    p50 127 µs   p99 488 µs   p99.9 3.12 ms   max 5.06 ms",
+    "  from send  p50 80.9 µs   p99 247 µs   p99.9 2.02 ms   max 3.16 ms",
+    "  lateness   p50 46.9 µs   p99 163 µs   p99.9 2.63 ms   max 4.97 ms",
+    "  queue      10 requests waited, p99 3.06 ms",
     "",
     "  status     200: 4,000",
     "  errors     none",
+    "  connected  4 at the start, 0 after it",
     "",
-    "  workers    CPU 0.03, 0.03, 0.03, 0.03 of the plan's time",
-    "  limit      the tool: 12.1% of its own sends left 100 µs late or more, and 10.0% names the tool",
+    "  workers    CPU 0.03, 0.02, 0.02, 0.02 of the plan's time",
+    "  limit      none: 0.2% of the requests waited for a stream, and 3.9% of the tool's own sends left late",
+    "  tail       the tool's own lateness is 1.35 ms at p99.9, so the latency past p99 holds it",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "h2": {
-   "command": "paila -q 2000 -z 2s -c 4 -p 4 --http2 http://127.0.0.1:40275/h2",
+   "command": "paila -q 2k -z 2s -c 4 -p 4 --http2 http://127.0.0.1:34569/h2",
    "status": 0,
    "stderr": [],
    "output": [
@@ -6977,23 +6354,24 @@
     "  offered    2,000 req/s for 2 s: 4,000 requests",
     "  reached    2,000 req/s: 4,000 answered, 0 failed, 0 refused, 0 unanswered",
     "",
-    "  latency    p50 173 µs   p99 400 µs   p99.9 1.50 ms   max 4.35 ms",
-    "  from send  p50 119 µs   p99 252 µs   p99.9 585 µs   max 2.99 ms",
-    "  lateness   p50 50.9 µs   p99 153 µs   p99.9 1.07 ms   max 2.37 ms",
+    "  latency    p50 128 µs   p99 418 µs   p99.9 3.16 ms   max 4.44 ms",
+    "  from send  p50 78.9 µs   p99 217 µs   p99.9 2.75 ms   max 4.40 ms",
+    "  lateness   p50 46.9 µs   p99 144 µs   p99.9 1.36 ms   max 3.95 ms",
     "  queue      0 requests waited",
     "",
     "  status     200: 4,000",
     "  errors     none",
+    "  connected  4 at the start, 0 after it",
     "",
-    "  workers    CPU 0.03, 0.02, 0.03, 0.02 of the plan's time",
-    "  limit      none: 0.0% of the requests waited for a stream, and 4.6% of the tool's own sends left late",
-    "  tail       the tool's own lateness is 1.07 ms at p99.9, so the latency past p99 holds it",
+    "  workers    CPU 0.03, 0.03, 0.02, 0.03 of the plan's time",
+    "  limit      none: 0.0% of the requests waited for a stream, and 5.1% of the tool's own sends left late",
+    "  tail       the tool's own lateness is 1.36 ms at p99.9, so the latency past p99 holds it",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "h2_tls": {
-   "command": "paila -q 2000 -z 2s -c 4 -p 4 --http2 --cacert tools/testdata/tls/identity.bundle.pem https://localhost:41273/h2",
+   "command": "paila -q 2k -z 2s -c 4 -p 4 --http2 --cacert tools/testdata/tls/identity.bundle.pem https://localhost:40411/h2",
    "status": 0,
    "stderr": [],
    "output": [
@@ -7002,22 +6380,24 @@
     "  offered    2,000 req/s for 2 s: 4,000 requests",
     "  reached    2,000 req/s: 4,000 answered, 0 failed, 0 refused, 0 unanswered",
     "",
-    "  latency    p50 172 µs   p99 1.30 ms   p99.9 3.60 ms   max 5.06 ms",
-    "  from send  p50 109 µs   p99 671 µs   p99.9 3.00 ms   max 3.88 ms",
-    "  lateness   p50 54.9 µs   p99 215 µs   p99.9 2.27 ms   max 3.03 ms",
+    "  latency    p50 122 µs   p99 291 µs   p99.9 2.09 ms   max 2.68 ms",
+    "  from send  p50 77.9 µs   p99 204 µs   p99.9 2.01 ms   max 2.56 ms",
+    "  lateness   p50 45.9 µs   p99 121 µs   p99.9 289 µs   max 2.63 ms",
     "  queue      0 requests waited",
     "",
     "  status     200: 4,000",
     "  errors     none",
+    "  connected  4 at the start, 0 after it",
     "",
-    "  workers    CPU 0.03, 0.03, 0.03, 0.04 of the plan's time",
-    "  limit      the tool: 11.3% of its own sends left 100 µs late or more, and 10.0% names the tool",
+    "  workers    CPU 0.02, 0.02, 0.02, 0.03 of the plan's time",
+    "  limit      none: 0.0% of the requests waited for a stream, and 2.1% of the tool's own sends left late",
+    "  tail       the tool's own lateness is 289 µs at p99.9, so the latency past p99 holds it",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "h3": {
-   "command": "paila -q 2000 -z 2s -c 4 -p 4 --http-version 3 --cacert tools/testdata/tls/identity.bundle.pem https://localhost:41273/h3",
+   "command": "paila -q 2k -z 2s -c 4 -p 4 --http-version 3 --cacert tools/testdata/tls/identity.bundle.pem https://localhost:40411/h3",
    "status": 0,
    "stderr": [],
    "output": [
@@ -7026,43 +6406,44 @@
     "  offered    2,000 req/s for 2 s: 4,000 requests",
     "  reached    2,000 req/s: 4,000 answered, 0 failed, 0 refused, 0 unanswered",
     "",
-    "  latency    p50 193 µs   p99 508 µs   p99.9 4.22 ms   max 7.23 ms",
-    "  from send  p50 113 µs   p99 242 µs   p99.9 622 µs   max 7.18 ms",
-    "  lateness   p50 74.9 µs   p99 218 µs   p99.9 2.98 ms   max 6.26 ms",
+    "  latency    p50 173 µs   p99 358 µs   p99.9 2.11 ms   max 4.96 ms",
+    "  from send  p50 99.9 µs   p99 240 µs   p99.9 430 µs   max 717 µs",
+    "  lateness   p50 66.9 µs   p99 159 µs   p99.9 1.79 ms   max 4.79 ms",
     "  queue      0 requests waited",
     "",
     "  status     200: 4,000",
     "  errors     none",
+    "  connected  4 at the start, 0 after it",
     "",
-    "  workers    CPU 0.03, 0.04, 0.03, 0.03 of the plan's time",
-    "  limit      the tool: 22.9% of its own sends left 100 µs late or more, and 10.0% names the tool",
+    "  workers    CPU 0.03, 0.03, 0.04, 0.03 of the plan's time",
+    "  limit      the tool: 19.4% of its own sends left 100 µs late or more, and 10.0% names the tool",
     "",
     "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
    ]
   },
   "placed": {
-   "command": "paila -q 1000 -z 2s -c 4 --cpus 2,3 --output-format json http://127.0.0.1:40275/ok",
+   "command": "paila -q 1k -z 2s -c 4 --cpus 2,3 --output-format json http://127.0.0.1:34569/ok",
    "status": 0,
    "stderr": [],
    "result": {
     "summary": {
      "successRate": 1.0,
      "total": 2.0,
-     "slowest": 0.005296151,
-     "fastest": 7.4911e-05,
-     "average": 0.000198247,
+     "slowest": 0.002650186,
+     "fastest": 9.0178e-05,
+     "average": 0.000175379,
      "requestsPerSec": 1000.0
     },
     "latencyPercentiles": {
-     "p10": 0.000134999,
-     "p25": 0.000152999,
-     "p50": 0.000169999,
-     "p75": 0.000200999,
-     "p90": 0.000239999,
-     "p95": 0.000272999,
-     "p99": 0.000628999,
-     "p99.9": 0.003273999,
-     "p99.99": 0.005296151
+     "p10": 0.000121999,
+     "p25": 0.000134999,
+     "p50": 0.000160999,
+     "p75": 0.000198999,
+     "p90": 0.000231999,
+     "p95": 0.000250999,
+     "p99": 0.000328999,
+     "p99.9": 0.001520999,
+     "p99.99": 0.002650186
     },
     "statusCodeDistribution": {
      "200": 2000
@@ -7080,6 +6461,11 @@
      "pattern": {
       "name": "even"
      },
+     "timeout": null,
+     "connectionsOpened": {
+      "atStart": 4,
+      "afterStart": 0
+     },
      "method": "GET",
      "headers": 0,
      "bodyBytes": 0,
@@ -7092,31 +6478,31 @@
       "failed": 0,
       "refused": 0,
       "unanswered": 0,
-      "queued": 2
+      "queued": 0
      },
      "fromSendPercentiles": {
-      "p50": 0.000113999,
-      "p99": 0.000235999,
-      "p99.9": 0.002859999,
-      "max": 0.00323453
+      "p50": 9.4999e-05,
+      "p99": 0.000222999,
+      "p99.9": 0.001345999,
+      "max": 0.002313077
      },
      "sendLatenessPercentiles": {
-      "p50": 5.5999e-05,
-      "p99": 0.000256999,
-      "p99.9": 0.002257999,
-      "max": 0.004020995
+      "p50": 5.9999e-05,
+      "p99": 0.000136999,
+      "p99.9": 0.001058999,
+      "max": 0.002491113
      },
      "sendLatenessNotQueuedPercentiles": {
-      "p50": 5.5999e-05,
-      "p99": 0.000256999,
-      "p99.9": 0.002915999,
-      "max": 0.004020995
+      "p50": 5.9999e-05,
+      "p99": 0.000136999,
+      "p99.9": 0.001058999,
+      "max": 0.002491113
      },
      "queueWaitPercentiles": {
-      "p50": 0.000168999,
-      "p99": 0.001272818,
-      "p99.9": 0.001272818,
-      "max": 0.001272818
+      "p50": 0.0,
+      "p99": 0.0,
+      "p99.9": 0.0,
+      "max": 0.0
      },
      "warmup": {
       "seconds": 0,
@@ -7130,35 +6516,35 @@
      },
      "preamble": {
       "requests": 4,
-      "seconds": 0.000480167
+      "seconds": 0.000881793
      },
      "workerCpu": [
       {
-       "seconds": 0.072020403,
-       "share": 0.036
+       "seconds": 0.076141501,
+       "share": 0.038
       },
       {
-       "seconds": 0.081780085,
-       "share": 0.04
+       "seconds": 0.083695856,
+       "share": 0.041
       }
      ],
      "limit": "none",
      "limitSignals": {
-      "sentNotQueued": 1998,
-      "lateNotQueued": 155,
-      "lateShare": 0.077,
+      "sentNotQueued": 2000,
+      "lateNotQueued": 188,
+      "lateShare": 0.094,
       "lateShareMax": 0.1,
       "latenessMax": 0.0001,
       "lateTail": true,
-      "waited": 2,
-      "waitedShare": 0.001,
+      "waited": 0,
+      "waitedShare": 0.0,
       "waitedShareMax": 0.1
      },
      "environment": {
       "build": "ReleaseSafe",
       "arguments": [
        "-q",
-       "1000",
+       "1k",
        "-z",
        "2s",
        "-c",
@@ -7167,9 +6553,9 @@
        "2,3",
        "--output-format",
        "json",
-       "http://127.0.0.1:40275/ok"
+       "http://127.0.0.1:34569/ok"
       ],
-      "started": 1796187160,
+      "started": 1796188638,
       "system": "Linux 6.18.44-fc-v1098 x86_64",
       "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
       "cores": 4,
@@ -7188,9 +6574,9 @@
        "refused": 0,
        "unanswered": 0,
        "queued": 0,
-       "latencyMean": 0.000190636,
-       "latencyMax": 0.002334389,
-       "latenessMax": 0.00225698
+       "latencyMean": 0.000166589,
+       "latencyMax": 0.002650186,
+       "latenessMax": 0.002491113
       },
       {
        "second": 2,
@@ -7200,10 +6586,10 @@
        "failed": 0,
        "refused": 0,
        "unanswered": 0,
-       "queued": 2,
-       "latencyMean": 0.000205858,
-       "latencyMax": 0.005296151,
-       "latenessMax": 0.004020995
+       "queued": 0,
+       "latencyMean": 0.000184168,
+       "latencyMax": 0.002361968,
+       "latenessMax": 0.00047396
       }
      ]
     }
@@ -7214,18 +6600,91 @@
     "    ⋯",
     "    \"workers\": 2,",
     "    ⋯",
-    "    \"workerCpu\": [ { \"seconds\": 0.072020403, \"share\": 0.036 }, { \"seconds\": 0.081780085, \"share\": 0.040 } ],",
+    "    \"workerCpu\": [ { \"seconds\": 0.076141501, \"share\": 0.038 }, { \"seconds\": 0.083695856, \"share\": 0.041 } ],",
     "    ⋯",
     "    \"environment\": {",
     "      \"build\": \"ReleaseSafe\",",
-    "      \"arguments\": [\"-q\", \"1000\", \"-z\", \"2s\", \"-c\", \"4\", \"--cpus\", \"2,3\", \"--output-format\", \"json\", \"http://127.0.0.1:40275/ok\"],",
-    "      \"started\": 1796187160,",
+    "      \"arguments\": [\"-q\", \"1k\", \"-z\", \"2s\", \"-c\", \"4\", \"--cpus\", \"2,3\", \"--output-format\", \"json\", \"http://127.0.0.1:34569/ok\"],",
+    "      \"started\": 1796188638,",
     "      \"system\": \"Linux 6.18.44-fc-v1098 x86_64\",",
     "      \"cpu\": \"Intel(R) Xeon(R) Processor @ 2.10GHz\",",
     "      \"cores\": 4,",
     "      \"workerCores\": [2, 3]",
     "    },",
     "    ⋯"
+   ]
+  },
+  "timeout": {
+   "command": "paila -q 1k -z 2s -t 100ms -c 2 http://127.0.0.1:41771/ok",
+   "status": 0,
+   "stderr": [],
+   "output": [
+    "paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring",
+    "",
+    "  offered    1,000 req/s for 2 s: 2,000 requests",
+    "  reached    1,000 req/s: 1,975 answered, 25 failed, 0 refused, 0 unanswered",
+    "",
+    "  latency    p50 189 µs   p99 279 ms   p99.9 288 ms   max 288 ms",
+    "  from send  p50 88.9 µs   p99 244 µs   p99.9 47.4 ms   max 48.0 ms",
+    "  lateness   p50 76.9 µs   p99 276 ms   p99.9 286 ms   max 286 ms",
+    "  queue      612 requests waited, p99 283 ms",
+    "",
+    "  status     200: 1,975",
+    "  errors     timeout: 25",
+    "  connected  2 at the start, 8 after it; a timeout of 100 ms from each send",
+    "",
+    "  workers    CPU 0.03, 0.03 of the plan's time",
+    "  limit      the server: 30.6% of the requests waited for a stream, and 10.0% names the server (the tool: 9.2% late)",
+    "  tail       the tool's own lateness is 598 µs at p99.9, so the latency past p99 holds it",
+    "",
+    "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores"
+   ]
+  },
+  "refused_value": {
+   "command": "paila -q 2k -z 10s -c 2000 http://127.0.0.1:34569/ok; echo \"exit $?\"",
+   "status": 0,
+   "stderr": [
+    "paila: -c 2000: the value is outside the flag's limits; it takes a whole number from 1 to 1,024",
+    "paila: --help lists the flags"
+   ],
+   "output": [
+    "exit 2"
+   ]
+  },
+  "no_server": {
+   "command": "paila -q 100 -z 1s -c 2 http://127.0.0.1:42699/ok; echo \"exit $?\"",
+   "status": 0,
+   "stderr": [
+    "paila: no connection passed its preamble, so the plan did not start: refused: 2"
+   ],
+   "output": [
+    "exit 1"
+   ]
+  },
+  "no_response": {
+   "command": "paila -q 50 -z 1s -t 100ms -c 1 http://127.0.0.1:42611/ok; echo \"exit $?\"",
+   "status": 0,
+   "stderr": [],
+   "output": [
+    "paila 0.0.0 (ReleaseSafe): h11, 1 connections, 1 workers, io_uring",
+    "",
+    "  offered    50 req/s for 1 s: 50 requests",
+    "  reached    50 req/s: 0 answered, 50 failed, 0 refused, 0 unanswered",
+    "",
+    "  latency    no value",
+    "  from send  no value",
+    "  lateness   p50 532 ms   p99 1.14 s   p99.9 1.14 s   max 1.14 s",
+    "  queue      49 requests waited, p99 1.14 s",
+    "",
+    "  status     none",
+    "  errors     timeout: 50",
+    "  connected  1 at the start, 17 after it; a timeout of 100 ms from each send",
+    "",
+    "  workers    CPU 0.01 of the plan's time",
+    "  limit      the tool: 100.0% of its own sends left 100 µs late or more, and 10.0% names the tool",
+    "",
+    "  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores",
+    "exit 3"
    ]
   }
  },
@@ -7496,90 +6955,90 @@
   },
   "random": {
    "instants_ms": [
-    2.943,
-    29.332,
-    32.275,
-    81.112,
-    81.133,
-    84.055,
-    108.197,
-    113.387,
-    121.282,
-    162.246,
-    165.188,
-    186.087,
-    189.309,
-    192.252,
-    194.52,
-    202.394,
-    205.337,
-    221.584,
-    234.669,
-    267.199,
-    270.141,
-    299.474,
-    311.435,
-    334.503,
-    392.547,
-    395.49,
-    415.615,
-    418.557,
-    424.822,
-    425.101,
-    447.89,
-    475.285,
-    506.214,
-    509.156,
-    538.488,
-    554.044,
-    556.397,
-    559.339,
-    588.672,
-    617.517,
-    635.156,
-    638.099,
-    667.431,
-    698.629,
-    700.536,
-    701.572,
-    730.904,
-    781.648,
-    784.591,
-    813.923,
-    879.491,
-    923.29,
-    943.704,
-    960.604,
-    963.546,
-    982.02,
-    992.878,
-    994.313,
-    1004.402,
-    1007.345,
-    1024.816,
-    1027.759,
-    1036.677,
-    1057.091,
-    1063.132,
-    1066.074,
-    1075.425,
-    1078.367,
-    1095.407,
-    1107.7,
-    1266.183,
-    1347.295,
-    1350.238,
-    1379.57,
-    1517.003,
-    1587.145,
-    1598.115,
-    1601.058,
-    1668.257,
-    1796.614
+    10.452,
+    53.969,
+    64.42,
+    79.31,
+    133.278,
+    143.73,
+    218.167,
+    272.135,
+    282.587,
+    294.105,
+    348.074,
+    358.526,
+    405.556,
+    408.707,
+    419.159,
+    459.525,
+    469.977,
+    473.128,
+    552.437,
+    606.355,
+    660.324,
+    670.775,
+    691.294,
+    694.752,
+    748.72,
+    759.172,
+    767.233,
+    878.684,
+    921.512,
+    925.607,
+    934.161,
+    947.934,
+    962.552,
+    975.481,
+    979.576,
+    985.932,
+    988.13,
+    990.028,
+    998.581,
+    1001.903,
+    1012.355,
+    1016.521,
+    1022.647,
+    1026.972,
+    1035.475,
+    1076.616,
+    1079.483,
+    1087.068,
+    1089.443,
+    1099.895,
+    1147.45,
+    1167.879,
+    1195.395,
+    1201.418,
+    1211.87,
+    1223.192,
+    1249.364,
+    1259.815,
+    1262.56,
+    1277.161,
+    1287.612,
+    1316.529,
+    1326.981,
+    1394.64,
+    1398.735,
+    1407.289,
+    1421.062,
+    1435.679,
+    1486.339,
+    1495.775,
+    1508.602,
+    1540.308,
+    1550.759,
+    1592.922,
+    1620.577,
+    1646.89,
+    1668.523,
+    1678.778,
+    1696.319,
+    1735.688
    ],
    "rows": [
-    58,
-    22
+    39,
+    41
    ]
   }
  }

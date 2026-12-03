@@ -20,8 +20,9 @@ import tempfile
 LATENESS_BOUND_US = 100.0
 # The share of the rate that paila must reach in each round.
 REACHED_SHARE = 0.95
-# Check 4's targets on 2 of the judge's cores, in requests a second (docs/design.md §14).
-TARGETS = {"h11": 160_000, "h2": 320_000, "h2-tls": 320_000, "h3": 160_000}
+# Check 4's targets on 2 of the judge's cores, in requests a second, as the owner set them on
+# 2026-12-03 (docs/design.md §14).
+TARGETS = {"h11": 80_000, "h2": 120_000, "h2-tls": 120_000, "h3": 40_000}
 PROTOCOL_ORDER = ["h11", "h2", "h2-tls", "h3"]
 US = 1_000_000.0
 
@@ -154,16 +155,18 @@ def test():
         for round_ in (1, 2, 3):
             # h2 holds 160000 and 200000. At 240000 its median lateness passes the bound, and at
             # 280000 one round reaches too little. h3 names itself the limit in two rounds of three
-            # at 80000, where its lateness stays under the bound.
+            # at 80000, where its lateness stays under the bound. h11 holds 40000, under its target.
             write_load(out, "h2", round_, 160000, 160000, 40, servers_seconds=5.0)
             write_load(out, "h2", round_, 200000, 199000, 90 + round_)
             write_load(out, "h2", round_, 240000, 240000, 150 if round_ > 1 else 20)
             write_load(out, "h2", round_, 280000, 250000 if round_ == 2 else 280000, 20)
             write_load(out, "h3", round_, 40000, 40000, 20)
             write_load(out, "h3", round_, 80000, 80000, 20, limit="tool" if round_ > 1 else "none")
+            write_load(out, "h11", round_, 40000, 40000, 20)
         text = report(out)
-    assert "| h2 | 200000 req/s | 320000 req/s | no |" in text, text
-    assert "| h3 | 40000 req/s | 160000 req/s | no |" in text, text
+    assert "| h11 | 40000 req/s | 80000 req/s | no |" in text, text
+    assert "| h2 | 200000 req/s | 120000 req/s | yes |" in text, text
+    assert "| h3 | 40000 req/s | 40000 req/s | yes |" in text, text
     # 5 CPU seconds over 5 wall seconds on 2 servers is half of each core.
     assert "| 160000 | 160000 (160000–160000) | 40 (40–40) | 0.010 (0.010–0.010) | 0.020 (0.020–0.020) | none 3 | 0.50 (0.50–0.50) | 500.0 (500.0–500.0) | yes |" in text, text
     assert "| 240000 |" in text and "| none 3 | 0.10 (0.10–0.10) | 500.0 (500.0–500.0) | no |" in text, text

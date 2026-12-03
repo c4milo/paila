@@ -992,13 +992,18 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
     server held less than 95% of the rate, the tool's p50 and p99 are about twice oha's. That is
     the third expected difference: oha drops the requests in flight at its deadline, and the
     tool waits 5 s for them.
-  - **Two differences come from the servers.** Under the tool, axum's p99 over h2 in cleartext is
-    32 / rate, one request interval of a connection: 1.60 ms at 20,000 req/s, and each run ends
-    40 ms late. oha's p99 there is 40.5 ms at 2,000 req/s. Neither shows over TLS, whose server
-    sets `TCP_NODELAY`, so the cleartext server likely leaves Nagle's algorithm on. That is
-    inferred, and not measured. colibri's h3 server held 160,000 req/s under the tool with 0.49
-    datagrams a request, and 68,000 to 69,000 of 80,000 req/s with 1.6, its core at 1.00. oha
-    sends fewer datagrams a request and does not reach that limit.
+  - **Two differences come from the servers.** The first is axum's. Under the tool, its p99 over h2
+    in cleartext was 32 / rate, one request interval of a connection: 1.60 ms at 20,000 req/s, and
+    each run ended 40 ms late. oha's p99 there was 40.5 ms at 2,000 req/s. The cleartext server left
+    Nagle's algorithm on, and the TLS server sets `TCP_NODELAY`. colibri's branch sets it in
+    cleartext too at `6a0aba4`, and colibri's design §8 step 13f.9 records the check. In run
+    46980866815 on the judge, axum's p99 at 20,000 req/s fell to 0.05 ms under the tool. At 2,000
+    req/s under oha it fell to 0.21 ms.
+  - The second is colibri's h3 server. It held 160,000 req/s under the tool with 0.49 datagrams a
+    request, and 68,000 to 69,000 of 80,000 req/s with 1.6, its core at 1.00. Each count holds both
+    directions, so 1.6 is less than one datagram each way. oha sends fewer datagrams a request and
+    does not reach that limit. colibri's issue [#174](https://github.com/c4milo/colibri/issues/174)
+    holds a profile of that cost.
   - **Check 4: not met.** The ceiling is 80,000 req/s over h11, 160,000 over h2 and over TLS, and
     60,000 over h3 on the second runner, and 40,000, 80,000, 60,000 and 20,000 on the first. The
     targets are 160,000, 320,000, 320,000 and 160,000. On the first runner the tool's own p99.9

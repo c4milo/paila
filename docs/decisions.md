@@ -22,7 +22,7 @@ recall. A recalled fact was not checked in this work.
 | [11](#decision-11) | A bounded queue for each worker, oldest first | adopted, ruled 2026-12-01 |
 | [12](#decision-12) | A log-linear histogram of fixed size | adopted, ruled 2026-12-01 |
 | [13](#decision-13) | Two signals say which side was the limit | adopted, ruled 2026-12-01 |
-| [14](#decision-14) | The memory is mapped once, at the start | adopted, ruled 2026-12-01 |
+| [14](#decision-14) | The memory is mapped once, at the start | adopted, ruled 2026-12-01, amended 2026-12-03 |
 | [15](#decision-15) | The JSON keeps oha's members and adds one object | adopted, ruled 2026-12-01 |
 | [16](#decision-16) | A response body is bounded in version one | adopted, ruled 2026-12-01 |
 | [17](#decision-17) | A worker keeps its progress counters always | adopted, ruled 2026-12-01 |
@@ -420,6 +420,25 @@ The alternative refused: **static arrays at the limits.** colibri step 13f.8 rec
 Debug build stores such arrays in the program's file, 115 MB for 32 server connections.
 
 Cost: the heap rule of the lint names the one file that maps.
+
+Amended on 2026-12-03: each piece comes from `rawAlloc`, which writes no byte. `alloc` fills each
+byte with 0xAA in a safe build, so each page of each connection's client was in memory from the
+start, the pages that a run never uses too. The kernel now gives a page memory when the program
+first writes it.
+
+Measured on x86-64 Linux 6.18 with Zig 0.16.0 and a ReleaseSafe build: 64 connections at 1,000
+req/s for 2 s against `stall_server`. The peak resident memory fell as follows.
+
+| Run | With the fill | With no fill |
+| --- | ---: | ---: |
+| h2, `-s 1` | 115.5 MB | 18.3 MB |
+| h2, `-s 100` | 269.0 MB | 43.7 MB |
+| h3, `-s 1` | 418.8 MB | 39.3 MB |
+| h3, `-s 100` | 572.4 MB | 67.8 MB |
+
+Cost: a byte that a piece's owner reads before it writes reads zero, and not 0xAA, so a safe
+build does not show that read. Each owner writes its piece first: the window and the tally clear
+theirs, and the queue reads an entry after it writes it.
 
 ## Decision 15
 

@@ -169,6 +169,7 @@ several datagrams to send:
 | --- | --- | --- |
 | Half of the tool's instructions were in `memset`. | On Linux a Zig 0.16 program runs compiler_rt's `memset`, one byte a step. | A program exports `stdx.platform.memset` from its root, as `paila.zig` and `stall_server.zig` do. |
 | 22,500 instructions a request filled a buffer that nothing read. | `slot.* = .{ ..., .body = undefined }` fills the 16 KiB body with 0xAA in a safe build. | On a hot path, assign the small fields one by one. |
+| 64 h3 connections held 419 MB of memory, and 39 MB once nothing filled it. | `page_allocator.alloc` fills each byte with 0xAA in a safe build, so each page of each client was written at the start. | Map with `rawAlloc`, as `src/memory.zig` does (decision 14 as amended). |
 | A change of the worker's data moved no number. | Lists in place of scans over each connection, and the bodies out of the slots: the scans were never a cost. | Count before a change. This one was removed. |
 | Each worker's CPU share is near 1 well below the top rate. | A worker with a send to hand over does not block (decision 5). | Read the send lateness, and not the share, for the tool's limit ([design §16](design.md#16-rulings-and-open-questions) question 10). |
 | A run named a ceiling of 500,000 req/s over h2 that was the server's. | One test server fills its core at 240,000 req/s. | Find the tool's limit with `bench/ceiling.sh`, against servers that have room. |

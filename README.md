@@ -520,8 +520,9 @@ paila is at version 0. Each limit below is a named constant, and
 - One origin a run: one scheme, host and port, with up to 4,096 URLs.
 - 100 requests in flight on a connection over HTTP/2 and HTTP/3, what colibri's client holds, and
   16 over HTTP/1.1, the depth of its pipeline. paila maps each connection's memory at the start.
-  On x86-64 a connection takes about 1.4 MB over TCP and 5.2 MB over QUIC, and 25 KB more for each
-  request of `-s`.
+  On x86-64 a connection maps about 1.4 MB over TCP and 5.2 MB over QUIC, and 25 KB more for each
+  request of `-s`. The kernel gives a page memory when paila first writes it: a run of 64 h3
+  connections at `-s 1` held 39 MB.
 - A response body of 16 KiB at most. A longer body ends the request as failed, `too_large`. When
   the preamble's response is that long, the plan does not start, and paila exits with status 1.
 - 10,000,000 requests a second, and a plan of one day, at most.

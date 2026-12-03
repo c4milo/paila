@@ -95,6 +95,9 @@ test-<module>`.
 - `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
   several test servers on one port, `h3_full.sh`, which loads h3 with requests that fill a
   datagram, and `no_uring.c`, which runs the program on epoll for callgrind. No check runs them.
+- `bench/ceiling_ladder.sh` and `bench/ceiling_ladder_report.py` measure check 4 of design §14,
+  the tool's ceiling, against two test servers on one port. `.github/workflows/ceiling.yml` runs
+  them on two `ubuntu-24.04-arm` runners when a person starts it.
 - `bench/compare/` runs paila beside oha, wrk2, k6, vegeta, h2load and wrk, and holds each one's
   latency to a capture of the loopback. `.github/workflows/compare.yml` runs it on GitHub's
   x86-64 and arm64 runners when a person starts it.
@@ -152,6 +155,12 @@ Change this section when a step adds or renames a command.
   README names its settings and its limits. The workflow `Compare` runs it on the runners, and
   `gh api -X POST repos/c4milo/paila/actions/workflows/compare.yml/dispatches -f ref=main`
   starts it. A runner is no named machine, so no document quotes its numbers as a speed.
+- Ceiling: `bench/ceiling_ladder.sh <out-dir>` starts a `stall_server` on each core of
+  `SERVER_CORES`, all on one port, and loads them at each rate of `RATES` over each protocol of
+  `PROTOCOLS`, from the cores of `TOOL_CORES`. `python3 bench/ceiling_ladder_report.py <out-dir>
+  <report.md>` writes check 4's report, and `--test` checks the report's rule. The workflow
+  `Ceiling` runs both on two `ubuntu-24.04-arm` runners, the judge's runner, and `gh api -X POST
+  repos/c4milo/paila/actions/workflows/ceiling.yml/dispatches -f ref=main` starts it.
 - Report: `python3 tools/report_json_check.py src/report/testdata/result.json` reads the JSON
   of the report's fixed result as colibri's `bench/report_latency.py` reads oha's. `zig build
   test-report` holds the writers to the same bytes.

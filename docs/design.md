@@ -1010,6 +1010,25 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
     lateness at 2,000 req/s is 1.6 to 2.7 ms, and 16 to 52 µs on the second, so the machine set
     much of that gap. Each worker's CPU share is 1.00 from 10,000 req/s, 5,000 a worker, as
     decision 28 says, so the CPU part of check 4 measures the polls and not a limit.
+  - **The owner's rulings of 2026-12-03.** Check 3 is met: its text admits a difference that the
+    entry explains, and each difference above has a measured cause. Check 4 is measured again,
+    because that run did not measure the tool's ceiling:
+    - Over h11 the ladder went from 80,000 to 160,000 req/s, where colibri's server, on one core,
+      reached 152,790. The tool's own p99.9 lateness was 24 µs at 80,000.
+    - Over h2 the tool reached 319,958 of 320,000 req/s, with a p99.9 lateness of 261 µs, and
+      59 µs at 160,000. No rate lay between the two.
+    - Over h3 colibri's server sent 1.6 datagrams a request at 80,000 req/s, and held 64,934. At
+      160,000 the tool reached 159,716 with 0.49 datagrams a request, and a p99.9 lateness of
+      594 µs.
+  - **The new run of check 4.** `bench/ceiling_ladder.sh` starts two `stall_server` processes on
+    one port, on cores 0 and 1. colibri's listeners share their port over TCP and over UDP, and
+    each h3 connection of the tool has a UDP socket of its own, so the kernel spreads the
+    connections of each protocol over both servers. The tool, at its head, loads them from cores
+    2 and 3 with the shapes of step 10, at 14 rates from 20,000 to 400,000 req/s, in 3 rounds of
+    5 s. `bench/ceiling_ladder_report.py` applies check 4's rule of colibri's
+    `bench/report_latency_paila.py`, and gives the servers' cores busy beside it. The workflow
+    `Ceiling` runs both on two `ubuntu-24.04-arm` runners, as colibri's judge does. The result
+    is in progress.
   - **Check 5: met for the CPU time, and not decided for the lateness.** With and without
     `--progress lines`, the CPU time a request differs by 3.4 µs at most at each rate. The
     script's rule says no in 9 of 36 rows on the first runner and 28 of 36 on the second. On the

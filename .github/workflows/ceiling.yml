@@ -1,0 +1,81 @@
+# Check 4 of docs/design.md §14, paila's ceiling, on the judge's runner: bench/ceiling_ladder.sh
+# loads several stall_server processes on one port, so that no server core is the limit, at each
+# rate of a ladder over h11, h2, h2 over TLS and h3. It runs on two `ubuntu-24.04-arm` runners, as
+# colibri's judge does, and a person starts it. Each job builds paila and stall_server with
+# -Drelease, runs the script, writes the report with bench/ceiling_ladder_report.py, and keeps both
+# as an artifact. The work is the script, which a person on Linux runs for the same answer.
+name: Ceiling
+on:
+  workflow_dispatch:
+    inputs:
+      rates:
+        description: "The rates of the ladder, in req/s, apart by spaces"
+        type: string
+        default: "20000 40000 60000 80000 100000 120000 140000 160000 200000 240000 280000 320000 360000 400000"
+      protocols:
+        description: "The protocols, apart by spaces"
+        type: string
+        default: "h11 h2 h2-tls h3"
+      rounds:
+        description: "The rounds of the ladder"
+        type: string
+        default: "3"
+      seconds:
+        description: "The seconds of each load"
+        type: string
+        default: "5"
+permissions:
+  contents: read
+env:
+  ZIG_VERSION: 0.16.0
+  # The SHA-256 of the Zig tarball is from https://ziglang.org/download/index.json.
+  ZIG_SHA256: ea4b09bfb22ec6f6c6ceac57ab63efb6b46e17ab08d21f69f3a48b38e1534f17
+jobs:
+  ceiling:
+    name: bench/ceiling_ladder.sh (arm64 Linux, runner ${{ matrix.job }} of 2)
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [1, 2]
+    runs-on: ubuntu-24.04-arm
+    # 14 rates, 4 protocols and 3 rounds of 5 s are 168 loads, about 20 minutes with the drain of
+    # each, by an estimate of the run count and not by a measurement.
+    timeout-minutes: 60
+    env:
+      RUNNER_LABEL: ubuntu-24.04-arm, runner ${{ matrix.job }} of 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Zig
+        run: |
+          curl -sSfL -o zig.tar.xz "https://ziglang.org/download/${ZIG_VERSION}/zig-aarch64-linux-${ZIG_VERSION}.tar.xz"
+          echo "${ZIG_SHA256}  zig.tar.xz" | sha256sum -c -
+          mkdir -p "${HOME}/zig" && tar -xJf zig.tar.xz -C "${HOME}/zig" --strip-components=1
+          rm zig.tar.xz
+          # Zig 0.16 on Linux writes a zip package's download into the global cache's tmp folder
+          # without making it first.
+          mkdir -p "${HOME}/.cache/zig/tmp"
+          echo "${HOME}/zig" >>"${GITHUB_PATH}"
+      - name: Build paila and stall_server
+        run: zig build -Drelease install stall-server
+      - name: Ceiling
+        env:
+          RATES: ${{ inputs.rates }}
+          PROTOCOLS: ${{ inputs.protocols }}
+          ROUNDS: ${{ inputs.rounds }}
+          RUN_SECONDS: ${{ inputs.seconds }}
+        run: bench/ceiling_ladder.sh ceiling-out
+      - name: Write and publish the report
+        if: always()
+        run: |
+          if [ -f ceiling-out/settings.env ]; then
+            python3 bench/ceiling_ladder_report.py ceiling-out ceiling-out/report.md
+            cat ceiling-out/report.md >>"${GITHUB_STEP_SUMMARY}"
+          fi
+      - name: Keep the report and the records
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ceiling-${{ matrix.job }}
+          path: ceiling-out/
+          if-no-files-found: ignore
+          retention-days: 90

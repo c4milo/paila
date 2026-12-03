@@ -10,7 +10,7 @@ recall. A recalled fact was not checked in this work.
 | Decision | Title | State |
 | ---: | --- | --- |
 | [1](#decision-1) | A new tool in Zig on colibri and Rotor | settled by the request |
-| [2](#decision-2) | A connection holds 16 streams, colibri's limit | adopted, 2026-12-01; 64 streams **owner** |
+| [2](#decision-2) | A connection holds 16 streams, colibri's limit | adopted, 2026-12-01, amended 2026-12-03: 100 streams, 16 over h11 |
 | [3](#decision-3) | One hosted `colibri.Client` for each connection | adopted, ruled 2026-12-01 |
 | [4](#decision-4) | The plan is a function of the start, the rate and the index | adopted, ruled 2026-12-01 |
 | [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01 |
@@ -95,7 +95,7 @@ colibri's client held 64. The owner objected on 2026-12-01, and the objection is
 stops one shape, and no protocol.
 
 **owner.** 64 streams on one connection: colibri's client takes the requests of a connection as a
-count, in a release that the tool then pins.
+count, in a release that the tool then pins. Ruled on 2026-12-03: see the amendment below.
 
 The alternatives:
 
@@ -114,6 +114,31 @@ The alternatives:
 Cost: until colibri's count moves, a run of 8 connections holds 128 requests at once and not
 512. The count itself is a design change in colibri, and a larger client connection, since each
 request holds a slot.
+
+Amended on 2026-12-03. colibri v0.26.0 lets a program set the requests of one client connection,
+`connection_requests`, up to `client.constants.limits.connection_requests_max`, 100 (colibri
+decision 186). The owner ruled the same day:
+
+- `-s` is 100 at most over h2 and h3. The client of each connection holds 100 requests.
+- `-s` is 16 at most over h11, the depth of colibri's pipeline. Past it, the client keeps a
+  request in its slot until a response comes, and the run would count that wait as the server's.
+  The command line refuses a larger `-s` over h11, and says why.
+- A worker maps the slots of `-s` alone, once at the start (decision 14). A slot holds a request,
+  its response and a body of 16 KiB. Only colibri's client is sized for 100.
+
+Measured on x86-64 Linux 6.18 with Zig 0.16.0, the same in Debug and in ReleaseSafe: a
+connection over TCP takes 1,402,400 bytes, and 24,832 more for each slot. One over QUIC takes
+5,148,832 bytes, and 24,832 more for each slot. So at `-s 16` they take 1,799,712 and 5,546,144
+bytes, where colibri v0.25.0's took 1,774,832 and 4,117,456. The QUIC client is 1,428,672 bytes
+larger for its 84 more streams.
+
+The alternatives:
+
+- **64 slots in each connection's type,** the bench's shape. Each connection takes 64 slots
+  whatever `-s` asks: 2,980,976 bytes over TCP.
+- **100 slots in each connection's type.** 3,885,584 bytes over TCP and 7,632,016 over QUIC for
+  each connection of each run: 4 GB over TCP at 1,024 connections.
+- **Let colibri queue past 16 over h11.** Each latency then holds the client's own wait.
 
 ## Decision 3
 

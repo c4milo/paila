@@ -482,7 +482,7 @@ them comes first each second, as `  1 s  connecting  0 of 32 connections ready`.
 | `--bound <percentile>=<time>` | Stop a ladder after the first step that does not hold: `p99=10ms`. |
 | `-d`, `--duration <time>` | The time of the plan, a day at most. |
 | `-c`, `--connections <n>` | The connections, 1,024 at most. |
-| `-s`, `--streams <n>` | Requests in flight on each connection, 16 at most. |
+| `-s`, `--streams <n>` | Requests in flight on each connection: 100 at most over HTTP/2 and HTTP/3, and 16 over HTTP/1.1. |
 | `-t`, `--timeout <time>` | End a request this long after its send, from 1 ms to 1 h. |
 | `--warmup <time>` | Time before the measured seconds, 10 minutes at most. |
 | `--bursts <n>/<time>` | `n` requests at one instant, each `time`. Not with `-r`. |
@@ -518,9 +518,10 @@ paila is at version 0. Each limit below is a named constant, and
 [docs/design.md](docs/design.md) gives its reason.
 
 - One origin a run: one scheme, host and port, with up to 4,096 URLs.
-- 16 requests in flight on a connection. colibri v0.25.0's client holds 16. colibri's main branch
-  lets a program set the count, and paila will raise its limit once a colibri release includes
-  that.
+- 100 requests in flight on a connection over HTTP/2 and HTTP/3, what colibri's client holds, and
+  16 over HTTP/1.1, the depth of its pipeline. paila maps each connection's memory at the start.
+  On x86-64 a connection takes about 1.4 MB over TCP and 5.2 MB over QUIC, and 25 KB more for each
+  request of `-s`.
 - A response body of 16 KiB at most. A longer body ends the request as failed, `too_large`. When
   the preamble's response is that long, the plan does not start, and paila exits with status 1.
 - 10,000,000 requests a second, and a plan of one day, at most.

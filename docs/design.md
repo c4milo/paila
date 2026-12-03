@@ -116,13 +116,14 @@ cocuyo fetches nothing else.
 - **Time.** Each instant is `loop.now_ns()`, which a tick reads once ([§7](#7-a-workers-cycle)).
   The pure modules take each instant as a parameter, as colibri's do.
 
-colibri v0.25.0 lacks three things the request asks for.
+colibri v0.25.0 lacked three things the request asks for, and v0.26.0 gives the first.
 [§16](#16-rulings-and-open-questions) holds the ruling on each.
 
-1. **A client connection holds 16 requests at once.** `client.constants.limits.requests_max` is
-   16, a named limit that sizes `Slots.slots` and the QUIC connection's `streams`. A program sets
-   a pool's connections and its requests, and does not set this count. So `-s` is 16 at most.
-   The bench's 512 requests at once are `-c 32 -s 16` here, and oha's `-c 8 -p 64` (decision 2).
+1. **A client connection held 16 requests at once.** In v0.25.0,
+   `client.constants.limits.requests_max` sized each connection's slots, and a program did not
+   set it. v0.26.0 adds `connection_requests`, 100 at most, which the tool sets to 100. So `-s`
+   is 100 at most over h2 and h3, and 16 over h11, the depth of colibri's pipeline. The bench's
+   512 requests at once are `-c 8 -s 64` here, as oha's `-c 8 -p 64` (decision 2 as amended).
 2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So the tool has no flag
    that verifies nothing. The default trust needs nothing new: `tls.pem.anchors` reads a CA bundle,
    and a TLS value holds 256 anchors.
@@ -322,7 +323,7 @@ paila [flags] [<url>]
 | `--seed <n>` | The seed of `--arrivals random`, 1 with none. |
 | `--ramp-to <rate>` | The rate at the plan's end: the rate changes in a line from `-r`. No `--warmup` beside it. |
 | `-c`, `--connections <n>` | The connections, 1,024 at most. Required. |
-| `-s`, `--streams <n>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 16 at most. |
+| `-s`, `--streams <n>` | The requests of each connection at once: the streams of h2 or h3, or the depth of an h11 pipeline. 1 when absent, 100 at most, and 16 over h11. |
 | `-t`, `--timeout <time>` | A request ends `failed`, with the cause `timeout`, this long after its send, from `1ms` to `1h` (decision 26). None by default. |
 | `--http-version <1.1 \| 2 \| 3>` | The version. `3` is h3. |
 | `--urls <file>` | One URL a line. Each URL names the same scheme, IP address and port. |
@@ -659,13 +660,14 @@ is no terminal, or one that takes no color. These are the lines of the run above
 ## 12. Named limits
 
 Each limit is a constant in its module's `constants.zig`, with a doc comment that says why. The
-owner accepted the values below on 2026-12-01.
+owner accepted the values below on 2026-12-01, and the two limits of `-s` on 2026-12-03.
 
 | Limit | Value | What it bounds |
 | --- | ---: | --- |
 | `workers_max` | 64 | The worker threads. |
 | `connections_max` | 1,024 | `-c`. |
-| `streams_max` | 16 | `-s`: the requests one colibri client connection holds, and the depth of its h11 pipeline (question 2). |
+| `streams_max` | 100 | `-s`: the requests one colibri client connection holds (question 2). |
+| `streams_h11_max` | 16 | `-s` over h11: the depth of colibri's h11 pipeline (question 2). |
 | `rate_max` | 10,000,000 | `-r`. |
 | `seconds_max` | 86,400 | `-d`: a day. |
 | `timeout_ns_min`, `timeout_ns_max` | 1 ms, 1 h | `-t`. |
@@ -999,8 +1001,8 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
 - **Step 10, the judge.** A colibri branch whose `bench/run_latency.sh` runs the tool beside
   oha, in turns, through `bench.yml`'s `latency` input. **Check:** checks 3, 4 and 5 below.
 
-No step needs what colibri v0.25.0 lacks: the tool speaks h11, h2 and h3. The bench's shape of
-64 streams on a connection waits for question 2.
+No step needs what colibri lacks: the tool speaks h11, h2 and h3. Since colibri v0.26.0 it holds
+the bench's shape of 64 streams on a connection (question 2).
 
 What colibri's branch `claude/http-load-generator-zig-xfvci9` changes, at its commits `56d427a`
 and `a6eb267` on colibri's main. The runs below measured the same changes as `bac3087` and
@@ -1415,9 +1417,10 @@ beat.
 2. **16 requests on a connection (decision 2).** The first design stopped h2 and h3 until
    colibri's client held 64. The owner objected on 2026-12-01 that nothing is stopped, and that
    is right: the tool speaks h2 with up to 16 streams on a connection, and holds 512 requests
-   at once on 32 connections. One part stays open: 64 streams on one connection need colibri's
-   `requests_max` to be a count that a program sets. The colibri issue for it is drafted and not
-   open.
+   at once on 32 connections. One part stayed open: 64 streams on one connection needed
+   colibri's `requests_max` to be a count that a program sets. Ruled on 2026-12-03: colibri
+   v0.26.0 takes the count, and `-s` is 100 at most over h2 and h3, and 16 over h11 (decision 2
+   as amended).
 3. **`--insecure` (decision 9), now `--pin-only` (decision 30).** Ruled: the flag judges no
    chain, date or name, and trusts the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
    operating system's trust store. The tool then resolves a host name once, at the start. The

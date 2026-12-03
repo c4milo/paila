@@ -153,6 +153,7 @@ fn make_worker(comptime Worker: type, options: *const worker_module.Options, con
     const made = try memory.one(Worker);
     made.init(options, .{
         .connections = try memory.slice(Worker.Connection, share),
+        .slots = try memory.slice(Worker.Slot, share * options.streams),
         .events = try memory.slice(worker_module.Event, worker_module.constants.events_per_tick_max),
         .loop = try memory.aligned(.fromByteUnits(worker_module.loop_alignment), Worker.loop_bytes(share)),
         .in_flight = try memory.slice(u16, share),

@@ -295,7 +295,7 @@ def exits(ports, work, environment):
     listener.listen()
     threading.Thread(target=answer_once, args=(listener,), daemon=True).start()
     cases = [
-        (2, f"paila -r 2000 -d 5s -c 2 -s 99 http://127.0.0.1:{ports['clear']}/"),
+        (2, f"paila -r 2000 -d 5s -c 2 -s 101 http://127.0.0.1:{ports['clear']}/"),
         (1, f"paila -r 100 -d 1s -c 1 http://127.0.0.1:{closed_port()}/"),
         (3, f"paila -r 100 -d 1s -c 1 -t 100ms http://127.0.0.1:{listener.getsockname()[1]}/"),
     ]

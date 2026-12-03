@@ -22,13 +22,14 @@ readonly check="$here/run_check.py"
 # The ladder runs (decision 34), which read this script's functions and variables.
 # shellcheck source=run_check_ladder.sh
 source "$here/run_check_ladder.sh"
+# The runs that fill a connection's window, and the limits of `-s`.
+# shellcheck source=run_check_streams.sh
+source "$here/run_check_streams.sh"
 readonly identity="$here/testdata/tls/identity"
 # The requests the script waits for, 0.1 s apart, before it gives up on a server.
 readonly ready_tries=100
-# The requests of one h2 connection in each run but the widest, and the most of a connection:
-# streams of h2, or the depth of an h11 pipeline.
+# The requests of one h2 connection in each run but the widest.
 readonly streams=4
-readonly streams_max=16
 # The most bytes of a body that `-D` reads: `body_bytes_max` of src/constants.zig.
 readonly body_bytes_max=1048576
 # The connections of the run under `--cpus`: more than the one core it names, so the run shows
@@ -445,9 +446,6 @@ grpc_runs
 pattern_runs
 ladder_runs
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
-# The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
-run -r 4000 -d 1s -c 4 -s "$streams_max" --format json "$origin:$port/ok" >"$scratch/wide.json"
-python3 "$check" plain "$scratch/wide.json" 4000 4 "$spoken"
 if [ "$spoken" = h3 ]; then datagram_runs; fi
 stop_server
 
@@ -485,14 +483,5 @@ run -r 1000 -d 2s -t 100ms "${shape[@]}" --format json "$origin:$port/ok" >"$scr
 python3 "$check" timed-out "$scratch/timeout.json" 2000 0.1
 stop_server
 
-if [ "$over_tls" = 0 ]; then
-  # One connection holds its 16 requests at once: each stall leaves 16 requests in flight, so
-  # the p99.9 from the send holds the stall, and the p99 does not. A plan that starts inside the
-  # server's first stall sees four stalls, 64 requests: at 4,000 req/s that is 0.53% of them, and
-  # three stalls are 0.4%. At 2,000 req/s four stalls passed 1% and the p99 held one.
-  start_server 50 1000
-  run -r 4000 -d 3s -c 1 -s "$streams_max" --format json "$origin:$port/ok" >"$scratch/streams.json"
-  python3 "$check" streams "$scratch/streams.json" 12000 1
-  stop_server
-fi
+window_runs
 echo "run_check.sh: each check passed over $protocol"

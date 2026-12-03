@@ -71,16 +71,19 @@ pub fn backend_name() []const u8 {
 }
 
 /// The client of one connection over TCP: one TCP connection that holds `streams_max` requests
-/// at once. Over h2 they are streams. Over h11 the client sends them one after another, since a
-/// pool of one connection pipelines (colibri decision 88). A pool opens one h2 connection
-/// (colibri decision 125), so each connection of a worker is a client of its own.
-pub const TcpClient = colibri.Client(.{ .quic = false, .tcp_connections = 1, .requests = constants.streams_max }, .hosted);
+/// at once. Over h2 they are streams. Over h11 the client sends `streams_h11_max` of them one
+/// after another, since a pool of one connection pipelines (colibri decision 88). A pool opens
+/// one h2 connection (colibri decision 125), so each connection of a worker is a client of its
+/// own.
+pub const TcpClient = colibri.Client(tcp_capacity, .hosted);
+const tcp_capacity: colibri.ClientCapacity = .{ .quic = false, .tcp_connections = 1, .requests = constants.streams_max, .connection_requests = constants.streams_max };
 pub const TcpWorker = Worker(TcpClient, constants.streams_max, false);
 
 /// The client of one h3 connection: one QUIC connection that holds `streams_max` requests at
 /// once, on a UDP socket of its own. Its TCP connection never opens, since the run allows h3
 /// alone.
-pub const QuicClient = colibri.Client(.{ .quic = true, .tcp_connections = 1, .requests = constants.streams_max }, .hosted);
+pub const QuicClient = colibri.Client(quic_capacity, .hosted);
+const quic_capacity: colibri.ClientCapacity = .{ .quic = true, .tcp_connections = 1, .requests = constants.streams_max, .connection_requests = constants.streams_max };
 pub const QuicWorker = Worker(QuicClient, constants.streams_max, true);
 
 /// The protocol each connection of a worker speaks.
@@ -88,8 +91,15 @@ pub const Protocol = enum { h11, h2, h3 };
 
 comptime {
     // colibri holds no more requests on one connection, and no deeper pipeline.
-    assert(constants.streams_max <= client.constants.limits.requests_max);
-    assert(constants.streams_max <= colibri.h11.constants.limits.pipeline_depth_max);
+    assert(constants.streams_max <= client.constants.limits.connection_requests_max);
+    assert(constants.streams_h11_max <= colibri.h11.constants.limits.pipeline_depth_max);
+    assert(constants.streams_h11_max <= constants.streams_max);
+    // Each client holds each request of its window on its one connection. A client that held
+    // fewer would keep the rest waiting in its pool, and their sends would read early (§6).
+    for ([_]colibri.ClientCapacity{ tcp_capacity, quic_capacity }) |capacity| {
+        assert(capacity.tcp_connections == 1);
+        assert(capacity.requests == constants.streams_max and capacity.connection_requests == constants.streams_max);
+    }
 }
 
 /// One step of a run: its rate, and its requests over all workers (decision 34).
@@ -202,7 +212,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             held: [Client.sockets_max][constants.socket_operations_max]adapter.Held,
             /// The sends in flight on the UDP socket: a client holds no more than its operations.
             sends: [if (quic) Client.operations_max else 0]datagram.Send,
-            slots: [streams_max]Slot,
+            /// The requests in flight, or the room for them: `options.streams` slots of the
+            /// worker's `memory.slots`.
+            slots: []Slot,
             client: Client,
 
             /// colibri calls it inside a turn when an exchange ends (colibri decision 124).
@@ -223,6 +235,10 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         /// The memory the main thread maps for one worker, once (decision 14).
         pub const Memory = struct {
             connections: []Connection,
+            /// The slots of each connection, `options.streams` of them for each, in order. A run
+            /// maps the slots of `-s` alone, so a connection takes no room for streams it does not
+            /// use.
+            slots: []Slot,
             events: []rotor.Event,
             loop: []align(rotor.memory_alignment) u8,
             in_flight: []u16,
@@ -302,6 +318,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             assert(memory.in_flight.len == memory.connections.len);
             assert(memory.datagrams.len == if (quic) datagram.group_bytes else 0);
             assert(options.streams > 0 and options.streams <= streams_max);
+            assert(options.protocol != .h11 or options.streams <= constants.streams_h11_max);
+            assert(memory.slots.len == memory.connections.len * options.streams);
             assert(options.paths.len > 0 and options.worker < options.workers);
             assert(options.steps.len > 0);
             worker.options = options.*;

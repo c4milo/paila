@@ -156,6 +156,7 @@ pub const ParseError = error{
     RateUnderOne,
     WholeSeconds,
     GrpcOverH11,
+    StreamsOverH11,
     GrpcMethod,
     GrpcContentType,
     BoundNeedsLadder,
@@ -239,6 +240,13 @@ fn require(options: *const Options) ParseError!void {
     if (options.pin_only and options.pins_count == 0) return error.PinOnlyNeedsPin;
     if (options.cpus_count > 0 and options.workers != null) return error.CpusAndWorkers;
     if (options.body != null and options.body_file != null) return error.BodyAndFile;
+    try require_streams(options);
+}
+
+/// `-s` over h11 (decision 2 as amended): an h11 connection sends no more before a response. The
+/// client would keep the rest waiting, and each latency would count that wait.
+fn require_streams(options: *const Options) ParseError!void {
+    if (options.protocol == .h11 and options.streams > constants.streams_h11_max) return error.StreamsOverH11;
     assert(options.streams >= 1 and options.streams <= constants.streams_max);
 }
 
@@ -318,10 +326,22 @@ test "design §10: each limit takes its last valid value and refuses the next" {
     try expect_refusal(error.OutOfRange, "-d", &(.{ "-r", "1", "-d", "86401s", "-c", "1" } ++ tail));
     try testing.expectEqual(constants.connections_max, (try parse(&(.{ "-r", "1", "-d", "1s", "-c", "1024" } ++ tail), &refusal)).connections);
     try expect_refusal(error.OutOfRange, "-c", &(.{ "-r", "1", "-d", "1s", "-c", "1025" } ++ tail));
-    try testing.expectEqual(constants.streams_max, (try parse(&(.{ "-r", "1", "-d", "1s", "-c", "1", "--http-version", "2", "-s", "16" } ++ tail), &refusal)).streams);
-    try expect_refusal(error.OutOfRange, "-s", &(.{ "-r", "1", "-d", "1s", "-c", "1", "--http-version", "2", "-s", "17" } ++ tail));
+    try testing.expectEqual(constants.streams_max, (try parse(&(.{ "-r", "1", "-d", "1s", "-c", "1", "--http-version", "2", "-s", "100" } ++ tail), &refusal)).streams);
+    try expect_refusal(error.OutOfRange, "-s", &(.{ "-r", "1", "-d", "1s", "-c", "1", "--http-version", "2", "-s", "101" } ++ tail));
     try testing.expectEqual(constants.workers_max, (try parse(&(.{ "-r", "1", "-d", "1s", "-c", "1", "--workers", "64" } ++ tail), &refusal)).workers.?);
     try expect_refusal(error.OutOfRange, "--workers", &(.{ "-r", "1", "-d", "1s", "-c", "1", "--workers", "65" } ++ tail));
+}
+
+test "decision 2 as amended: -s is 16 at most over h11, and 100 over h2 and h3" {
+    var refusal: Refusal = .{};
+    const base = [_][]const u8{ "-r", "1", "-d", "1s", "-c", "1", "http://127.0.0.1/" };
+    try testing.expectEqual(constants.streams_h11_max, (try parse(&(base ++ .{ "-s", "16" }), &refusal)).streams);
+    try expect_refusal(error.StreamsOverH11, "", &(base ++ .{ "-s", "17" }));
+    try expect_refusal(error.StreamsOverH11, "", &(base ++ .{ "-s", "100", "--http-version", "1.1" }));
+    try testing.expectEqual(17, (try parse(&(base ++ .{ "-s", "17", "--http-version", "2" }), &refusal)).streams);
+    try testing.expectEqual(constants.streams_max, (try parse(&(base ++ .{ "-s", "100", "--http-version", "3" }), &refusal)).streams);
+    // --grpc speaks h2 when no version is named, so it takes the wider limit.
+    try testing.expectEqual(constants.streams_max, (try parse(&(base ++ .{ "-s", "100", "--grpc" }), &refusal)).streams);
 }
 
 test "decision 27: a value that is not of its flag's form is refused, and names its flag" {

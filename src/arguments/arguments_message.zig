@@ -38,6 +38,7 @@ pub fn message(err: ParseError) []const u8 {
         error.RateUnderOne => "a rate is 1 request a second or more; for 1 each 2 s, give --bursts 1/2s",
         error.WholeSeconds => "the plan's rows are seconds, so its time is whole seconds",
         error.GrpcOverH11 => "gRPC runs over h2 or h3: give --http-version 2 or 3, or none",
+        error.StreamsOverH11 => "an h11 connection sends 16 requests at most before a response: give -s 16 or less, or --http-version 2 or 3",
         error.GrpcMethod => "a gRPC call is a POST",
         error.GrpcContentType => "a gRPC call's content type starts with application/grpc",
         error.BoundNeedsLadder => "--bound judges each step of a ladder, so give -r a list of rates: 10k,20k,40k",
@@ -63,7 +64,7 @@ pub fn form(flag: Flag) []const u8 {
         .timeout => "a time from 1ms to 1h: 500ms, 2s",
         .bursts => "requests from 1 to 100,000, a slash, and a time from 100us to 1h: 100/250ms, 1/2s",
         .connections => "a whole number from 1 to 1,024",
-        .streams => "a whole number from 1 to 16",
+        .streams => "a whole number from 1 to 100, and to 16 over h11",
         .workers => "a whole number from 1 to 64",
         .seed => "a whole number from 0 to 18,446,744,073,709,551,615",
         .cpus => "core numbers and ranges, from 0 to 1,023, one worker each: 2,3 or 2-5",
@@ -95,6 +96,6 @@ test "decision 27: each flag that takes a number or a time names its form and it
         try testing.expect(form(flag).len > 0);
     }
     try testing.expect(std.mem.find(u8, form(.connections), "1,024") != null);
-    try testing.expect(std.mem.find(u8, form(.streams), "16") != null);
+    try testing.expect(std.mem.find(u8, form(.streams), "100") != null);
     try testing.expectEqualStrings("", form(.help));
 }

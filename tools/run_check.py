@@ -50,6 +50,12 @@ STALL = 0.050
 P99_FROM_PLAN_MIN = 0.030
 P999_FROM_PLAN_MIN = 0.040
 P99_FROM_SEND_MAX = 0.010
+# The streams of the run that holds the widest window, `streams_max` of tools/run_check_streams.sh.
+# Each stall leaves about 100 requests in flight for 25 ms or more, and a plan of 3 s sees two
+# stalls at least: 1.7% of 12,000 requests. So the p99 from each send is 20 ms or more, which
+# 16 streams cannot reach: four stalls leave 64 requests of them, 0.53%.
+WIDE_STREAMS = 100
+WIDE_FROM_SEND_P99_MIN = 0.020
 # The least share of an h3 run's delivered datagrams that carry ECT(0), when both ends mark
 # theirs. A client that marks none leaves the share at a half or under.
 ECT0_SHARE_MIN = 0.9
@@ -324,6 +330,17 @@ def streams(data, count, connections):
         fail(f"the p99 from each send holds the stall: {from_send}")
 
 
+def wide(data, count, connections):
+    """A connection's 100 streams hold each stall's requests in flight: the p99 from each send holds
+    a stall (decision 2 as amended)."""
+    all_answered(data, count, 200)
+    own = data["paila"]
+    if own["connections"] != connections or own["streams"] != WIDE_STREAMS:
+        fail(f"the run used {own['connections']} connections of {own['streams']} streams")
+    if own["fromSendPercentiles"]["p99"] < WIDE_FROM_SEND_P99_MIN:
+        fail(f"a stall left too few of the connection's streams in flight: {own['fromSendPercentiles']}")
+
+
 def workers(data, count, connections):
     """A run that asks for more workers than the machine has cores runs one a core at most."""
     all_answered(data, count, 200)
@@ -412,6 +429,8 @@ def main():
         overload(data, count, last)
     elif mode == "streams":
         streams(data, count, last)
+    elif mode == "wide":
+        wide(data, count, last)
     elif mode == "unanswered":
         unanswered(data, count)
     elif mode == "woke":

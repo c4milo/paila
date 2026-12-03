@@ -116,7 +116,7 @@ fn turn(worker: anytype, connection: anytype) void {
 /// carries a handshake and no request.
 pub fn send_submitted(worker: anytype, connection: anytype) void {
     if (!connection.connected) return;
-    for (&connection.slots) |*slot| {
+    for (connection.slots) |*slot| {
         if (slot.state != .taken) continue;
         slot.state = .submitted;
         worker.stamps_due = true;

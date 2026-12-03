@@ -31,7 +31,8 @@ pub fn open(worker: anytype) !void {
         connection.stopped = false;
         connection.descriptors = @splat(null);
         connection.held = @splat(@splat(.{}));
-        for (&connection.slots) |*slot| slot.state = .free;
+        connection.slots = worker.memory.slots[index * options.streams ..][0..options.streams];
+        for (connection.slots) |*slot| slot.state = .free;
         if (speaks_quic and !datagram.open(worker, connection)) return error.DatagramSocketRefused;
         try connection.client.init(&.{
             .destination = .{ .addresses = &worker.addresses, .port = options.port },

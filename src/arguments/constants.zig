@@ -6,9 +6,13 @@ pub const workers_max: u32 = 64;
 /// The connections of a run, `-c`.
 pub const connections_max: u32 = 1_024;
 
-/// The requests one connection holds at once, `-s`: what one client connection of colibri v0.25.0
-/// holds (`client.constants.limits.requests_max`, docs/decisions.md decision 2).
-pub const streams_max: u16 = 16;
+/// The requests one connection holds at once, `-s`: what one client connection of colibri v0.26.0
+/// holds (`client.constants.limits.connection_requests_max`, decision 2 as amended).
+pub const streams_max: u16 = 100;
+
+/// `-s` over h11: the depth of colibri's pipeline, past which the client keeps a request waiting
+/// for a response and the run would count that wait (decision 2 as amended).
+pub const streams_h11_max: u16 = 16;
 
 /// The requests a second of a run, `-r`.
 pub const rate_max: u64 = 10_000_000;

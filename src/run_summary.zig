@@ -162,6 +162,9 @@ fn environment_of(context: anytype, workers: usize) report.Environment {
 comptime {
     // The report names each code that a worker counts (decision 31).
     std.debug.assert(report.constants.grpc_codes == worker_module.constants.grpc_codes);
+    // `-s` takes what a worker's clients hold, on each protocol (decision 2 as amended).
+    std.debug.assert(arguments.constants.streams_max == worker_module.constants.streams_max);
+    std.debug.assert(arguments.constants.streams_h11_max == worker_module.constants.streams_h11_max);
 }
 
 /// Each status that a response carried, in rising order.

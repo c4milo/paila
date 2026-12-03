@@ -82,7 +82,7 @@ pub fn hand(worker: anytype, connection: anytype, send: *const plan.Send, preamb
 }
 
 fn free_slot(connection: anytype) *@TypeOf(connection.slots[0]) {
-    for (&connection.slots) |*slot| {
+    for (connection.slots) |*slot| {
         if (slot.state == .free) return slot;
     }
     // The window counts each connection's requests, so it hands none past the slots.
@@ -95,7 +95,7 @@ pub fn stamp_sends(worker: anytype) void {
     if (!worker.stamps_due) return;
     worker.stamps_due = false;
     for (worker.memory.connections) |*connection| {
-        for (&connection.slots) |*slot| {
+        for (connection.slots) |*slot| {
             if (slot.state != .submitted) continue;
             slot.state = .sent;
             slot.sent_ns = worker.now_ns;
@@ -176,7 +176,7 @@ pub fn expire(worker: anytype) void {
     if (worker.now_ns < worker.timeout_scan_ns) return;
     worker.timeout_scan_ns = worker.now_ns + @max(timeout_ns / constants.timeout_scan_divisor, constants.timeout_scan_ns_min);
     for (worker.memory.connections) |*connection| {
-        for (&connection.slots) |*slot| {
+        for (connection.slots) |*slot| {
             if (past_timeout(worker.now_ns, slot, timeout_ns)) expire_one(worker, connection, slot);
         }
     }
@@ -221,7 +221,7 @@ fn count_unsent(worker: anytype, connection: anytype, slot: anytype, state: anyt
 pub fn cancel_all(worker: anytype) u32 {
     var cancelled: u32 = 0;
     for (worker.memory.connections) |*connection| {
-        for (&connection.slots) |*slot| {
+        for (connection.slots) |*slot| {
             if (slot.state == .free) continue;
             connection.client.cancel(slot.id, worker.now_ns);
             // A request of the plan that the drain's end cancels is unanswered (decision 10).

@@ -67,7 +67,7 @@ const groups = [_]Group{
     } },
     .{ .title = "THE CONNECTIONS", .flags = &.{
         .{ .short = "-c", .long = "--connections", .value = "<n>", .lines = &.{"the connections, 1,024 at most"} },
-        .{ .short = "-s", .long = "--streams", .value = "<n>", .lines = &.{ "the requests of each connection at once: the streams", "of h2 or h3, or the depth of an h11 pipeline; 16 at most" } },
+        .{ .short = "-s", .long = "--streams", .value = "<n>", .lines = &.{ "the requests of each connection at once: the streams", "of h2 or h3, 100 at most, or the depth of an h11", "pipeline, 16 at most" } },
         .{ .short = "-t", .long = "--timeout", .value = "<time>", .lines = &.{"end a request this long after its send: 1ms to 1h"} },
         .{ .long = "--http-version", .value = "<v>", .lines = &.{"1.1, 2 or 3: h11 by default, and h2 with --grpc"} },
     } },

@@ -22,11 +22,13 @@
     python3 tools/run_check.py helped <text> <1 for color, else 0>
     python3 tools/run_check.py patterned <json> <pattern[/seed]> <requests of each second, with commas>
     python3 tools/run_check.py same-plan <json> <json of a second run>
+    python3 tools/run_check.py laddered <json> <rates, with commas> <what each step reads> <connections>
 
 `plain` is a run against a server that never stalls: each request gets 200. `status` is a run
 whose requests each get one other status. `dies` is a run whose server ends in its middle. `stall` is check 2: the server stops for 50 ms once a
 second, so the latency from the plan holds each stall, and the latency from each send does not.
-`datagrams` is an h3 run on Linux between two readings of the kernel's counters: the UDP
+`laddered` is a ladder of rates (decision 34): each step that must run reads `held`, `requests`,
+`bound`, or `-` with no bound, with commas. `datagrams` is an h3 run on Linux between two readings of the kernel's counters: the UDP
 datagrams delivered, the UDP datagrams sent, and the IP packets that carried ECT(0). `batches`
 is an h3 run past the server's rate whose requests each fill most of a datagram, between two
 such readings.
@@ -39,6 +41,7 @@ import sys
 
 from run_check_common import all_answered, fail, invariant
 from run_check_ends import dies, overload, reconnected, timed_out, unanswered
+from run_check_ladder import laddered
 
 # The stall of tools/run_check.sh, in seconds, and the bounds check 2 holds a run to. 5% of the
 # plan falls in a stall, so the p99 from the plan is in the last 10 ms of one, and the p99 from
@@ -385,6 +388,8 @@ def main():
         return patterned(data, sys.argv[3], [int(part) for part in sys.argv[4].split(",")])
     if mode == "same-plan":
         return same_plan(data, json.loads(pathlib.Path(sys.argv[3]).read_text()))
+    if mode == "laddered":
+        return laddered(data, [int(rate) for rate in sys.argv[3].split(",")], sys.argv[4].split(","), int(sys.argv[5]))
     # The mode of decision 26 takes a timeout in seconds.
     if mode == "grpc":
         return grpc(data, int(sys.argv[3]), sys.argv[4])

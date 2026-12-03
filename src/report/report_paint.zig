@@ -11,6 +11,8 @@ const Color = constants.Color;
 const escape = "\x1b[";
 /// Ends each color and bold.
 pub const reset = escape ++ "0m";
+/// Starts bold, in the color that is on.
+pub const bold_on = escape ++ "1m";
 /// Moves to the start of the line and erases it, so the live line draws over itself.
 pub const erase_line = "\r" ++ escape ++ "2K";
 

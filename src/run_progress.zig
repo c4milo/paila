@@ -9,12 +9,14 @@ const system_clock = @import("system_clock.zig");
 const Local = worker_module.Counters.Local;
 
 /// Prints one line a second to stderr until each worker has ended, or in a terminal redraws one
-/// line in place (decisions 29 and 32). `plan_s` counts the warm-up's seconds and the plan's.
-pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32) void {
-    if (context.forms.progress == .live) return watch_live(Worker, context, workers, plan_s);
+/// line in place (decisions 29 and 32). `plan_s` counts the warm-up's seconds and the plan's of
+/// each step. `waiter.wait()` sleeps one short step, and starts each step of a ladder as the last
+/// one ends (decision 34).
+pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32, waiter: anytype) void {
+    if (context.forms.progress == .live) return watch_live(Worker, context, workers, plan_s, waiter);
     var previous: Local = .{};
     for (1..constants.progress_lines_max) |second| {
-        if (!sleep_steps(Worker, context.io, workers, period_steps)) return;
+        if (!sleep_steps(Worker, waiter, workers, period_steps)) return;
         const now = total(Worker, workers);
         report.write_progress(&line(@intCast(second), &previous, &now), context.err) catch {};
         context.err.flush() catch {};
@@ -24,7 +26,7 @@ pub fn watch(comptime Worker: type, context: anytype, workers: []const *Worker, 
 
 /// The live line: a redraw each `live_redraw_ms`, with the totals of the last whole second. The
 /// line is erased when each worker has ended, so the report starts on a clean line.
-fn watch_live(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32) void {
+fn watch_live(comptime Worker: type, context: anytype, workers: []const *Worker, plan_s: u32, waiter: anytype) void {
     var previous: Local = .{};
     var shown = line(0, &previous, &previous);
     var frame: u64 = 0;
@@ -34,7 +36,7 @@ fn watch_live(comptime Worker: type, context: anytype, workers: []const *Worker,
     }
     for (1..constants.progress_lines_max) |second| {
         for (0..constants.progress_period_ms / constants.live_redraw_ms) |_| {
-            if (!sleep_steps(Worker, context.io, workers, redraw_steps)) return;
+            if (!sleep_steps(Worker, waiter, workers, redraw_steps)) return;
             frame += 1;
             report.write_progress_live(&shown, frame, plan_s, context.err) catch {};
             context.err.flush() catch {};
@@ -97,12 +99,18 @@ const period_steps = constants.progress_period_ms / constants.progress_step_ms;
 const redraw_steps = constants.live_redraw_ms / constants.progress_step_ms;
 
 /// Sleeps `steps` short steps. False when each worker ended before they did.
-fn sleep_steps(comptime Worker: type, io: std.Io, workers: []const *Worker, steps: u64) bool {
+fn sleep_steps(comptime Worker: type, waiter: anytype, workers: []const *Worker, steps: u64) bool {
     for (0..steps) |_| {
-        system_clock.sleep_ms(io, constants.progress_step_ms);
-        var running = false;
-        for (workers) |made| running = running or !made.done.load(.acquire);
-        if (!running) return false;
+        waiter.wait();
+        if (ended(Worker, workers)) return false;
+    }
+    return true;
+}
+
+/// Whether each worker's thread has ended.
+pub fn ended(comptime Worker: type, workers: []const *Worker) bool {
+    for (workers) |made| {
+        if (!made.done.load(.acquire)) return false;
     }
     return true;
 }

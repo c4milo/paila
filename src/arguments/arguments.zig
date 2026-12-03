@@ -8,6 +8,7 @@ pub const constants = @import("constants.zig");
 const flag_module = @import("arguments_flag.zig");
 const request = @import("arguments_request.zig");
 const message_module = @import("arguments_message.zig");
+const plan_module = @import("arguments_plan.zig");
 
 const Flag = flag_module.Flag;
 const Seen = flag_module.Seen;
@@ -21,6 +22,10 @@ pub const Color = enum { auto, always, never };
 /// `--progress`: one line redrawn in a terminal, one line a second, or none (decisions 30 and 32).
 pub const Progress = enum { live, lines, none };
 
+/// `--bound` and its percentiles (decision 34).
+pub const Bound = plan_module.Bound;
+pub const BoundPercentile = plan_module.BoundPercentile;
+
 /// The SHA-256 of a server key's SubjectPublicKeyInfo.
 pub const Pin = [constants.pin_len]u8;
 
@@ -28,8 +33,13 @@ pub const Options = struct {
     /// Where the URLs are: one positional URL, or a file of them. Exactly one is set.
     url: ?[]const u8 = null,
     urls_file: ?[]const u8 = null,
-    /// `-r`, `-d`, `-c` and `-s`. The first three have no default.
+    /// `-r`, `-d`, `-c` and `-s`. The first three have no default. `rate` is a ladder's first.
     rate: u64 = 0,
+    /// `-r` as a list (decision 34): the rates of a ladder's steps, the first `ladder_count`. A
+    /// run of one rate holds it alone, and bursts hold none. `--bound`: what stops a ladder.
+    ladder: [constants.ladder_steps_max]u64 = undefined,
+    ladder_count: u32 = 0,
+    bound: ?Bound = null,
     seconds: u32 = 0,
     /// `--warmup`: the seconds before the plan's measured ones, whose requests count in no
     /// histogram (decision 23).
@@ -80,6 +90,16 @@ pub const Options = struct {
     progress: ?Progress = null,
     help: bool = false,
     version: bool = false,
+
+    /// The rates of the run's steps: one, but for a ladder (decision 34).
+    pub fn rates(options: *const Options) []const u64 {
+        if (options.ladder_count == 0) return @as(*const [1]u64, &options.rate);
+        return options.ladder[0..options.ladder_count];
+    }
+
+    pub fn is_ladder(options: *const Options) bool {
+        return options.ladder_count > 1;
+    }
 
     pub fn pinned(options: *const Options) []const Pin {
         return options.pins[0..options.pins_count];
@@ -138,6 +158,9 @@ pub const ParseError = error{
     GrpcOverH11,
     GrpcMethod,
     GrpcContentType,
+    BoundNeedsLadder,
+    LadderAndRamp,
+    LadderTooLong,
 };
 
 /// What `parse` refused: the error, and the argument it names. `argument` is empty for an error
@@ -204,24 +227,12 @@ fn take(options: *Options, seen: *Seen, rest: []const []const u8, refusal: *Refu
     return 1;
 }
 
-/// The checks of the pattern's flags (decision 25): one pattern at most, and each with what it
-/// needs.
-fn require_pattern(options: *const Options) ParseError!void {
-    const bursts = options.burst_count > 0;
-    assert(bursts == (options.burst_period_ns > 0));
-    if (bursts and options.rate > 0) return error.BurstAndRate;
-    const patterns = @as(u32, @intFromBool(bursts)) + @intFromBool(options.random) + @intFromBool(options.ramp_to != null);
-    if (patterns > 1) return error.PatternsConflict;
-    if (options.seed != null and !options.random) return error.SeedNeedsRandom;
-    if (options.ramp_to != null and options.warmup_seconds > 0) return error.RampAndWarmup;
-    if (bursts and @as(u128, options.burst_count) * constants.ns_per_s > @as(u128, constants.rate_max) * options.burst_period_ns) return error.BurstsTooFast;
-}
-
 /// The checks that read more than one flag.
 fn require(options: *const Options) ParseError!void {
     if (options.url != null and options.urls_file != null) return error.UrlAndFile;
     if (options.url == null and options.urls_file == null) return error.MissingUrl;
-    try require_pattern(options);
+    try plan_module.require_pattern(options);
+    try plan_module.require_ladder(options);
     if (options.rate == 0 and options.burst_count == 0) return error.MissingRate;
     if (options.seconds == 0) return error.MissingSeconds;
     if (options.connections == 0) return error.MissingConnections;
@@ -400,40 +411,6 @@ test "decision 26: -t takes a duration from 1 ms to an hour, and null with no fl
     try expect_refusal(error.InvalidValue, "-t", &.{ "-t", "5" });
 }
 
-test "decision 25: one pattern at most, each with the flags it needs" {
-    var refusal: Refusal = .{};
-    const base = [_][]const u8{ "-d", "2s", "-c", "1", "http://h/" };
-    const bursts = try parse(&(.{ "--bursts", "100/250ms" } ++ base), &refusal);
-    try testing.expectEqual(250_000_000, bursts.burst_period_ns);
-    try testing.expectEqual(100, bursts.burst_count);
-    // 100 requests each 250 ms are 400 a second.
-    try testing.expectEqual(400, bursts.rate);
-    const slow = try parse(&(.{ "--bursts", "1/10s" } ++ base), &refusal);
-    try testing.expectEqual(1, slow.rate);
-    const random = try parse(&(.{ "-r", "50", "--arrivals", "random", "--seed", "7" } ++ base), &refusal);
-    try testing.expect(random.random and random.seed.? == 7);
-    const unseeded = try parse(&(.{ "-r", "50", "--arrivals", "random" } ++ base), &refusal);
-    try testing.expect(unseeded.random and unseeded.seed == null);
-    const even = try parse(&(.{ "-r", "50", "--arrivals", "even" } ++ base), &refusal);
-    try testing.expect(!even.random and even.burst_count == 0 and even.ramp_to == null);
-    const ramp = try parse(&(.{ "-r", "50", "--ramp-to", "900" } ++ base), &refusal);
-    try testing.expectEqual(900, ramp.ramp_to.?);
-    try expect_refusal(error.BurstAndRate, "", &(.{ "-r", "5", "--bursts", "5/1ms" } ++ base));
-    try expect_refusal(error.PatternsConflict, "", &(.{ "-r", "5", "--arrivals", "random", "--ramp-to", "9" } ++ base));
-    try expect_refusal(error.PatternsConflict, "", &(.{ "--bursts", "5/1ms", "--arrivals", "random" } ++ base));
-    try expect_refusal(error.SeedNeedsRandom, "", &(.{ "-r", "5", "--seed", "7" } ++ base));
-    try expect_refusal(error.RampAndWarmup, "", &(.{ "-r", "5", "--ramp-to", "9", "--warmup", "1s" } ++ base));
-    try expect_refusal(error.MissingRate, "", &(.{ "--ramp-to", "9" } ++ base));
-    try expect_refusal(error.InvalidValue, "--arrivals", &.{ "--arrivals", "poisson" });
-    try expect_refusal(error.OutOfRange, "--bursts", &.{ "--bursts", "1/99us" });
-    try expect_refusal(error.OutOfRange, "--bursts", &.{ "--bursts", "100001/1s" });
-    try expect_refusal(error.Repeated, "--bursts", &.{ "--bursts", "1/1s", "--bursts", "2/1s" });
-    // 1,000 each 100 µs is 10,000,000 a second, the most; 1,001 is more.
-    const fastest = try parse(&(.{ "--bursts", "1000/100us" } ++ base), &refusal);
-    try testing.expectEqual(constants.rate_max, fastest.rate);
-    try expect_refusal(error.BurstsTooFast, "", &(.{ "--bursts", "1001/100us" } ++ base));
-}
-
 test "decision 24: -X, -H, --content-type, --body and --body-file say what each request carries" {
     var refusal: Refusal = .{};
     const plain = try parse(&.{ "-r", "1", "-d", "1s", "-c", "1", "http://h/" }, &refusal);
@@ -493,4 +470,5 @@ test {
     _ = @import("arguments_flag.zig");
     _ = @import("arguments_request.zig");
     _ = @import("arguments_message.zig");
+    _ = @import("arguments_plan.zig");
 }

@@ -540,6 +540,9 @@ exact bytes of one fixed result: each time has nine digits after the point.
   `tool` when the verdict named the tool, and `last` when each step held. With no `--bound`,
   `bound`, `highestHeld`, `stoppedBy` and each `held` are `null`, and `reported` is the first
   step's rate. Each row of `perSecond` names its `step`, from 0, and a run of one rate writes 0.
+  `connectionsOpened` and `preamble` count the whole run, since each step runs on the
+  preamble's connections. `warmup` describes the step reported, so it holds no second unless
+  that step is the first, and the first step's rows hold its warm-up.
 - `timeout` is the timeout of `-t` in seconds, or `null`. `connectionsOpened` counts the
   connections that the clients opened in the preamble, and after it when a server closed one
   (decision 26).
@@ -1316,10 +1319,37 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   - A protocol check over each protocol: `stall_server` gains `GET /slow`, which holds the
     loop's thread for 200 µs a request, so one server core answers 5,000 req/s at most. A run of
     `-r 1k,2k,8k,16k --bound p99=10ms` must hold 1k and 2k, stop at 8k with `stoppedBy`
-    `bound`, and plan no request at 16k. Each connection must stay open: its
-    `connectionsOpened.afterStart` is 0. A run with no `--bound` must run each step.
+    `requests`, and plan no request at 16k: 8k answers about 4,800 req/s, under 95% of its rate,
+    and the requests come before the bound. A run of `-r 500,1k --bound p50=100us` against
+    `/slow` must stop at its first step with `bound`, since each request takes 200 µs. A run
+    with a warm-up whose steps each hold must report its last step. Each connection must stay
+    open: its `connectionsOpened.afterStart` is 0. A run with no `--bound` must run each step.
+    Each step's rows must add up to its requests, and a step that held must have its percentile
+    under the bound. The verdict judges the tool first, so a step that breaks a rule may read
+    `tool`: at 8k most requests wait for a connection, and on a busy machine a few late sends of
+    the rest pass a tenth. In a Debug build the verdict may name the tool at any step. Either
+    ends the ladder, and the check takes it.
   - colibri's `bench/run_latency_paila.sh` can then run one paila for each server and protocol
     in place of one for each rate. That change is colibri's, after a paila release.
+  Met on 2026-12-03, in the container of step 5: each check passed over h11, h2, h11 over TLS,
+  h2 over TLS and h3, and `h11-check -Drelease` passed. Six runs of the first ladder against a
+  ReleaseSafe build each held 1k and 2k, and stopped at 8k with `requests`: 8k answered 4,546 to
+  4,799 req/s, and the verdict named the server. One run before them failed 2k by its bound, with
+  a p99 of 27.8 ms, and the same rate alone then held twice with a p99 under 1 ms. That run's
+  cause was not found. The first `h11-check -Drelease` read `tool` at 8k, beside a build of
+  colibri's tests: the check then took the tool at a step that breaks a rule, and passed.
+  Mutations, each CAUGHT. Against `test-verdict`: a step at 95% of its rate that fails, a
+  percentile at the bound that fails, a status of 400 ignored, and the requests judged before the
+  tool. Against `test-worker`: drain times added, and a restart that drops the preamble's
+  failures. Against `test-paila`: a ladder whose steps each held that names no stop. Against
+  `test-report`: the last column padded, no `≥` when the tool stopped the ladder, each row in
+  step 0, and `held` read as "not the tool". Against `test-arguments`: two equal rates, a 33rd
+  rate cut, and `--bound` beside one rate. Against the ladder runs of the h11 check, on a
+  ReleaseSafe build: the last step judged reported, a step that breaks a rule that stops
+  nothing, a later step's tally not restarted, the first step's count without its warm-up, each
+  step with the warm-up, `/slow` that holds no time, and the output's rate of the first step.
+  Two were NOT CAUGHT at first: the test of 95% never reached it exactly, and `run_ladder.zig`
+  was in no list of the program's test files.
 
 ## 14. The checks the tool must pass
 

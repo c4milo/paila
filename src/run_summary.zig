@@ -1,5 +1,6 @@
-//! The end of a run on the main thread (docs/design.md §9 and §11): it adds the workers'
-//! tallies, holds the sum to INV-1, judges which side was the limit, and writes the report.
+//! The end of a run on the main thread (docs/design.md §9 and §11): it writes the report of the
+//! step that the ladder reports (`run_ladder.zig`), which the ladder added and held to INV-1, and
+//! judges which side was its limit. A run of one rate has one step.
 const std = @import("std");
 const assert = std.debug.assert;
 const arguments = @import("arguments");
@@ -9,6 +10,7 @@ const report = @import("report");
 const worker_module = @import("worker");
 const constants = @import("constants.zig");
 const memory = @import("memory.zig");
+const ladder_module = @import("run_ladder.zig");
 
 const Tally = worker_module.Tally;
 const ErrorKind = worker_module.ErrorKind;
@@ -19,55 +21,42 @@ pub fn write(
     options: *const arguments.Options,
     pattern: plan.Pattern,
     workers: []const *Worker,
-    start_ns: u64,
+    ladder: anytype,
 ) !u64 {
-    const seconds = options.warmup_seconds + options.seconds;
-    const sum = try memory.one(Tally);
-    sum.init(try memory.slice(worker_module.Row, seconds));
-    const cpu_ns = try memory.slice(u64, workers.len);
-    for (workers, cpu_ns) |made, *cpu| {
-        sum.merge(&made.tally);
-        cpu.* = made.tally.cpu_ns;
-    }
-    // INV-1 (docs/design.md §2): the report halts when a planned request ended in no way, or in
-    // two.
-    // or when the measured seconds and the warm-up together do not hold the plan's requests.
-    if (!sum.holds_invariant() or sum.counts.planned + sum.warmup.planned != pattern.requests(options.rate, seconds)) {
-        std.debug.panic("paila: INV-1 does not hold: {any} after a warm-up of {any}", .{ sum.counts, sum.warmup });
-    }
-    // The measured seconds start after the warm-up (decision 23).
-    const measured_ns = start_ns + options.warmup_seconds * constants.ns_per_s;
-    const rows = try memory.slice(report.Second, seconds);
-    for (rows, sum.rows) |*row, *counted| {
+    assert(ladder.judged > 0 and ladder.reported_step < ladder.judged);
+    const sum = ladder.reported;
+    const step = &ladder.results[ladder.reported_step];
+    // Each step's rows, one step after another (decision 34).
+    const ran = ladder.rows[0..ladder.rows_used];
+    const rows = try memory.slice(report.Second, ran.len);
+    for (rows, ran) |*row, *counted| {
         inline for (@typeInfo(report.Second).@"struct".fields) |field| @field(row, field.name) = @field(counted, field.name);
+    }
+    var opened_at_start: u64 = 0;
+    var opened_after_start: u64 = 0;
+    for (workers) |made| {
+        opened_at_start += made.opened_at_start;
+        opened_after_start += made.opened_after_start;
     }
     const statuses = try memory.slice(report.StatusCount, worker_module.constants.status_codes);
     const errors = try memory.slice(report.ErrorCount, ErrorKind.count);
     const plan_ns = options.seconds * constants.ns_per_s;
     const counts = &sum.counts;
-    // What the verdict reads (design §9): the sends of the tool's own, and the late ones.
-    const signals: verdict.Signals = .{
-        .sent_not_queued = sum.send_lateness_not_queued.count,
-        .late_not_queued = sum.send_lateness_not_queued.count_from(verdict.constants.tool_lateness_ns_max),
-        .lateness_not_queued_p99_9_ns = sum.send_lateness_not_queued.percentile_ns(.p99_9),
-        .planned = counts.planned,
-        .queued = counts.queued,
-        .refused = counts.refused,
-        .waited_for_connection = sum.waited_for_connection,
-    };
+    const signals = ladder_module.signals_of(sum);
     const result: report.Result = .{
         .version = constants.version,
         .colibri_version = constants.colibri_version,
         .backend = worker_module.backend_name(),
         .protocol = @tagName(options.protocol),
-        .rate = options.rate,
+        .rate = step.rate,
         .seconds = options.seconds,
         .connections = options.connections,
         .streams = options.streams,
         .pattern = pattern_of(pattern, options),
+        .ladder = if (options.is_ladder()) try ladder_of(ladder, options) else null,
         .timeout_ns = options.timeout_ns,
-        .opened_at_start = sum.opened_at_start,
-        .opened_after_start = sum.opened_after_start,
+        .opened_at_start = opened_at_start,
+        .opened_after_start = opened_after_start,
         .method = options.method_named(),
         .request_headers = options.headers_count,
         .body_bytes = context.parts.body.len,
@@ -82,7 +71,7 @@ pub fn write(
             .unanswered = counts.unanswered,
             .queued = counts.queued,
         },
-        .warmup_seconds = options.warmup_seconds,
+        .warmup_seconds = step.warmup_seconds,
         .warmup = .{
             .planned = sum.warmup.planned,
             .sent = 0,
@@ -95,7 +84,7 @@ pub fn write(
         .per_second = rows,
         // From the start of the measured seconds to the plan's end or the last response,
         // whichever is later.
-        .total_ns = @max(measured_ns + plan_ns, sum.last_end_ns) - measured_ns,
+        .total_ns = step.total_ns,
         .plan_ns = plan_ns,
         .latency = &sum.latency,
         .from_send = &sum.from_send,
@@ -107,7 +96,7 @@ pub fn write(
         .errors = named_errors(sum, errors),
         .preamble_requests = sum.preamble_requests,
         .preamble_ns = sum.preamble_ns,
-        .worker_cpu_ns = cpu_ns,
+        .worker_cpu_ns = ladder.reported_cpu_ns,
         .limit = verdict.judge(&signals),
         .signals = signals,
         .environment = environment_of(context, workers.len),
@@ -118,6 +107,38 @@ pub fn write(
         .text => if (context.forms.paint_out) try report.write_terminal(&result, context.out) else try report.write_text(&result, context.out),
     }
     return counts.answered;
+}
+
+/// The steps of a ladder that ran, as the report writes them (decision 34).
+fn ladder_of(ladder: anytype, options: *const arguments.Options) !report.Ladder {
+    const ran = ladder.ran();
+    const steps = try memory.slice(report.LadderStep, ran.len);
+    for (steps, ran) |*step, *result| {
+        step.* = .{
+            .rate = result.rate,
+            .seconds = result.seconds,
+            .warmup_seconds = result.warmup_seconds,
+            .verdict = result.verdict,
+            .requests = undefined,
+            .total_ns = result.total_ns,
+            .statuses_under_max = result.statuses_under_max,
+            .latency_p50_ns = result.latency_p50_ns,
+            .latency_p99_ns = result.latency_p99_ns,
+            .latency_p99_9_ns = result.latency_p99_9_ns,
+            .limit = result.limit,
+            .drain_ns = result.drain_ns,
+        };
+        inline for (@typeInfo(report.StepRequests).@"struct".fields) |field| {
+            @field(step.requests, field.name) = @field(result.counts, field.name);
+        }
+    }
+    return .{
+        .bound = if (options.bound) |bound| .{ .percentile = bound.percentile.name(), .ns = bound.ns } else null,
+        .steps = steps,
+        .reported = ladder.reported_step,
+        .highest_held = ladder.highest_held(),
+        .stopped_by = if (ladder.stopped_by) |stopped_by| stopped_by.text() else null,
+    };
 }
 
 /// The plan's pattern as the report writes it (decision 25).

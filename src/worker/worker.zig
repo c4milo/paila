@@ -1,7 +1,8 @@
 //! One worker of a run (docs/design.md §7): one Rotor loop on one thread, the hosted colibri
 //! clients of its connections, its pacer and its tallies. A worker shares nothing with another.
-//! It reads the start of the plan from one cell that the main thread stores once, and publishes
-//! its counters for `--progress`.
+//! It reads the start of each step's plan from one cell that the main thread stores, and
+//! publishes its counters for `--progress`. A run of one rate has one step, and a ladder one step
+//! a rate (decision 34).
 //!
 //! The worker's work is in four files beside this one, each of free functions that take the
 //! worker: `worker_cycle.zig` runs the loop's cycle, `worker_adapter.zig` does each operation of a
@@ -91,6 +92,12 @@ comptime {
     assert(constants.streams_max <= colibri.h11.constants.limits.pipeline_depth_max);
 }
 
+/// One step of a run: its rate, and its requests over all workers (decision 34).
+pub const Step = struct {
+    rate: u64,
+    count: u64,
+};
+
 /// What the main thread gives each worker.
 pub const Options = struct {
     /// Which of the workers this one is.
@@ -98,10 +105,10 @@ pub const Options = struct {
     workers: u32,
     /// The core that the worker's thread is held to, or null to leave it to the system.
     core: ?u16 = null,
-    /// The requests a second and the requests of the whole plan, over all workers.
-    rate: u64,
-    count: u64,
-    /// The time at the plan's start whose requests count in no histogram (decision 23).
+    /// The rate of each step and its requests, over all workers: one step, but for a ladder
+    /// (decision 34). The first step's requests hold its warm-up's.
+    steps: []const Step,
+    /// The time at the first step's start whose requests count in no histogram (decision 23).
     warmup_ns: u64 = 0,
     /// Where the planned instants are (decision 25).
     pattern: plan.Pattern = .even,
@@ -131,8 +138,9 @@ pub const Options = struct {
     tls: ?Tls,
     /// The seconds since 1970, which a TLS trust judges dates at.
     unix_seconds: u64,
-    /// The start of the plan on the loops' clock. The main thread stores it once each worker's
-    /// preamble has ended. 0 until then.
+    /// The start of a step's plan on the loops' clock. The main thread stores it once each
+    /// worker's preamble has ended, and again once each worker ended the step before. 0 until
+    /// the first, and `no_start` when no step follows.
     start_ns: *const std.atomic.Value(u64),
 };
 
@@ -207,8 +215,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
                 connection.connected = true;
                 connection.connects +%= 1;
                 // Decision 26: each connection that the client opened, at the start or after it.
-                const tally = &connection.worker.tally;
-                if (connection.worker.phase == .preamble) tally.opened_at_start += 1 else tally.opened_after_start += 1;
+                const worker = connection.worker;
+                if (worker.phase == .preamble) worker.opened_at_start += 1 else worker.opened_after_start += 1;
             }
         };
 
@@ -219,7 +227,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             loop: []align(rotor.memory_alignment) u8,
             in_flight: []u16,
             entries: []plan.QueueEntry,
-            /// One row for each second of the plan, the warm-up's first (decision 23).
+            /// One row for each second of the first step, the warm-up's first (decision 23). A
+            /// later step holds no warm-up, so it takes the first rows alone.
             rows: []files.tally.Row,
             /// The receive buffers of the UDP sockets: `datagram_group_bytes`, or none over TCP.
             datagrams: []align(datagram.group_alignment) u8,
@@ -250,6 +259,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         stamps_due: bool,
         preamble_left: u32,
         preamble_start_ns: u64,
+        /// The step that runs, or that ran last, and the start of its plan.
+        step: u32,
         start_ns: u64,
         drain_end_ns: u64,
         /// The instant of the next look for a request past its timeout (decision 26).
@@ -258,8 +269,16 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         /// The thread's CPU time at the first cycle of the measured seconds, once `cpu_counted`.
         cpu_start_ns: u64,
         cpu_counted: bool,
-        /// The instant the worker's preamble ended, which the main thread reads. 0 until then.
+        /// The connections that the clients opened in the preamble, and after it, when a server
+        /// closed one (decision 26). The main thread reads them once the thread has ended.
+        opened_at_start: u64,
+        opened_after_start: u64,
+        /// The instant the worker's preamble ended, and then the instant it ended its last step,
+        /// which the main thread reads. 0 until the preamble ends.
         ready_ns: std.atomic.Value(u64),
+        /// The steps whose tally the worker closed. The worker stores it after `ready_ns`, and
+        /// writes no count of the tally until the main thread stores the next start.
+        steps_ended: std.atomic.Value(u32),
         /// The worker's thread has ended.
         done: std.atomic.Value(bool),
         /// Why the loop failed, if it did.
@@ -284,6 +303,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             assert(memory.datagrams.len == if (quic) datagram.group_bytes else 0);
             assert(options.streams > 0 and options.streams <= streams_max);
             assert(options.paths.len > 0 and options.worker < options.workers);
+            assert(options.steps.len > 0);
             worker.options = options.*;
             worker.memory = memory;
             worker.addresses = .{options.address};
@@ -297,13 +317,17 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             worker.stamps_due = false;
             worker.preamble_left = 0;
             worker.preamble_start_ns = 0;
+            worker.step = 0;
             worker.start_ns = 0;
             worker.drain_end_ns = 0;
             worker.timeout_scan_ns = 0;
             worker.stop_end_ns = 0;
             worker.cpu_start_ns = 0;
             worker.cpu_counted = false;
+            worker.opened_at_start = 0;
+            worker.opened_after_start = 0;
             worker.ready_ns = .init(0);
+            worker.steps_ended = .init(0);
             worker.done = .init(false);
             worker.failure = null;
         }

@@ -9,6 +9,7 @@ const constants = @import("constants.zig");
 const format = @import("report_format.zig");
 const paint = @import("report_paint.zig");
 const grpc = @import("report_grpc.zig");
+const ladder_part = @import("report_ladder.zig");
 const report = @import("report.zig");
 const text = @import("report_text.zig");
 
@@ -21,6 +22,7 @@ pub fn write(result: *const Result, writer: *Writer) Writer.Error!void {
     assert(result.total_ns > 0 and result.plan_ns > 0);
     try heading(result, writer);
     try rates(result, writer);
+    try ladder_part.table(result, true, writer);
     try table(result, writer);
     try waits(result, writer);
     try answers(result, writer);

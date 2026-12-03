@@ -16,6 +16,7 @@ const files = struct {
     pub const request_parts = @import("request_parts.zig");
     pub const resolve = @import("resolve.zig");
     pub const run = @import("run.zig");
+    pub const run_ladder = @import("run_ladder.zig");
     pub const run_progress = @import("run_progress.zig");
     pub const run_summary = @import("run_summary.zig");
     pub const run_tls = @import("run_tls.zig");

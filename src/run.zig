@@ -1,6 +1,6 @@
 //! One run on the main thread (docs/design.md §5, §9 and §11): it maps each worker's memory,
-//! starts the threads, stores the start once each preamble has ended, prints the progress, adds
-//! the tallies and writes the report.
+//! starts the threads, stores the start once each preamble has ended, starts each later step of a
+//! ladder (decision 34), prints the progress, and writes the report.
 const std = @import("std");
 const assert = std.debug.assert;
 const arguments = @import("arguments");
@@ -15,6 +15,7 @@ const memory = @import("memory.zig");
 const request_parts = @import("request_parts.zig");
 const system_clock = @import("system_clock.zig");
 const progress = @import("run_progress.zig");
+const ladder_module = @import("run_ladder.zig");
 const summary = @import("run_summary.zig");
 const terminal = @import("terminal.zig");
 
@@ -45,6 +46,7 @@ pub fn run(
 ) !u8 {
     const workers_count = workers_of(options);
     const pattern = pattern_of(options);
+    const steps = ladder_module.steps_of(options, pattern, try memory.slice(worker_module.Step, options.rates().len));
     var start: std.atomic.Value(u64) = .init(0);
     const workers = try memory.slice(*Worker, workers_count);
     const threads = try memory.slice(std.Thread, workers_count);
@@ -53,8 +55,7 @@ pub fn run(
             .worker = @intCast(index),
             .workers = workers_count,
             .core = if (options.cpus_count > 0) options.cores()[index] else null,
-            .rate = options.rate,
-            .count = pattern.requests(options.rate, options.warmup_seconds + options.seconds),
+            .steps = steps,
             .warmup_ns = options.warmup_seconds * constants.ns_per_s,
             .pattern = pattern,
             .timeout_ns = options.timeout_ns,
@@ -78,7 +79,11 @@ pub fn run(
     for (workers, threads) |made, *thread| thread.* = try std.Thread.spawn(.{}, Worker.run, .{made});
 
     const started = store_start(Worker, context, workers, &start, options.connections);
-    if (started and context.forms.progress != .none) progress.watch(Worker, context, workers, options.warmup_seconds + options.seconds);
+    const ladder = try memory.one(ladder_module.Ladder);
+    if (started) {
+        try ladder.init(context.io, workers.len, options, steps, &start);
+        watch_steps(Worker, context, workers, ladder);
+    }
     for (threads) |thread| thread.join();
     for (workers, 0..) |made, index| {
         const failure = made.failure orelse continue;
@@ -89,9 +94,24 @@ pub fn run(
         try not_started(Worker, context, workers);
         return constants.exit_not_started;
     }
-    const answered = try summary.write(Worker, context, options, pattern, workers, start.load(.acquire));
+    // The last step ended as the workers stopped.
+    ladder_module.poll(ladder, workers);
+    const answered = try summary.write(Worker, context, options, pattern, workers, ladder);
     // Decision 27: a plan whose requests got no response at all fails a script that runs it.
     return if (answered == 0) constants.exit_none_answered else constants.exit_ran;
+}
+
+/// Prints the progress, and starts each step of a ladder, until each worker has ended. The
+/// progress stops at its last line, and a run with no progress shows none, so the main thread
+/// then waits by itself (decision 34).
+fn watch_steps(comptime Worker: type, context: *const Context, workers: []const *Worker, ladder: *ladder_module.Ladder) void {
+    const waiter: ladder_module.Waiter(Worker) = .{ .ladder = ladder, .workers = workers };
+    const plan_s: u32 = @intCast(ladder.warmup_seconds + ladder.seconds * ladder.steps.len);
+    if (context.forms.progress != .none) progress.watch(Worker, context, workers, plan_s, &waiter);
+    for (0..constants.ladder_waits_max) |_| {
+        if (progress.ended(Worker, workers)) return;
+        waiter.wait();
+    }
 }
 
 /// Says that the plan did not start, and why each connection's preamble failed (decision 27).

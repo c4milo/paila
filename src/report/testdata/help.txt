@@ -18,6 +18,9 @@ EXAMPLES
   # a rate that grows from 1,000 to 20,000 requests a second
   paila -r 1k --ramp-to 20k -d 60s -c 32 http://localhost:8080/
 
+  # the highest of five rates whose p99 stays under 10 ms, on the same connections
+  paila -r 2k,5k,10k,20k,40k -d 10s -c 32 --bound p99=10ms http://localhost:8080/
+
   # gRPC calls, whose message is the bytes of a file
   paila -r 2k -d 30s -c 8 --grpc --body-file call.bin https://localhost:8443/pkg.Svc/Call
 
@@ -25,7 +28,8 @@ EXAMPLES
   paila -r 20k -d 30s -c 16 --format json http://localhost:8080/ | jq .paila.limit
 
 THE PLAN
-  -r, --rate <rate>          the requests a second, for all workers together
+  -r, --rate <rate>          the requests a second, for all workers together; a list
+                             of rising rates is a ladder, a step each -d: 1k,2k,4k
   -d, --duration <time>      the time of the plan, a day at most
   --warmup <time>            time before the plan, whose requests count in no number
   --bursts <n>/<time>        n requests at one instant, each time: 100/250ms;
@@ -33,6 +37,8 @@ THE PLAN
   --arrivals <even|random>   even gaps, or gaps drawn at random from --seed
   --seed <n>                 the seed of --arrivals random, 1 by default
   --ramp-to <rate>           the rate at the end: it changes in a line from -r
+  --bound <p>=<time>         stop a ladder at the first step whose p50, p90, p99
+                             or p99.9 passes the time, or that fails: p99=10ms
 
 THE CONNECTIONS
   -c, --connections <n>      the connections, 1,024 at most

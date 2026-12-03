@@ -1,5 +1,6 @@
-//! The phases of a worker's run (docs/design.md §2 and §7): the preamble, the wait for the start,
-//! the plan, the drain and the stop. Each function takes the worker (`worker.zig`).
+//! The phases of a worker's run (docs/design.md §2 and §7): the preamble, the wait for a step's
+//! start, the step's plan and its drain, and the stop. A ladder repeats the wait, the plan and the
+//! drain once a step (decision 34). Each function takes the worker (`worker.zig`).
 const std = @import("std");
 const assert = std.debug.assert;
 const plan = @import("plan");
@@ -121,20 +122,35 @@ fn preamble(worker: anytype) void {
     worker.ready_ns.store(@max(worker.now_ns, 1), .release);
 }
 
-/// Reads the start, which the main thread stores once each worker is ready.
+/// Reads the start of the next step, which the main thread stores once each worker is ready. The
+/// cell holds the last step's start until then.
 fn waiting(worker: anytype) void {
     const start_ns = worker.options.start_ns.load(.acquire);
-    if (start_ns == 0) return;
-    // The main thread found no connection that passed its preamble: the plan does not start.
+    if (start_ns == 0 or start_ns == worker.start_ns) return;
+    // No connection passed its preamble, or the ladder stopped: no step starts.
     if (start_ns == no_start) return stop(worker);
+    assert(start_ns > worker.start_ns);
+    begin_step(worker, start_ns);
+}
+
+/// Starts the plan of step `worker.step` at `start_ns`. The first step holds the warm-up. A later
+/// step's tally holds the rows of its seconds alone, and the main thread read the step before.
+fn begin_step(worker: anytype, start_ns: u64) void {
     const options = &worker.options;
+    const planned = options.steps[worker.step];
+    const first = worker.step == 0;
+    if (!first) {
+        const warmup_seconds = options.warmup_ns / constants.ns_per_s;
+        worker.tally.restart(worker.memory.rows[0 .. worker.memory.rows.len - warmup_seconds]);
+        worker.cpu_counted = false;
+    }
     worker.start_ns = start_ns;
     worker.pacer.init(&.{
-        .schedule = .{ .start_ns = start_ns, .rate = options.rate, .count = options.count, .workers = options.workers, .worker = options.worker, .pattern = options.pattern },
+        .schedule = .{ .start_ns = start_ns, .rate = planned.rate, .count = planned.count, .workers = options.workers, .worker = options.worker, .pattern = options.pattern },
         .urls = @intCast(options.paths.len),
         .streams = options.streams,
     }, worker.memory.in_flight, worker.memory.entries);
-    worker.tally.begin(start_ns, options.warmup_ns);
+    worker.tally.begin(start_ns, if (first) options.warmup_ns else 0);
     worker.phase = .plan;
     planning(worker);
 }
@@ -187,7 +203,18 @@ fn draining(worker: anytype) void {
     close_tally(worker);
     count_cpu_from_measured(worker);
     worker.tally.cpu_ns = cpu_time.thread_ns() - worker.cpu_start_ns;
-    stop(worker);
+    worker.tally.drain_ns = worker.now_ns - (worker.drain_end_ns - constants.drain_ns_max);
+    end_step(worker);
+}
+
+/// Publishes the end of a step, whose tally the main thread may then read. After the last step
+/// the worker stops. After another it waits for the next step's start, or for `no_start`.
+fn end_step(worker: anytype) void {
+    worker.step += 1;
+    worker.ready_ns.store(@max(worker.now_ns, 1), .release);
+    worker.steps_ended.store(worker.step, .release);
+    if (worker.step == worker.options.steps.len) return stop(worker);
+    worker.phase = .waiting;
 }
 
 /// Starts the count of the worker's CPU time at the first cycle of the measured seconds, so a

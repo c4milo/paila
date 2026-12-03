@@ -7,6 +7,7 @@ const histogram = @import("histogram");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
 const grpc = @import("report_grpc.zig");
+const ladder_part = @import("report_ladder.zig");
 const report = @import("report.zig");
 const verdict = @import("verdict");
 
@@ -96,6 +97,7 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.print("    \"rate\": {d},\n    \"seconds\": {d},\n", .{ result.rate, result.seconds });
     try writer.print("    \"connections\": {d},\n    \"streams\": {d},\n", .{ result.connections, result.streams });
     try pattern(result, writer);
+    try ladder_part.json(if (result.ladder) |*ladder| ladder else null, writer);
     try writer.writeAll("    \"timeout\": ");
     if (result.timeout_ns) |timeout_ns| try format.seconds(writer, timeout_ns) else try writer.writeAll("null");
     try writer.print(",\n    \"connectionsOpened\": {{ \"atStart\": {d}, \"afterStart\": {d} }},\n", .{ result.opened_at_start, result.opened_after_start });
@@ -135,11 +137,14 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
 }
 
 /// One row for each second of the plan, by the second its requests were planned in (decision
-/// 23). `latencyMean` is of the answered requests, and 0 with none.
+/// 23), and by its step of a ladder (decision 34). `latencyMean` is of the answered requests, and
+/// 0 with none.
 fn per_second(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll("    \"perSecond\": [");
+    var rows: ladder_part.Rows = .init(result);
     for (result.per_second, 0..) |*row, index| {
-        try writer.print("{s}\n      {{ \"second\": {d}, \"warmup\": {}, ", .{ if (index == 0) "" else ",", index + 1, index < result.warmup_seconds });
+        const place = rows.place(index);
+        try writer.print("{s}\n      {{ \"step\": {d}, \"second\": {d}, \"warmup\": {}, ", .{ if (index == 0) "" else ",", place.step, place.second, place.warmup });
         try writer.print("\"planned\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d}, \"queued\": {d}, \"latencyMean\": ", .{
             row.planned, row.answered, row.failed, row.refused, row.unanswered, row.queued,
         });

@@ -20,6 +20,7 @@
     "connections": 8,
     "streams": 16,
     "pattern": { "name": "even" },
+    "ladder": null,
     "timeout": 2.000000000,
     "connectionsOpened": { "atStart": 8, "afterStart": 3 },
     "method": "POST",
@@ -48,12 +49,12 @@
       "workerCores": [2, 3]
     },
     "perSecond": [
-      { "second": 1, "warmup": true, "planned": 200, "answered": 199, "failed": 1, "refused": 0, "unanswered": 0, "queued": 3, "latencyMean": 0.000150000, "latencyMax": 0.009000000, "latenessMax": 0.000800000 },
-      { "second": 2, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 8, "latencyMean": 0.000101000, "latencyMax": 0.002104000, "latenessMax": 0.001500000 },
-      { "second": 3, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.000101000, "latenessMax": 0.000019099 },
-      { "second": 4, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.000101000, "latenessMax": 0.000019099 },
-      { "second": 5, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.050000000, "latenessMax": 0.000250000 },
-      { "second": 6, "warmup": false, "planned": 200, "answered": 197, "failed": 1, "refused": 1, "unanswered": 1, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.002104000, "latenessMax": 0.000004209 }
+      { "step": 0, "second": 1, "warmup": true, "planned": 200, "answered": 199, "failed": 1, "refused": 0, "unanswered": 0, "queued": 3, "latencyMean": 0.000150000, "latencyMax": 0.009000000, "latenessMax": 0.000800000 },
+      { "step": 0, "second": 2, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 8, "latencyMean": 0.000101000, "latencyMax": 0.002104000, "latenessMax": 0.001500000 },
+      { "step": 0, "second": 3, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.000101000, "latenessMax": 0.000019099 },
+      { "step": 0, "second": 4, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.000101000, "latenessMax": 0.000019099 },
+      { "step": 0, "second": 5, "warmup": false, "planned": 200, "answered": 200, "failed": 0, "refused": 0, "unanswered": 0, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.050000000, "latenessMax": 0.000250000 },
+      { "step": 0, "second": 6, "warmup": false, "planned": 200, "answered": 197, "failed": 1, "refused": 1, "unanswered": 1, "queued": 0, "latencyMean": 0.000101000, "latencyMax": 0.002104000, "latenessMax": 0.000004209 }
     ],
     "histograms": {
       "latency": [[0.000101999, 987], [0.002105999, 9], [0.050015999, 1]],

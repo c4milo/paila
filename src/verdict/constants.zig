@@ -16,3 +16,13 @@ pub const server_waited_per_mille_max: u64 = 100;
 
 /// The parts that both shares count in.
 pub const per_mille: u64 = 1_000;
+
+/// The share of its rate, in parts of a thousand, that a step of a ladder reaches to hold: 0.95
+/// (decision 34), the rule `sustained` of colibri's `bench/report_latency.py`.
+pub const ladder_reached_per_mille_min: u64 = 950;
+
+/// The greatest status of a response in a step of a ladder that holds (decision 34): a status of
+/// 400 or more is a request the server refused.
+pub const ladder_status_max: u32 = 399;
+
+pub const ns_per_s: u64 = 1_000_000_000;

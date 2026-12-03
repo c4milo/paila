@@ -287,7 +287,7 @@ test "design §11.1: a run whose requests were all answered has a success rate o
     try testing.expect(std.mem.find(u8, json, "\"statusCodeDistribution\": { \"200\": 997 },\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"workersAsked\": null,\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"warmup\": { \"seconds\": 0, \"requests\": { \"planned\": 0,") != null);
-    try testing.expect(std.mem.find(u8, json, "{ \"second\": 1, \"warmup\": false, \"planned\": 200, \"answered\": 200,") != null);
+    try testing.expect(std.mem.find(u8, json, "{ \"step\": 0, \"second\": 1, \"warmup\": false, \"planned\": 200, \"answered\": 200,") != null);
     try testing.expect(std.mem.find(u8, json, "\"warmup\": true") == null);
     try testing.expect(std.mem.find(u8, json, "\"limit\": \"none\",\n") != null);
     try testing.expect(std.mem.find(u8, json, "\"workerCores\": null\n") != null);
@@ -384,4 +384,99 @@ test "decision 31: a run with --grpc has its statuses in the JSON, the text and 
     const painted = written(&buffer, report.write_terminal, &result);
     try testing.expect(std.mem.find(u8, painted, "grpc") != null);
     try testing.expect(std.mem.find(u8, painted, "14 UNAVAILABLE") != null);
+}
+
+/// The rows of a ladder of three steps: the first step's warm-up and its five seconds, then five
+/// seconds for each later step.
+const ladder_rows = per_second ++ per_second[1..].* ++ per_second[1..].*;
+
+/// A step of the ladder below: each request answered over its five seconds, at `rate`.
+fn ladder_step(rate: u64, warmup_seconds: u32, judged: @import("verdict").StepVerdict, p99_ns: u64) report.LadderStep {
+    return .{
+        .rate = rate,
+        .seconds = 5,
+        .warmup_seconds = warmup_seconds,
+        .verdict = judged,
+        .requests = .{ .planned = rate * 5, .answered = rate * 5, .failed = 0, .refused = 0, .unanswered = 0, .queued = 0 },
+        .total_ns = 5_000_000_000,
+        .statuses_under_max = true,
+        .latency_p50_ns = 101_000,
+        .latency_p99_ns = p99_ns,
+        .latency_p99_9_ns = 50_000_000,
+        .limit = .none,
+        .drain_ns = 2_100_000,
+    };
+}
+
+/// The ladder 100, 200 and 400 req/s under a p99 of 10 ms, which the third step broke.
+fn ladder_result(steps: *[3]report.LadderStep) report.Result {
+    var result = fixed_result();
+    steps.* = .{ ladder_step(100, 1, .held, 2_104_000), ladder_step(200, 0, .held, 2_104_000), ladder_step(400, 0, .bound, 12_000_000) };
+    result.ladder = .{ .bound = .{ .percentile = "p99", .ns = 10_000_000 }, .steps = steps, .reported = 1, .highest_held = 1, .stopped_by = "bound" };
+    result.warmup_seconds = 0;
+    result.per_second = &ladder_rows;
+    return result;
+}
+
+test "decision 34: the JSON names the ladder's steps, its highest step held, and each row's step" {
+    var buffer: [16384]u8 = undefined;
+    var steps: [3]report.LadderStep = undefined;
+    const result = ladder_result(&steps);
+    const json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "    \"pattern\": { \"name\": \"even\" },\n    \"ladder\": {\n      \"bound\": { \"percentile\": \"p99\", \"seconds\": 0.010000000 },\n      \"reported\": 200, \"highestHeld\": 200, \"stoppedBy\": \"bound\",\n      \"steps\": [\n        { \"rate\": 100, \"seconds\": 5, \"held\": true, \"requestsPerSec\": 100.000, \"requests\": { \"planned\": 500, \"answered\": 500, \"failed\": 0, \"refused\": 0, \"unanswered\": 0, \"queued\": 0 }, \"statusUnder400\": true, \"latencyPercentiles\": { \"p50\": 0.000101000, \"p99\": 0.002104000, \"p99.9\": 0.050000000 }, \"limit\": \"none\", \"drainSeconds\": 0.002100000 },\n") != null);
+    try testing.expect(std.mem.find(u8, json, "{ \"rate\": 400, \"seconds\": 5, \"held\": false, \"requestsPerSec\": 400.000,") != null);
+    // Each step's rows start at its second 1, and the first step's warm-up alone is one.
+    try testing.expect(std.mem.find(u8, json, "{ \"step\": 0, \"second\": 1, \"warmup\": true,") != null);
+    try testing.expect(std.mem.find(u8, json, "{ \"step\": 0, \"second\": 6, \"warmup\": false,") != null);
+    try testing.expect(std.mem.find(u8, json, "{ \"step\": 1, \"second\": 1, \"warmup\": false,") != null);
+    try testing.expect(std.mem.find(u8, json, "{ \"step\": 2, \"second\": 5, \"warmup\": false,") != null);
+    try testing.expect(std.mem.find(u8, json, "\"step\": 3") == null);
+}
+
+test "decision 34: the text and the terminal give each step a row, and name the highest rate held" {
+    var buffer: [16384]u8 = undefined;
+    var steps: [3]report.LadderStep = undefined;
+    var result = ladder_result(&steps);
+    const table =
+        \\  reached    191 req/s: 997 answered, 1 failed, 1 refused, 1 unanswered
+        \\
+        \\  ladder     rate       reached    p50        p99        p99.9      held
+        \\             100        100        101 µs     2.10 ms    50.0 ms    yes
+        \\             200        200        101 µs     2.10 ms    50.0 ms    yes
+        \\             400        400        101 µs     12.0 ms    50.0 ms    no: bound
+        \\  highest    200 req/s held with p99 under 10.0 ms
+        \\
+        \\  latency    
+    ;
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_text, &result), table) != null);
+    const painted = written(&buffer, report.write_terminal, &result);
+    try testing.expect(std.mem.find(u8, painted, "no: bound") != null and std.mem.find(u8, painted, " held with p99 under 10.0 ms\n") != null);
+    // When the verdict named the tool, the rate held is a floor.
+    steps[2].verdict = .tool;
+    result.ladder.?.stopped_by = "tool";
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_text, &result), "  highest    ≥ 200 req/s held with p99 under 10.0 ms: the tool was the limit at 400 req/s\n") != null);
+    // No step held: the first is the one reported.
+    for (&steps) |*step| step.verdict = .bound;
+    result.ladder.?.reported = 0;
+    result.ladder.?.highest_held = null;
+    result.ladder.?.stopped_by = "bound";
+    try testing.expect(std.mem.find(u8, written(&buffer, report.write_text, &result), "  highest    no step held with p99 under 10.0 ms\n") != null);
+    const json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "\"reported\": 100, \"highestHeld\": null, \"stoppedBy\": \"bound\",") != null);
+}
+
+test "decision 34: with no bound, no step is judged and no line names a rate held" {
+    var buffer: [16384]u8 = undefined;
+    var steps: [3]report.LadderStep = undefined;
+    var result = ladder_result(&steps);
+    for (&steps) |*step| step.verdict = null;
+    result.ladder = .{ .bound = null, .steps = &steps, .reported = 0, .highest_held = null, .stopped_by = null };
+    const json = written(&buffer, report.write_json, &result);
+    try testing.expect(std.mem.find(u8, json, "\"ladder\": {\n      \"bound\": null,\n      \"reported\": 100, \"highestHeld\": null, \"stoppedBy\": null,") != null);
+    try testing.expect(std.mem.find(u8, json, "\"held\": null,") != null);
+    const text = written(&buffer, report.write_text, &result);
+    // No column follows p99.9, so no line ends in spaces.
+    try testing.expect(std.mem.find(u8, text, "  ladder     rate       reached    p50        p99        p99.9\n") != null);
+    try testing.expect(std.mem.find(u8, text, "             100        100        101 µs     2.10 ms    50.0 ms\n") != null);
+    try testing.expect(std.mem.find(u8, text, "  highest ") == null and std.mem.find(u8, text, " yes") == null);
 }

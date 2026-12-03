@@ -13,6 +13,10 @@ pub const streams_max: u16 = 16;
 /// The requests a second of a run, `-r`.
 pub const rate_max: u64 = 10_000_000;
 
+/// The rates of one ladder, `-r` as a list (decision 34): colibri's ladder has 9, and 24 steps
+/// hold each power of two from 1 req/s to `rate_max`. The owner ruled it on 2026-12-03.
+pub const ladder_steps_max: u32 = 32;
+
 /// The seconds of a plan, `-d`: a day (decision 26). Each worker holds a row of 72 bytes for
 /// each second, 6 MiB for a day.
 pub const seconds_max: u32 = 86_400;
@@ -48,6 +52,11 @@ pub const ns_per_ms: u64 = 1_000 * ns_per_us;
 pub const ns_per_s: u64 = 1_000 * ns_per_ms;
 pub const ns_per_minute: u64 = 60 * ns_per_s;
 pub const ns_per_hour: u64 = 60 * ns_per_minute;
+
+/// The least and the greatest time of `--bound` (decision 34): the range of the histogram, whose
+/// narrowest counter is 1 µs and whose last counts 60 s.
+pub const bound_ns_min: u64 = ns_per_us;
+pub const bound_ns_max: u64 = 60 * ns_per_s;
 
 /// The least and the greatest timeout of a request, `-t` (decision 26): 1 ms to an hour.
 pub const timeout_ns_min: u64 = ns_per_ms;

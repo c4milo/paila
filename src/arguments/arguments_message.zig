@@ -40,6 +40,9 @@ pub fn message(err: ParseError) []const u8 {
         error.GrpcOverH11 => "gRPC runs over h2 or h3: give --http-version 2 or 3, or none",
         error.GrpcMethod => "a gRPC call is a POST",
         error.GrpcContentType => "a gRPC call's content type starts with application/grpc",
+        error.BoundNeedsLadder => "--bound judges each step of a ladder, so give -r a list of rates: 10k,20k,40k",
+        error.LadderAndRamp => "a ladder holds each rate for its step, so give no --ramp-to beside it",
+        error.LadderTooLong => "the steps of the ladder together run more than a day",
     };
 }
 
@@ -52,7 +55,9 @@ const pin_command = "openssl s_client -connect <host>:<port> </dev/null | openss
 /// refused, or "" for a flag whose message says it all.
 pub fn form(flag: Flag) []const u8 {
     return switch (flag) {
-        .rate, .ramp_to => "a whole rate from 1 to 10,000,000, with k or M for thousands or millions: 40000, 40k, 1.5M",
+        .rate => "a whole rate from 1 to 10,000,000, with k or M for thousands or millions: 40000, 40k, 1.5M; or a ladder of 2 to 32 rates, each higher than the one before: 10k,20k,40k",
+        .ramp_to => "a whole rate from 1 to 10,000,000, with k or M for thousands or millions: 40000, 40k, 1.5M",
+        .bound => "p50, p90, p99 or p99.9, an equals sign, and a time from 1us to 60s: p99=10ms",
         .duration => "a time of whole seconds from 1 s to a day: 30, 30s, 10m, 2h",
         .warmup => "a time of whole seconds up to 10 minutes: 5, 5s, 2m",
         .timeout => "a time from 1ms to 1h: 500ms, 2s",
@@ -86,7 +91,7 @@ test "each error has a sentence of its own" {
 }
 
 test "decision 27: each flag that takes a number or a time names its form and its limits" {
-    for ([_]Flag{ .rate, .ramp_to, .duration, .warmup, .bursts, .timeout, .connections, .streams, .workers, .seed, .cpus }) |flag| {
+    for ([_]Flag{ .rate, .ramp_to, .bound, .duration, .warmup, .bursts, .timeout, .connections, .streams, .workers, .seed, .cpus }) |flag| {
         try testing.expect(form(flag).len > 0);
     }
     try testing.expect(std.mem.find(u8, form(.connections), "1,024") != null);

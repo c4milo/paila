@@ -49,19 +49,21 @@ const examples = [_]Example{
     .{ .comment = "2,000 requests a second for 30 s, on 8 connections", .command = "paila -r 2k -d 30s -c 8 http://localhost:8080/" },
     .{ .comment = "h2 over TLS, with 16 streams on each of 32 connections", .command = "paila -r 40k -d 30s -c 32 -s 16 --http-version 2 https://localhost:8443/" },
     .{ .comment = "a rate that grows from 1,000 to 20,000 requests a second", .command = "paila -r 1k --ramp-to 20k -d 60s -c 32 http://localhost:8080/" },
+    .{ .comment = "the highest of five rates whose p99 stays under 10 ms, on the same connections", .command = "paila -r 2k,5k,10k,20k,40k -d 10s -c 32 --bound p99=10ms http://localhost:8080/" },
     .{ .comment = "gRPC calls, whose message is the bytes of a file", .command = "paila -r 2k -d 30s -c 8 --grpc --body-file call.bin https://localhost:8443/pkg.Svc/Call" },
     .{ .comment = "the report as JSON, for a script", .command = "paila -r 20k -d 30s -c 16 --format json http://localhost:8080/ | jq .paila.limit" },
 };
 
 const groups = [_]Group{
     .{ .title = "THE PLAN", .flags = &.{
-        .{ .short = "-r", .long = "--rate", .value = "<rate>", .lines = &.{"the requests a second, for all workers together"} },
+        .{ .short = "-r", .long = "--rate", .value = "<rate>", .lines = &.{ "the requests a second, for all workers together; a list", "of rising rates is a ladder, a step each -d: 1k,2k,4k" } },
         .{ .short = "-d", .long = "--duration", .value = "<time>", .lines = &.{"the time of the plan, a day at most"} },
         .{ .long = "--warmup", .value = "<time>", .lines = &.{"time before the plan, whose requests count in no number"} },
         .{ .long = "--bursts", .value = "<n>/<time>", .lines = &.{ "n requests at one instant, each time: 100/250ms;", "no -r beside it" } },
         .{ .long = "--arrivals", .value = "<even|random>", .lines = &.{"even gaps, or gaps drawn at random from --seed"} },
         .{ .long = "--seed", .value = "<n>", .lines = &.{"the seed of --arrivals random, 1 by default"} },
         .{ .long = "--ramp-to", .value = "<rate>", .lines = &.{"the rate at the end: it changes in a line from -r"} },
+        .{ .long = "--bound", .value = "<p>=<time>", .lines = &.{ "stop a ladder at the first step whose p50, p90, p99", "or p99.9 passes the time, or that fails: p99=10ms" } },
     } },
     .{ .title = "THE CONNECTIONS", .flags = &.{
         .{ .short = "-c", .long = "--connections", .value = "<n>", .lines = &.{"the connections, 1,024 at most"} },

@@ -1,5 +1,7 @@
 //! A test-only server for check 2 of docs/design.md §14: it answers `GET /ok` with 200 and
-//! `ok\n`, and stops for a time once a period. `GET /h11`, `GET /h2` and `GET /h3` answer the
+//! `ok\n`, and stops for a time once a period. `GET /slow` answers the same after it holds the
+//! loop's thread for 200 µs, so the server answers 5,000 req/s at most (decision 34). `GET /h11`,
+//! `GET /h2` and `GET /h3` answer the
 //! same to a request over that version alone, and 505 to another. `POST /grpc` and
 //! `POST /grpc-unavailable` answer gRPC calls (decision 31). `GET /` answers as `/ok` does, and
 //! `PUT /items` and `POST /items` read the body and answer 200: the README's examples load them,
@@ -37,6 +39,8 @@ const body = "ok\n";
 const ns_per_ms = 1_000_000;
 /// A period of a second, when the command line names none.
 const period_ms_default = 1_000;
+/// The time `/slow` holds the loop's thread for each request.
+const slow_ns = 200_000;
 
 const App = struct {
     io: std.Io,
@@ -60,6 +64,7 @@ const routes = .{
     .routes = .{
         .{ .get, "/", ok },
         .{ .get, "/ok", ok },
+        .{ .get, "/slow", slow },
         .{ .put, "/items", item },
         .{ .post, "/items", item },
         .{ .get, "/h11", h11_alone },
@@ -153,6 +158,14 @@ fn ok(state: *App, _: *server.RequestContext, _: *const server.Request, response
     try response.header("content-type", "text/plain");
     try response.body().writeAll(body);
     try response.end();
+}
+
+/// Answers as `/ok` does, after it holds the loop's thread for `slow_ns`: it reads the clock
+/// until the time passes, so no other request is read or answered in it.
+fn slow(state: *App, context: *server.RequestContext, request: *const server.Request, response: *server.Response) !void {
+    const end_ns = std.Io.Clock.awake.now(state.io).toNanoseconds() + slow_ns;
+    while (std.Io.Clock.awake.now(state.io).toNanoseconds() < end_ns) {}
+    return ok(state, context, request, response);
 }
 
 /// Reads the body of the README's example, and answers 200.

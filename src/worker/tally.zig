@@ -1,6 +1,7 @@
-//! What one worker counted in a run (docs/design.md §8 and §11): its histograms, each status and
-//! each cause, and how its planned requests ended. The main thread adds the workers' tallies at
-//! the end.
+//! What one worker counted in one step of a run (docs/design.md §8 and §11): its histograms, each
+//! status and each cause, and how its planned requests ended. A run of one rate has one step, and a
+//! ladder one step a rate (decision 34). The main thread adds the workers' tallies at each step's
+//! end.
 const std = @import("std");
 const assert = std.debug.assert;
 const histogram = @import("histogram");
@@ -74,14 +75,12 @@ pub const Tally = struct {
     /// The requests that found a free stream on a closed connection, and left once the client
     /// connected again or ended unsent (decision 21).
     waited_for_connection: u64,
-    /// The connections that the clients opened in the preamble, and after it, when a server
-    /// closed one (decision 26).
-    opened_at_start: u64,
-    opened_after_start: u64,
     /// The instant the last response ended, or 0 with none.
     last_end_ns: u64,
+    /// The time from the plan's last instant to the drain's end (decision 10).
+    drain_ns: u64,
     /// The preamble: its requests, those with no response, their causes (decision 27), and its
-    /// time.
+    /// time. The preamble runs once, before the first step, and each step's tally keeps it.
     preamble_requests: u32,
     preamble_failed: u32,
     preamble_errors: [ErrorKind.count]u64,
@@ -108,14 +107,28 @@ pub const Tally = struct {
         tally.counts = .{};
         tally.sent = 0;
         tally.waited_for_connection = 0;
-        tally.opened_at_start = 0;
-        tally.opened_after_start = 0;
         tally.last_end_ns = 0;
+        tally.drain_ns = 0;
         tally.preamble_requests = 0;
         tally.preamble_failed = 0;
         tally.preamble_errors = @splat(0);
         tally.preamble_ns = 0;
         tally.cpu_ns = 0;
+    }
+
+    /// Clears what one step counted in `rows`, for the next step of a ladder (decision 34). The
+    /// preamble's counts stay, and so does the cause that names each failed preamble.
+    pub fn restart(tally: *Tally, rows: []Row) void {
+        const requests = tally.preamble_requests;
+        const failed = tally.preamble_failed;
+        const errors = tally.preamble_errors;
+        const preamble_ns = tally.preamble_ns;
+        tally.init(rows);
+        tally.preamble_requests = requests;
+        tally.preamble_failed = failed;
+        tally.preamble_errors = errors;
+        tally.preamble_ns = preamble_ns;
+        tally.errors[@intFromEnum(ErrorKind.preamble_failed)] = failed;
     }
 
     /// Sets the plan's start, and its warm-up, whose requests count in their rows alone.
@@ -168,8 +181,8 @@ pub const Tally = struct {
         }
     }
 
-    /// Adds another worker's tally. The preamble's time and the last response are the greatest
-    /// of both, since the workers run at once.
+    /// Adds another worker's tally of the same step. The preamble's time, the last response and
+    /// the drain's time are the greatest of both, since the workers run at once.
     pub fn merge(tally: *Tally, other: *const Tally) void {
         assert(tally != other and tally.rows.len == other.rows.len);
         for (tally.rows, other.rows) |*counted, *added| counted.merge(added);
@@ -192,9 +205,8 @@ pub const Tally = struct {
         }
         tally.sent += other.sent;
         tally.waited_for_connection += other.waited_for_connection;
-        tally.opened_at_start += other.opened_at_start;
-        tally.opened_after_start += other.opened_after_start;
         tally.last_end_ns = @max(tally.last_end_ns, other.last_end_ns);
+        tally.drain_ns = @max(tally.drain_ns, other.drain_ns);
         tally.preamble_requests += other.preamble_requests;
         tally.preamble_failed += other.preamble_failed;
         for (&tally.preamble_errors, &other.preamble_errors) |*count, added| count.* += added;
@@ -362,19 +374,54 @@ test "decision 23: the merge adds each row, and keeps its greatest latency and l
     first_rows[1] = .{ .planned = 2, .answered = 2, .latency_sum_ns = 300, .latency_max_ns = 200, .lateness_max_ns = 9 };
     second_rows[1] = .{ .planned = 3, .answered = 1, .failed = 2, .queued = 1, .latency_sum_ns = 50, .latency_max_ns = 50, .lateness_max_ns = 40 };
     second.warmup = .{ .planned = 7, .answered = 7 };
-    first.opened_at_start = 2;
-    second.opened_at_start = 3;
     first.preamble_errors[@intFromEnum(ErrorKind.refused)] = 1;
     second.preamble_errors[@intFromEnum(ErrorKind.refused)] = 2;
-    second.opened_after_start = 5;
+    first.drain_ns = 9;
+    second.drain_ns = 4;
     first.merge(&second);
-    // Decision 26: the connections of both workers add up.
-    try testing.expectEqual(5, first.opened_at_start);
-    try testing.expectEqual(5, first.opened_after_start);
+    // Decision 10: the workers drain at once, so the step's drain is the longest.
+    try testing.expectEqual(9, first.drain_ns);
     // Decision 27: the causes of each worker's failed preambles add up.
     try testing.expectEqual(3, first.preamble_errors[@intFromEnum(ErrorKind.refused)]);
     const merged: Row = .{ .planned = 5, .answered = 3, .failed = 2, .queued = 1, .latency_sum_ns = 350, .latency_max_ns = 200, .lateness_max_ns = 40 };
     try testing.expectEqual(merged, first_rows[1]);
     try testing.expectEqual(Row{}, first_rows[0]);
     try testing.expectEqual(7, first.warmup.answered);
+}
+
+test "decision 34: a step's restart clears what the step counted, and keeps the preamble's counts" {
+    first.init(&first_rows);
+    first.preamble_requests = 4;
+    first.preamble_failed = 1;
+    first.preamble_errors[@intFromEnum(ErrorKind.timeout)] = 1;
+    first.count_error(.preamble_failed);
+    first.preamble_ns = 7_000;
+    first.begin(5_000, constants.ns_per_s);
+    first.latency.record(100_000);
+    first.count_status(200);
+    first.count_error(.closed);
+    first_rows[2].planned = 3;
+    first.counts = .{ .planned = 3, .answered = 1, .failed = 2, .refused = 0, .unanswered = 0, .queued = 0 };
+    first.sent = 3;
+    first.last_end_ns = 9_000;
+    first.drain_ns = 5;
+    first.cpu_ns = 11;
+    // A later step has no warm-up, so it holds fewer rows.
+    first.restart(first_rows[0..2]);
+    try testing.expectEqual(2, first.rows.len);
+    try testing.expectEqual(Row{}, first_rows[0]);
+    try testing.expectEqual(3, first_rows[2].planned);
+    try testing.expectEqual(0, first.latency.count);
+    try testing.expectEqual(0, first.statuses[200]);
+    try testing.expectEqual(0, first.errors[@intFromEnum(ErrorKind.closed)]);
+    try testing.expectEqual(plan.Counts{}, first.counts);
+    try testing.expectEqual(0, first.start_ns);
+    try testing.expectEqual(0, first.sent + first.last_end_ns + first.drain_ns + first.cpu_ns);
+    try testing.expectEqual(4, first.preamble_requests);
+    try testing.expectEqual(1, first.preamble_failed);
+    try testing.expectEqual(1, first.preamble_errors[@intFromEnum(ErrorKind.timeout)]);
+    try testing.expectEqual(7_000, first.preamble_ns);
+    // The cause of the failed preamble stays among the step's causes, as INV-1 reads them.
+    try testing.expectEqual(1, first.errors[@intFromEnum(ErrorKind.preamble_failed)]);
+    try testing.expect(first.holds_invariant());
 }

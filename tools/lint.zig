@@ -116,6 +116,7 @@ const undefined_fill = rules.undefined_fill.Rule(.{
         .{ .path = "src/main.zig", .variable = "given" },
         .{ .path = "src/report/report_format.zig", .variable = "digits" },
         .{ .path = "src/report/report_terminal.zig", .variable = "room" },
+        .{ .path = "src/report/report_ladder.zig", .variable = "room" },
     },
 });
 

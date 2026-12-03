@@ -64,6 +64,7 @@ COMMANDS = {
     "paila --bursts 100/250ms -d 30s -c 16 http://127.0.0.1:8080/": ("run", "200"),
     "paila -r 1k --ramp-to 20k -d 60s -c 32 http://127.0.0.1:8080/": ("run", "200"),
     "paila -r 5k --arrivals random --seed 7 -d 30s -c 16 http://127.0.0.1:8080/": ("run", "200"),
+    "paila -r 2k,5k,10k,20k,40k -d 10s -c 32 --bound p99=10ms http://127.0.0.1:8080/": ("run", "ladder"),
     "paila -r 10k -d 10s -c 8 http://localhost:8080/": ("run", "200"),
     "paila -r 10k -d 10s -c 8 -s 16 --http-version 2 http://localhost:8080/": ("run", "200"),
     "paila -r 10k -d 10s -c 8 -s 16 --http-version 2 https://localhost:8443/": ("run", "200"),
@@ -169,6 +170,9 @@ def hold(command, kind, output):
     answered = all_answered(command, output)
     if report_line(output, "status") != f"200: {answered:,}":
         fail(f"`{command}`: status {report_line(output, 'status')}")
+    if kind == "ladder" and not re.fullmatch(r"(≥ )?[\d,]+ req/s held with p99 under 10\.0 ms.*|no step held .*",
+                                             report_line(output, "highest")):
+        fail(f"`{command}`: highest {report_line(output, 'highest')}")
     if kind == "grpc" and report_line(output, "grpc") != f"0 OK: {answered:,}":
         fail(f"`{command}`: grpc {report_line(output, 'grpc')}")
     if kind == "quick start":

@@ -40,6 +40,11 @@ pub const ms_per_s: u64 = 1_000;
 /// The progress lines of the longest run: a plan of an hour and its drain.
 pub const progress_lines_max: u64 = 3_700;
 
+/// The main thread's waits of `progress_step_ms` for each worker's end: the longest run, a day
+/// of steps and a warm-up of 600 s, a drain of 5 s after each of 32 steps, a stop of 1 s, and a
+/// minute more. Each wait of a ladder's last moments is no shorter.
+pub const ladder_waits_max: u64 = (86_400 + 600 + 32 * 5 + 1 + 60) * ms_per_s / progress_step_ms;
+
 /// Nanoseconds in a second.
 pub const ns_per_s: u64 = 1_000_000_000;
 

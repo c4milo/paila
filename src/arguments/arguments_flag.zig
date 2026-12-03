@@ -5,6 +5,7 @@ const constants = @import("constants.zig");
 const arguments = @import("arguments.zig");
 const value_module = @import("arguments_value.zig");
 const request = @import("arguments_request.zig");
+const plan_module = @import("arguments_plan.zig");
 
 const ParseError = arguments.ParseError;
 const Options = arguments.Options;
@@ -20,6 +21,7 @@ pub const Flag = enum {
     seed,
     ramp_to,
     rate,
+    bound,
     connections,
     streams,
     timeout,
@@ -55,6 +57,7 @@ pub const Flag = enum {
         .{ "--ramp-to", .ramp_to },
         .{ "-r", .rate },
         .{ "--rate", .rate },
+        .{ "--bound", .bound },
         .{ "-c", .connections },
         .{ "--connections", .connections },
         .{ "-s", .streams },
@@ -97,7 +100,7 @@ pub const Flag = enum {
             .urls, .duration, .warmup, .rate, .connections, .streams, .http_version => true,
             .cacert, .pin, .workers, .cpus, .format, .color, .progress => true,
             .method, .header, .content_type, .body, .body_file => true,
-            .bursts, .arrivals, .seed, .ramp_to, .timeout => true,
+            .bursts, .arrivals, .seed, .ramp_to, .timeout, .bound => true,
             .pin_only, .busy_poll, .grpc, .help, .version => false,
         };
     }
@@ -115,7 +118,8 @@ pub fn apply(options: *Options, seen: *Seen, flag: Flag, value: []const u8) Pars
         .cacert => options.cacert = try value_module.non_empty(value),
         .duration => options.seconds = try value_module.whole_seconds_of(value, constants.seconds_max),
         .warmup => options.warmup_seconds = try value_module.whole_seconds_of(value, constants.warmup_seconds_max),
-        .rate => options.rate = try value_module.rate_of(value, constants.rate_max),
+        .rate => try plan_module.rates_of(options, value),
+        .bound => options.bound = try plan_module.bound_of(value),
         .connections => options.connections = try value_module.number(u32, value, constants.connections_max),
         .streams => options.streams = try value_module.number(u16, value, constants.streams_max),
         .workers => options.workers = try value_module.number(u32, value, constants.workers_max),

@@ -76,6 +76,9 @@ pub const live_bar_cells: u64 = 16;
 /// The frames of the live line's spinner, one each redraw.
 pub const spinner = [_][]const u8{ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" };
 
+/// The spaces before each label.
+pub const indent_columns: u32 = 2;
+
 /// The columns of a label in a terminal, and of each value of the table of percentiles.
 pub const label_columns: u32 = 11;
 pub const value_columns: u32 = 11;

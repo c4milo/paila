@@ -89,6 +89,61 @@ pub fn judge(signals: *const Signals) Limit {
     return .none;
 }
 
+/// What a step of a ladder did, as the rule of decision 34 reads it: it holds, or the first rule
+/// that it breaks.
+pub const StepVerdict = enum {
+    held,
+    /// The verdict named the tool, so the step measured the tool and not the server.
+    tool,
+    /// A request failed, was refused or got no response, a status passed `ladder_status_max`, or
+    /// the step reached less than `ladder_reached_per_mille_min` of its rate.
+    requests,
+    /// The bound's percentile of the step's latency passed the bound.
+    bound,
+
+    pub fn text(step_verdict: StepVerdict) []const u8 {
+        return @tagName(step_verdict);
+    }
+};
+
+/// What the rule of a ladder's step reads (decision 34).
+pub const Step = struct {
+    /// The step's rate, and its time: from its first measured instant to its plan's end or its
+    /// last response, whichever is later.
+    rate: u64,
+    total_ns: u64,
+    planned: u64,
+    answered: u64,
+    /// The responses whose status passed `ladder_status_max`.
+    statuses_past_max: u64,
+    /// The bound's percentile of the step's latency, counted from each planned instant, and
+    /// the bound.
+    percentile_ns: u64,
+    bound_ns: u64,
+    /// The verdict of design §9 on the step.
+    limit: Limit,
+};
+
+/// Whether the step's answered requests a second reached `ladder_reached_per_mille_min` of its
+/// rate. An exact comparison, with no rounding.
+pub fn reached(step: *const Step) bool {
+    assert(step.total_ns > 0 and step.answered <= step.planned);
+    const answered = @as(u128, step.answered) * constants.ns_per_s * constants.per_mille;
+    return answered >= @as(u128, step.rate) * constants.ladder_reached_per_mille_min * step.total_ns;
+}
+
+/// The rule of a ladder's step (decision 34). The tool comes first: a step that measured the tool
+/// says nothing of the server. The requests come before the bound, since the percentile leaves
+/// out each request with no response.
+pub fn judge_step(step: *const Step) StepVerdict {
+    assert(step.answered <= step.planned);
+    if (step.limit == .tool) return .tool;
+    if (step.answered < step.planned or step.statuses_past_max > 0) return .requests;
+    if (!reached(step)) return .requests;
+    if (step.percentile_ns > step.bound_ns) return .bound;
+    return .held;
+}
+
 const testing = std.testing;
 
 /// A run of 1,000,000 requests in which none waited, 37 left late, and the p99.9 of the tool's
@@ -174,4 +229,69 @@ test "the JSON writes each limit by its name" {
     try testing.expectEqualStrings("tool", Limit.tool.text());
     try testing.expectEqualStrings("server", Limit.server.text());
     try testing.expectEqualStrings("none", Limit.none.text());
+}
+
+/// A step of 10,000 req/s for 5 s, each request answered, whose last response ended at the plan's
+/// end, and whose p99 is 2 ms under a bound of 10 ms.
+const steady_rate = 10_000;
+const steady_seconds = 5;
+const steady_p99_ns = 2_000_000;
+const steady_bound_ns = 10_000_000;
+const steady: Step = .{
+    .rate = steady_rate,
+    .total_ns = steady_seconds * constants.ns_per_s,
+    .planned = steady_rate * steady_seconds,
+    .answered = steady_rate * steady_seconds,
+    .statuses_past_max = 0,
+    .percentile_ns = steady_p99_ns,
+    .bound_ns = steady_bound_ns,
+    .limit = .none,
+};
+
+test "decision 34: a step holds at the bound, and not one nanosecond past it" {
+    try testing.expectEqual(StepVerdict.held, judge_step(&steady));
+    var step = steady;
+    step.percentile_ns = step.bound_ns;
+    try testing.expectEqual(StepVerdict.held, judge_step(&step));
+    step.percentile_ns = step.bound_ns + 1;
+    try testing.expectEqual(StepVerdict.bound, judge_step(&step));
+    // A server that the verdict names holds the step too.
+    step = steady;
+    step.limit = .server;
+    try testing.expectEqual(StepVerdict.held, judge_step(&step));
+}
+
+test "decision 34: a step holds at 95% of its rate reached, and not below it" {
+    var step = steady;
+    // 47,500 answered in 5 s is 95% of 10,000 a second, exactly.
+    step.planned = steady_rate * steady_seconds * constants.ladder_reached_per_mille_min / constants.per_mille;
+    step.answered = step.planned;
+    try testing.expect(reached(&step));
+    try testing.expectEqual(StepVerdict.held, judge_step(&step));
+    step.total_ns += 1;
+    try testing.expect(!reached(&step));
+    try testing.expectEqual(StepVerdict.requests, judge_step(&step));
+}
+
+test "decision 34: one request with no response, or one status of 400, breaks a step" {
+    var step = steady;
+    step.answered -= 1;
+    try testing.expectEqual(StepVerdict.requests, judge_step(&step));
+    step = steady;
+    step.statuses_past_max = 1;
+    try testing.expectEqual(StepVerdict.requests, judge_step(&step));
+    // The requests come before the bound.
+    step.percentile_ns = step.bound_ns + 1;
+    try testing.expectEqual(StepVerdict.requests, judge_step(&step));
+}
+
+test "decision 34: a step that measured the tool stops the ladder, whatever else it broke" {
+    var step = steady;
+    step.limit = .tool;
+    try testing.expectEqual(StepVerdict.tool, judge_step(&step));
+    step.answered = 0;
+    step.percentile_ns = step.bound_ns + 1;
+    try testing.expectEqual(StepVerdict.tool, judge_step(&step));
+    try testing.expectEqualStrings("tool", StepVerdict.tool.text());
+    try testing.expectEqualStrings("requests", StepVerdict.requests.text());
 }

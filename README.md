@@ -52,6 +52,8 @@ number?*
 - It tells you when the result measured paila and not your server, so you can move paila to other
   cores or lower the rate.
 - It finds the rate where latency turns, in one run, with a ramp.
+- It finds the highest rate whose p99 stays under a bound, in one run, with a ladder of rates on
+  the same connections.
 
 Use another tool when:
 
@@ -212,6 +214,7 @@ owns its event loop, its connections, its queue and its histograms. Workers shar
 paila -r <rate> -d <time> -c <connections> [flags] <url>
 paila -r <rate> -d <time> -c <connections> [flags] --urls <file>
 paila --bursts <n>/<time> -d <time> -c <connections> [flags] <url>
+paila -r <rate>,<rate>,... -d <time> -c <connections> --bound <percentile>=<time> [flags] <url>
 ```
 
 A rate is a whole number, or one with `k` or `M`: `40000`, `40k`, `1.5M`. A time is a number and a
@@ -263,6 +266,27 @@ paila -r 5k --arrivals random --seed 7 -d 30s -c 16 http://127.0.0.1:8080/
 
 A ramp shows, in one run, the rate at which the latency turns: read the `perSecond` rows of its
 JSON.
+
+### A ladder of rates
+
+A list of rising rates is a ladder. Each rate is a step of `-d`, on the connections that the
+preamble opened, after the responses of the step before it. `--bound` judges each step, and the
+ladder stops after the first step that does not hold. A step holds when:
+
+- each request got a response with a status under 400;
+- it reached 95% of its rate;
+- the bound's percentile, `p50`, `p90`, `p99` or `p99.9`, is at most the bound's time;
+- the verdict does not name paila as the limit.
+
+```sh
+# The highest of five rates whose p99 stays under 10 ms: 10 s each, on the same 32 connections.
+paila -r 2k,5k,10k,20k,40k -d 10s -c 32 --bound p99=10ms http://127.0.0.1:8080/
+```
+
+The report adds a row for each step, and a line that names the highest rate held. Its other
+numbers describe that step, or the first step when none held. When the verdict names paila, the
+rate held is a floor, marked `≥`. `--warmup` runs once, before the first step. Without `--bound`
+each step runs, and none is judged.
 
 ### Protocols and trust
 
@@ -373,6 +397,8 @@ paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
 | `workers` | The CPU time of each worker, as a share of the plan's time. |
 | `limit` | Which side was the limit, and the two shares behind the answer. |
 | `tail` | A warning that paila's own lateness reaches the latency past p99. |
+| `ladder` | With a list of rates, a row for each step: its rate, the rate reached, three percentiles, and whether it held. |
+| `highest` | With `--bound`, the highest rate held under the bound. |
 | `machine` | The system, the CPU and its cores. |
 
 ### JSON
@@ -402,7 +428,9 @@ The example leaves out some fields. The `paila` object holds what oha's JSON doe
 - the percentiles from the send, of the send lateness, and of the wait in the queue;
 - `grpcStatusDistribution`, which is `null` without `--grpc`;
 - `limit`, the verdict, and `limitSignals`, the numbers it read;
-- `perSecond`, one row for each second of the plan, warm-up included;
+- `perSecond`, one row for each second of the plan, warm-up included, with its step;
+- `ladder`, which is `null` for one rate: the bound, each step and how it ended, and the highest
+  rate held;
 - `histograms`, the counts of each latency histogram, to merge runs or to draw them;
 - `environment`: the build, the command line, the system, the CPU and the workers' cores.
 
@@ -450,7 +478,8 @@ them comes first each second, as `  1 s  connecting  0 of 32 connections ready`.
 
 | Flag | Meaning |
 | --- | --- |
-| `-r`, `--rate <rate>` | Requests a second, for all workers together. |
+| `-r`, `--rate <rate>` | Requests a second, for all workers together. A list of rising rates, 32 at most, is a ladder. |
+| `--bound <percentile>=<time>` | Stop a ladder after the first step that does not hold: `p99=10ms`. |
 | `-d`, `--duration <time>` | The time of the plan, a day at most. |
 | `-c`, `--connections <n>` | The connections, 1,024 at most. |
 | `-s`, `--streams <n>` | Requests in flight on each connection, 16 at most. |

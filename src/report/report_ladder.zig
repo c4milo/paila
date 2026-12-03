@@ -1,0 +1,177 @@
+//! A ladder's parts of the output (docs/design.md §11, decision 34): the JSON's `ladder`, the step
+//! of each row of `perSecond`, and the table of the steps in the text and in a terminal.
+const std = @import("std");
+const assert = std.debug.assert;
+const verdict = @import("verdict");
+const constants = @import("constants.zig");
+const format = @import("report_format.zig");
+const paint = @import("report_paint.zig");
+const report = @import("report.zig");
+
+const Writer = std.Io.Writer;
+const Result = report.Result;
+const Ladder = report.Ladder;
+const LadderStep = report.LadderStep;
+const Color = constants.Color;
+
+/// The JSON's `ladder`: `null` for a run of one rate.
+pub fn json(ladder: ?*const Ladder, writer: *Writer) Writer.Error!void {
+    const held = ladder orelse return writer.writeAll("    \"ladder\": null,\n");
+    try writer.writeAll("    \"ladder\": {\n      \"bound\": ");
+    if (held.bound) |bound| {
+        try writer.print("{{ \"percentile\": \"{s}\", \"seconds\": ", .{bound.percentile});
+        try format.seconds(writer, bound.ns);
+        try writer.writeAll(" }");
+    } else try writer.writeAll("null");
+    try writer.print(",\n      \"reported\": {d}, \"highestHeld\": ", .{held.steps[held.reported].rate});
+    if (held.highest_held) |index| try writer.print("{d}", .{held.steps[index].rate}) else try writer.writeAll("null");
+    try writer.writeAll(", \"stoppedBy\": ");
+    if (held.stopped_by) |name| try writer.print("\"{s}\"", .{name}) else try writer.writeAll("null");
+    try writer.writeAll(",\n      \"steps\": [");
+    for (held.steps, 0..) |*step, index| {
+        try writer.writeAll(if (index == 0) "\n        " else ",\n        ");
+        try json_step(step, writer);
+    }
+    try writer.writeAll("\n      ]\n    },\n");
+}
+
+fn json_step(step: *const LadderStep, writer: *Writer) Writer.Error!void {
+    try writer.print("{{ \"rate\": {d}, \"seconds\": {d}, \"held\": ", .{ step.rate, step.seconds });
+    if (step.verdict) |judged| try writer.print("{}", .{judged == .held}) else try writer.writeAll("null");
+    const reached = step.reached_milli();
+    try writer.print(", \"requestsPerSec\": {d}.{d:0>3}, ", .{ reached / constants.per_mille, reached % constants.per_mille });
+    const requests = &step.requests;
+    try writer.print("\"requests\": {{ \"planned\": {d}, \"answered\": {d}, \"failed\": {d}, \"refused\": {d}, \"unanswered\": {d}, \"queued\": {d} }}, ", .{
+        requests.planned, requests.answered, requests.failed, requests.refused, requests.unanswered, requests.queued,
+    });
+    try writer.print("\"statusUnder400\": {}, \"latencyPercentiles\": {{ \"p50\": ", .{step.statuses_under_max});
+    try format.seconds(writer, step.latency_p50_ns);
+    try writer.writeAll(", \"p99\": ");
+    try format.seconds(writer, step.latency_p99_ns);
+    try writer.writeAll(", \"p99.9\": ");
+    try format.seconds(writer, step.latency_p99_9_ns);
+    try writer.print(" }}, \"limit\": \"{s}\", \"drainSeconds\": ", .{step.limit.text()});
+    try format.seconds(writer, step.drain_ns);
+    try writer.writeAll(" }");
+}
+
+/// What a row of `perSecond` belongs to: its step, from 0, its second in the step, from 1, and
+/// whether it is a second of the warm-up.
+pub const RowPlace = struct { step: usize, second: usize, warmup: bool };
+
+/// Walks the rows of `perSecond` in order, and names the place of each.
+pub const Rows = struct {
+    ladder: ?*const Ladder,
+    /// The warm-up of a run of one rate.
+    warmup_seconds: u32,
+    step: usize = 0,
+    /// The index of the step's first row.
+    first: usize = 0,
+
+    pub fn init(result: *const Result) Rows {
+        return .{ .ladder = if (result.ladder) |*ladder| ladder else null, .warmup_seconds = result.warmup_seconds };
+    }
+
+    /// The place of row `index`, which follows the row the last call named.
+    pub fn place(rows: *Rows, index: usize) RowPlace {
+        const ladder = rows.ladder orelse return .{ .step = 0, .second = index + 1, .warmup = index < rows.warmup_seconds };
+        assert(index >= rows.first);
+        if (index - rows.first == ladder.rows(rows.step)) {
+            rows.step += 1;
+            rows.first = index;
+        }
+        assert(rows.step < ladder.steps.len and index - rows.first < ladder.rows(rows.step));
+        const second = index - rows.first;
+        return .{ .step = rows.step, .second = second + 1, .warmup = second < ladder.steps[rows.step].warmup_seconds };
+    }
+};
+
+/// The table of the steps, under the rates, in the text (`painted` false) and in a terminal: a
+/// row for each step, and a line that names the highest rate held under the bound.
+pub fn table(result: *const Result, painted: bool, writer: *Writer) Writer.Error!void {
+    const ladder = &(result.ladder orelse return);
+    // The text puts a blank line before the table, and a terminal one after it, as each does
+    // after its rates.
+    if (!painted) try writer.writeAll("\n");
+    try label(writer, "ladder", painted);
+    try dim(writer, painted, true);
+    const names = [_][]const u8{ "rate", "reached", "p50", "p99", "p99.9" };
+    for (names, 0..) |name, index| try cell(writer, name, index + 1 == names.len and ladder.bound == null);
+    if (ladder.bound != null) try writer.writeAll("held");
+    try dim(writer, painted, false);
+    try writer.writeAll("\n");
+    for (ladder.steps, 0..) |*step, index| try step_row(step, index == ladder.reported, painted, writer);
+    if (ladder.bound) |bound| try highest(ladder, &bound, painted, writer);
+    if (painted) try writer.writeAll("\n");
+}
+
+fn step_row(step: *const LadderStep, reported: bool, painted: bool, writer: *Writer) Writer.Error!void {
+    try paint.spaces(writer, constants.indent_columns + constants.label_columns);
+    var room: [constants.number_bytes_max]u8 = undefined;
+    // The step that the other numbers describe is bold.
+    if (painted and reported) try writer.writeAll(paint.bold_on);
+    try padded(writer, paint.text_of(&room, format.count, step.rate));
+    if (painted and reported) try writer.writeAll(paint.reset);
+    try padded(writer, paint.text_of(&room, format.count, step.reached_milli() / constants.per_mille));
+    const latencies = [_]u64{ step.latency_p50_ns, step.latency_p99_ns, step.latency_p99_9_ns };
+    for (latencies, 0..) |value_ns, index| {
+        try cell(writer, paint.text_of(&room, format.duration, value_ns), index + 1 == latencies.len and step.verdict == null);
+    }
+    if (step.verdict) |judged| try held_cell(judged, painted, writer);
+    try writer.writeAll("\n");
+}
+
+/// `yes` for a step that held, or `no` and the rule it broke.
+fn held_cell(judged: verdict.StepVerdict, painted: bool, writer: *Writer) Writer.Error!void {
+    const held = judged == .held;
+    if (painted) try paint.color(writer, if (held) .green else .red);
+    try writer.writeAll(if (held) "yes" else "no: ");
+    if (!held) try writer.writeAll(judged.text());
+    if (painted) try writer.writeAll(paint.reset);
+}
+
+/// The highest rate that held under the bound: a floor, with ≥, when the tool stopped the ladder.
+fn highest(ladder: *const Ladder, bound: *const report.Bound, painted: bool, writer: *Writer) Writer.Error!void {
+    try label(writer, "highest", painted);
+    const tool = if (ladder.stopped_by) |name| std.mem.eql(u8, name, verdict.StepVerdict.tool.text()) else false;
+    if (ladder.highest_held) |index| {
+        if (painted) try writer.writeAll(paint.bold_on);
+        if (tool) try writer.writeAll("≥ ");
+        try format.count(writer, ladder.steps[index].rate);
+        try writer.writeAll(" req/s");
+        if (painted) try writer.writeAll(paint.reset);
+        try writer.writeAll(" held");
+    } else try writer.writeAll("no step held");
+    try writer.print(" with {s} under ", .{bound.percentile});
+    try format.duration(writer, bound.ns);
+    if (tool) {
+        try writer.writeAll(": the tool was the limit at ");
+        try format.count(writer, ladder.steps[ladder.steps.len - 1].rate);
+        try writer.writeAll(" req/s");
+    }
+    try writer.writeAll("\n");
+}
+
+fn label(writer: *Writer, text: []const u8, painted: bool) Writer.Error!void {
+    if (painted) return paint.label(writer, text);
+    try paint.spaces(writer, constants.indent_columns);
+    try writer.writeAll(text);
+    try paint.spaces(writer, constants.label_columns -| paint.columns(text));
+}
+
+fn dim(writer: *Writer, painted: bool, on: bool) Writer.Error!void {
+    if (!painted) return;
+    if (on) try paint.color(writer, .dim) else try writer.writeAll(paint.reset);
+}
+
+/// `value`, and the spaces to `value_columns` when a column follows it.
+fn cell(writer: *Writer, value: []const u8, last: bool) Writer.Error!void {
+    if (last) return writer.writeAll(value);
+    try padded(writer, value);
+}
+
+/// `value` and the spaces to `value_columns`.
+fn padded(writer: *Writer, value: []const u8) Writer.Error!void {
+    try writer.writeAll(value);
+    try paint.spaces(writer, constants.value_columns -| paint.columns(value));
+}

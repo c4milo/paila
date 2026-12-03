@@ -3,6 +3,7 @@
 //! and the progress line. Each writer takes a `Result` that the main thread filled, and writes
 //! through a `*std.Io.Writer`. The module measures nothing and allocates nothing.
 const std = @import("std");
+const assert = std.debug.assert;
 const histogram = @import("histogram");
 const verdict = @import("verdict");
 
@@ -16,6 +17,7 @@ const files = struct {
     pub const report_terminal = @import("report_terminal.zig");
     pub const report_grpc = @import("report_grpc.zig");
     pub const report_help = @import("report_help.zig");
+    pub const report_ladder = @import("report_ladder.zig");
 };
 
 /// How the planned requests of a run ended (docs/design.md §2).
@@ -40,6 +42,64 @@ pub const StatusCount = struct { status: u16, count: u64 };
 /// The requests that ended with no response for one named cause.
 pub const ErrorCount = struct { name: []const u8, count: u64 };
 
+/// How the planned requests of one step of a ladder ended (decision 34).
+pub const StepRequests = struct {
+    planned: u64,
+    answered: u64,
+    failed: u64,
+    refused: u64,
+    unanswered: u64,
+    queued: u64,
+};
+
+/// One step of a ladder, as the output writes it (decision 34).
+pub const LadderStep = struct {
+    rate: u64,
+    seconds: u32,
+    /// The step's warm-up: the first step's alone has one.
+    warmup_seconds: u32,
+    /// Whether the step held under the bound, or the rule it broke; null with no bound.
+    verdict: ?verdict.StepVerdict,
+    requests: StepRequests,
+    /// From the step's first measured instant to its plan's end or its last response.
+    total_ns: u64,
+    /// No response had a status past `ladder_status_max`.
+    statuses_under_max: bool,
+    latency_p50_ns: u64,
+    latency_p99_ns: u64,
+    latency_p99_9_ns: u64,
+    limit: verdict.Limit,
+    /// The time from the step's last planned instant to its drain's end.
+    drain_ns: u64,
+
+    /// The requests that ended in a second of the step's time, as oha counts its rate, in
+    /// thousandths.
+    pub fn reached_milli(step: *const LadderStep) u64 {
+        assert(step.total_ns > 0);
+        const ended = step.requests.answered + step.requests.failed;
+        return @intCast(@as(u128, ended) * constants.ns_per_s * constants.per_mille / step.total_ns);
+    }
+};
+
+/// `--bound`: a percentile's name, as `p99`, and a time (decision 34).
+pub const Bound = struct { percentile: []const u8, ns: u64 };
+
+/// The steps of a ladder that ran (decision 34): the step that the run's other members describe,
+/// the highest step that held, and why the ladder stopped. With no bound, the last two are null.
+pub const Ladder = struct {
+    bound: ?Bound,
+    steps: []const LadderStep,
+    reported: u32,
+    highest_held: ?u32,
+    stopped_by: ?[]const u8,
+
+    /// The rows of `perSecond` that step `index` holds: its warm-up's and its plan's.
+    pub fn rows(ladder: *const Ladder, index: usize) usize {
+        const step = &ladder.steps[index];
+        return step.warmup_seconds + step.seconds;
+    }
+};
+
 /// One run, as the main thread adds it up from its workers.
 pub const Result = struct {
     version: []const u8,
@@ -53,6 +113,9 @@ pub const Result = struct {
     streams: u16,
     /// Where the planned instants were (decision 25).
     pattern: Pattern,
+    /// The steps of a ladder, or null for a run of one rate (decision 34). The other members
+    /// describe the step that `ladder.reported` names, but `per_second`.
+    ladder: ?Ladder = null,
     /// The timeout of a request, or null (decision 26), and the connections that the clients
     /// opened in the preamble and after it.
     timeout_ns: ?u64,
@@ -70,7 +133,8 @@ pub const Result = struct {
     /// The warm-up before the measured seconds, and how its requests ended (decision 23).
     warmup_seconds: u32,
     warmup: Counts,
-    /// One row for each second of the plan, the warm-up's first.
+    /// One row for each second of the plan, the warm-up's first. A ladder's rows are those of
+    /// each step that ran, one step after another.
     per_second: []const Second,
     /// From the start of the measured seconds to the plan's end or the last response, whichever
     /// is later, and the time of the measured seconds alone.

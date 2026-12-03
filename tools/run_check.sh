@@ -19,6 +19,9 @@ readonly stall_server="$2"
 readonly protocol="$3"
 readonly here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 readonly check="$here/run_check.py"
+# The ladder runs (decision 34), which read this script's functions and variables.
+# shellcheck source=run_check_ladder.sh
+source "$here/run_check_ladder.sh"
 readonly identity="$here/testdata/tls/identity"
 # The requests the script waits for, 0.1 s apart, before it gives up on a server.
 readonly ready_tries=100
@@ -440,6 +443,7 @@ python3 "$check" warmed "$scratch/warmed.json" 2000 1000
 posted_runs
 grpc_runs
 pattern_runs
+ladder_runs
 if [ "$over_tls" = 1 ]; then trust_runs; else cleartext_runs; fi
 # The most requests of a connection: 16 at once on each of 4, streams of h2 or a pipeline of h11.
 run -r 4000 -d 1s -c 4 -s "$streams_max" --format json "$origin:$port/ok" >"$scratch/wide.json"

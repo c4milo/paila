@@ -34,7 +34,8 @@ tool is the limit, its output says so.
 In scope for version one:
 
 - Requests on a plan, open loop, over h11, h2 in cleartext, h2 over TLS 1.3 and h3: at a fixed
-  rate, or in a pattern of decision 25, which step 11d brought into scope. Each
+  rate, in a pattern of decision 25, which step 11d brought into scope, or in a ladder of rates
+  on the same connections, which step 12 brought into scope (decision 34). Each
   is a GET, or carries the method, the headers and the body of the command line (step 11c).
 - The flags and the JSON fields that colibri's `bench/run_latency.sh` and
   `bench/report_latency.py` use.
@@ -312,7 +313,8 @@ paila [flags] [<url>]
 
 | Flag | Meaning |
 | --- | --- |
-| `-r`, `--rate <rate>` | The requests a second, for all workers together: a whole number, with `k` or `M` for thousands or millions. Required, but with bursts. |
+| `-r`, `--rate <rate>[,<rate>...]` | The requests a second, for all workers together: a whole number, with `k` or `M` for thousands or millions. Required, but with bursts. A list of 2 to 32 rates, each higher than the one before, makes a ladder: one step a rate, each `-d` seconds, on the same connections (decision 34). |
+| `--bound <percentile>=<time>` | Stops a ladder after the first step that does not hold: the percentile is `p50`, `p90`, `p99` or `p99.9` of the step's latency, and the time is from `1us` to `60s`, as `p99=10ms`. Only with a ladder (decision 34). |
 | `-d`, `--duration <time>` | The time of the plan: whole seconds, a day at most. Required. |
 | `--warmup <time>` | Seconds before them, at the same rate. Their requests count in the warm-up and in their rows alone (decision 23). 600 at most. |
 | `--bursts <n>/<time>` | `n` requests at one instant, each `time`: `n` from 1 to 100,000, and `time` from `100us` to `1h`, as `100/250ms`. No `-r` beside it (decision 25). |
@@ -343,6 +345,12 @@ paila [flags] [<url>]
 
 - With no `--http-version`, the tool speaks h11. `--http-version 2` is h2: prior knowledge for
   `http`, and ALPN `h2` for `https`.
+- **A ladder (decision 34).** Each step runs on the connections of the preamble, after the drain
+  of the step before it. A step holds when each of its planned requests got a response with a
+  status under 400, it reached 95% of its rate, the bound's percentile of its latency is at most
+  the bound, and the verdict does not name the tool. `--warmup` runs once, at the first rate. A
+  ladder takes no `--bursts` and no `--ramp-to`, and `--arrivals random` draws each step's gaps
+  from `--seed` at the step's rate. The seconds of the steps together are a day at most.
 - **Names (decision 30).** paila keeps one flag for each thing, with names of its own. A short
   letter says its word: `-r` rate, `-d` duration, `-c` connections, `-s` streams and `-t`
   timeout. `-X` and `-H` are curl's. The other flags are long names alone.
@@ -425,6 +433,7 @@ units, and `bench/report_latency.py` reads them unchanged:
     "connections": 8,
     "streams": 64,
     "pattern": { "name": "even" },
+    "ladder": null,
     "timeout": null,
     "connectionsOpened": { "atStart": 8, "afterStart": 0 },
     "method": "GET",
@@ -505,6 +514,32 @@ exact bytes of one fixed result: each time has nine digits after the point.
 - `pattern` names the plan's pattern, with what sets it: `burstRequests` and `burstPeriod`,
   `rateStart` and `rateEnd`, or `seed` (decision 25). `rate` is the first rate of a ramp, and
   the rate that bursts make.
+- `ladder` is `null` for a run of one rate. For a ladder (decision 34), oha's members and each
+  member of `paila` but `ladder` and `perSecond` describe one step: the highest step that held,
+  or the first step when none held. `rate` and `seconds` are that step's. `ladder` holds the
+  bound, that step's rate as `reported`, the highest rate held, why the ladder stopped, and one
+  entry for each step that ran:
+
+  ```json
+  "ladder": {
+    "bound": { "percentile": "p99", "seconds": 0.010 },
+    "reported": 20000, "highestHeld": 20000, "stoppedBy": "bound",
+    "steps": [
+      { "rate": 10000, "seconds": 5, "held": true, "requestsPerSec": 9999.8,
+        "requests": { "planned": 50000, "answered": 50000, "failed": 0, "refused": 0,
+                      "unanswered": 0, "queued": 0 },
+        "statusUnder400": true,
+        "latencyPercentiles": { "p50": 0.000101, "p99": 0.000310, "p99.9": 0.000871 },
+        "limit": "none", "drainSeconds": 0.0021 }
+    ]
+  }
+  ```
+
+  `stoppedBy` is `bound` when a step's percentile passed the bound, `requests` when a step had
+  a request with no response or a status of 400 or more, or reached less than 95% of its rate,
+  `tool` when the verdict named the tool, and `last` when each step held. With no `--bound`,
+  `bound`, `highestHeld`, `stoppedBy` and each `held` are `null`, and `reported` is the first
+  step's rate. Each row of `perSecond` names its `step`, from 0, and a run of one rate writes 0.
 - `timeout` is the timeout of `-t` in seconds, or `null`. `connectionsOpened` counts the
   connections that the clients opened in the preamble, and after it when a server closed one
   (decision 26).
@@ -576,6 +611,11 @@ paila 0.0.0 (ReleaseSafe): h2, 4 connections of 4 streams, 2 workers, io_uring
   answered.
 - A build with no `-Drelease` adds a `build` line under `machine`, and names its mode in the
   first line.
+- A ladder (decision 34) adds a `ladder` table under `offered`: a row for each step that ran,
+  with its rate, the rate reached, the p50, the p99 and the p99.9 of its latency, and whether it
+  held. A line under it names the highest rate held under the bound, with `≥` when the tool
+  stopped the ladder, or says that no step held. The other lines describe the step that
+  `reported` names.
 
 In a terminal the same numbers come in color, laid out for a person (decision 29): the name in a
 badge, each end of a request in its color, the percentiles in one table in a rounded box, the
@@ -657,6 +697,10 @@ owner accepted the values below on 2026-12-01.
 | `warmup_seconds_max` | 600 | The seconds of a warm-up. |
 | `headers_max` | 16 | The headers of `-H` and `--content-type`. |
 | `burst_requests_max` | 100,000 | The requests of one burst. |
+| `ladder_steps_max` | 32 | The rates of one ladder (decision 34). |
+| `bound_ns_min`, `bound_ns_max` | 1 µs, 60 s | The time of `--bound`: the range of the histogram. |
+| `ladder_reached_share_min` | 0.95 | The share of its rate that a step of a ladder reaches to hold. |
+| `ladder_status_max` | 399 | The greatest status of a response in a step that holds. |
 | `burst_period_ns_min`, `burst_period_ns_max` | 100 µs, 1 h | The time between two bursts. |
 | `header_name_bytes_max` | 64 | One header's name. |
 | `method_bytes_max` | 32 | The method. |
@@ -1258,6 +1302,24 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
     that passes no counts, workers never told of `--grpc`, and a warm-up's calls counted. The
     last was NOT CAUGHT until a gRPC run of the check took a warm-up. A loop that refused each
     byte that is no digit was NOT CAUGHT, since the parse refuses those bytes too: it is gone.
+- **Step 12, a ladder of rates on kept connections (decision 34).** The owner asked for it on
+  2026-12-03. `-r` takes a list of rates, each step runs on the connections of the preamble, and
+  `--bound` stops the ladder at the first step that does not hold.
+  **Check:**
+  - The unit tests of `arguments`: a list of rates and its limits; a list that does not rise; a
+    list beside `--bursts` or `--ramp-to`; `--bound` with no list; each percentile, and each
+    time at its limits.
+  - The unit tests of `verdict`: each rule of a step that holds, alone and at its edge, such as
+    95% of the rate reached and the percentile at the bound.
+  - The unit tests of `report`: the JSON's `ladder`, the step that oha's members describe, and
+    the text's table, against fixed results.
+  - A protocol check over each protocol: `stall_server` gains `GET /slow`, which holds the
+    loop's thread for 200 µs a request, so one server core answers 5,000 req/s at most. A run of
+    `-r 1k,2k,8k,16k --bound p99=10ms` must hold 1k and 2k, stop at 8k with `stoppedBy`
+    `bound`, and plan no request at 16k. Each connection must stay open: its
+    `connectionsOpened.afterStart` is 0. A run with no `--bound` must run each step.
+  - colibri's `bench/run_latency_paila.sh` can then run one paila for each server and protocol
+    in place of one for each rate. That change is colibri's, after a paila release.
 
 ## 14. The checks the tool must pass
 

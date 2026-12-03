@@ -42,6 +42,7 @@ recall. A recalled fact was not checked in this work.
 | [31](#decision-31) | `--grpc` sends gRPC calls and counts each gRPC status | ruled 2026-12-02 |
 | [32](#decision-32) | A run in a terminal shows its progress unless asked not to | ruled 2026-12-02 |
 | [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
+| [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03 |
 
 ## Decision 1
 
@@ -1024,3 +1025,69 @@ The alternatives refused:
 - **An error for no argument, with exit status 2.** It tells a person what is missing, and not
   what the tool does or how to call it.
 - **A help in color everywhere.** A pipe or a file would hold escape codes.
+
+## Decision 34
+
+**A run takes a ladder of rates on the connections that its preamble opened, and a bound stops
+it.** colibri's `bench/run_latency.sh` measures each server's highest rate whose p99 stays under
+10 ms. It runs one load tool for each rate, 2,000 to 320,000 req/s, so each rate opens its
+connections again. connect-zig's load climbs its rates on 516 connections that stay open across
+the climb, for the same reason (its decision 44). The owner asked for the ladder on 2026-12-03,
+and ruled its four open parts the same day.
+
+1. **`-r` takes a list of rates**, each higher than the one before: `-r 10k,20k,40k,80k`. Each
+   rate is one step of `-d` seconds. A list of one rate is a run as before.
+2. **Each step runs on the connections of the preamble.** The tool does not open them again,
+   and does not run the preamble again. A connection that a server closes connects again, as
+   decision 26 counts it.
+3. **Each step's plan starts at its own instant**, as the first plan does (design §5). Request
+   `i` of step `k` is planned at `start_k + i * 10^9 / rate_k`. No event of a run moves an
+   instant.
+4. **Between two steps the tool waits for each request in flight**, as at a plan's end (decision
+   10), up to 5 s. The main thread then adds each worker's counts, judges the step, and starts
+   the next step or stops.
+5. **`--bound p99=10ms` judges each step**, and the ladder stops after the first step that does
+   not hold. The percentile is `p50`, `p90`, `p99` or `p99.9`. With no `--bound` each step
+   runs, and the output judges none.
+6. **A step holds** when each of these is true. They are the rule `sustained` of colibri's
+   `bench/report_latency.py`, but for the statuses:
+   - Each planned request of the step got a response: none failed, was refused or got none.
+   - Each response's status is under 400. colibri's report asks for 200 alone, which suits its
+     routes and not each server. The owner ruled it.
+   - The step reached 95% of its rate: its answered requests divided by its time.
+   - The bound's percentile of the step's latency, counted from each planned instant, is at most
+     the bound.
+   - The verdict of design §9 does not name the tool.
+7. **When the verdict names the tool, the ladder stops**, and the output says so. The highest
+   step that held is then a floor, which colibri's report marks with ≥.
+8. **oha's members describe the highest step that held**, or the first step when none held. So a
+   reader of oha's members, as `bench/report_latency.py` is, reads a load the server held. The
+   owner ruled it.
+9. **`--warmup` runs once**, at the first rate, before the first step.
+10. **A ladder holds 32 steps at most**, `ladder_steps_max`. colibri's ladder has 9 rates, and 24
+    steps hold each power of two from 1 req/s to `rate_max`. The owner ruled it.
+
+The alternatives refused:
+
+- **One run for each rate, as before.** It needs no change to the tool. Each rate opens its
+  connections again, runs a preamble, and over TLS runs each handshake again. So the load at
+  each rate holds the cost of a new process and of new connections.
+- **A search that halves the interval between the last rate held and the first rate refused.**
+  It finds a rate to a set precision in fewer steps. A step after a refused one follows an
+  overload, which a server may not leave at once, and the order of the steps depends on the
+  answers. The list gives the precision that the caller asks for, in an order that the command
+  line fixes.
+- **A ramp, `--ramp-to`, read second by second.** It is one plan, and it exists (decision 25).
+  The rate moves inside each second, so no second measures one rate. A row of `perSecond` holds
+  a mean and a maximum, and no percentile.
+- **A geometric ladder, as `-r 10k --step 2 --rate-max 320k`.** It is shorter to type. The list
+  names each rate, and colibri's ladder is not geometric: 2,000, 5,000, 10,000, 20,000, 40,000,
+  60,000, 80,000, 160,000 and 320,000.
+- **Other forms of the bound**, as `--stop-past p99:10ms`, or `--bound 10ms` beside
+  `--bound-percentile p99`. The owner ruled for one flag that holds both.
+
+Cost: a named limit, `ladder_steps_max`, and the members of the output that design §11 names.
+Each worker holds the rows of one step, and the main thread the rows of the whole ladder: 72
+bytes a second. Between two steps each worker clears its five histograms, 680 KiB, while no
+request is due. The main thread holds the sum of the highest step that held beside the sum of
+the last step: five histograms more.

@@ -4,7 +4,7 @@
 pub const version = "0.1.0";
 
 /// The release of colibri that build.zig.zon pins.
-pub const colibri_version = "0.25.0";
+pub const colibri_version = "0.26.0";
 
 /// The arguments of one command line. The flags of docs/design.md §10 with their values, and
 /// eight pins, are 42.

@@ -1052,11 +1052,14 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
       request waits for the cycle's end ([docs/performance.md](performance.md), "The tool's
       ceiling"). Fewer connections with more streams make a shorter cycle, which question 2
       waits for.
-  - **Check 5: met for the CPU time, and not decided for the lateness.** With and without
-    `--progress lines`, the CPU time a request differs by 3.4 µs at most at each rate. The
-    script's rule says no in 9 of 36 rows on the first runner and 28 of 36 on the second. On the
-    second, each load's rounds spread by less than a microsecond, and its p99.9 lateness moves by
-    1 to 10 µs in 26 rows. That is less than the two runners differ by on one load.
+  - **Check 5: met, by the owner's ruling of 2026-12-03.** With and without `--progress lines`,
+    the CPU time a request differs by 3.4 µs at most at each rate. The script's rule says no in
+    9 of 36 rows on the first runner and 28 of 36 on the second. On the second, each load's
+    rounds spread by less than a microsecond, and its p99.9 lateness moves by 1 to 10 µs in 26
+    rows. That is less than the two runners differ by on one load. The owner ruled that such a
+    move is no cost that the check can measure.
+  - **Step 10 is met**, on 2026-12-03: checks 3, 4 and 5 hold under the owner's rulings of that
+    day. The tag `v0.1.0` names the first release, which holds this entry.
 
 - **Step 11, the review of the command line.** The owner asked for a review on 2026-12-02, and
   for each of its 14 findings. Each part below is one commit.
@@ -1283,7 +1286,8 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
    is no part of the check, since decision 28 fills it with polls.
 5. **`--progress` costs nothing measurable.** Steps 9 and 10. The same load with and without the
    option, in turns, gives the same send lateness and the same CPU time a request, within the
-   spread of the rounds.
+   spread of the rounds. The owner ruled on 2026-12-03 that a lateness that moves by less than
+   two runners differ by on one load is the same.
 
 ## 15. Risks, and what is measured and not assumed
 

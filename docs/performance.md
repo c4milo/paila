@@ -105,7 +105,8 @@ tool on cores 2 and 3. Over h2 in cleartext, on 32 connections of 16 streams, on
   each connection's client, so more connections make a longer cycle, and a request waits for the
   cycle's end.
 - The target of a p99.9 under 100 µs is met at no rate on the container, whose own noise is
-  larger. The judge decides it.
+  larger. Step 10 measured it on the judge's runner, against two servers on one port, and set
+  check 4's targets from it ([design §13](design.md#13-build-plan), step 10).
 
 ### One server on one core
 

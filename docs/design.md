@@ -1004,11 +1004,11 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
     directions, so 1.6 is less than one datagram each way. oha sends fewer datagrams a request and
     does not reach that limit. colibri's issue [#174](https://github.com/c4milo/colibri/issues/174)
     holds a profile of that cost.
-  - **Check 4: not met.** The ceiling is 80,000 req/s over h11, 160,000 over h2 and over TLS, and
-    60,000 over h3 on the second runner, and 40,000, 80,000, 60,000 and 20,000 on the first. The
-    targets are 160,000, 320,000, 320,000 and 160,000. On the first runner the tool's own p99.9
-    lateness at 2,000 req/s is 1.6 to 2.7 ms, and 16 to 52 µs on the second, so the machine set
-    much of that gap. Each worker's CPU share is 1.00 from 10,000 req/s, 5,000 a worker, as
+  - **Check 4 in this run: not met.** The ceiling is 80,000 req/s over h11, 160,000 over h2 and over
+    TLS, and 60,000 over h3 on the second runner, and 40,000, 80,000, 60,000 and 20,000 on the
+    first. The targets were 160,000, 320,000, 320,000 and 160,000. On the first runner the tool's own
+    p99.9 lateness at 2,000 req/s is 1.6 to 2.7 ms, and 16 to 52 µs on the second, so the machine
+    set much of that gap. Each worker's CPU share is 1.00 from 10,000 req/s, 5,000 a worker, as
     decision 28 says, so the CPU part of check 4 measures the polls and not a limit.
   - **The owner's rulings of 2026-12-03.** Check 3 is met: its text admits a difference that the
     entry explains, and each difference above has a measured cause. Check 4 is measured again,
@@ -1027,8 +1027,31 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
     2 and 3 with the shapes of step 10, at 14 rates from 20,000 to 400,000 req/s, in 3 rounds of
     5 s. `bench/ceiling_ladder_report.py` applies check 4's rule of colibri's
     `bench/report_latency_paila.py`, and gives the servers' cores busy beside it. The workflow
-    `Ceiling` runs both on two `ubuntu-24.04-arm` runners, as colibri's judge does. The result
-    is in progress.
+    `Ceiling` runs both on two `ubuntu-24.04-arm` runners, as colibri's judge does.
+  - **Check 4: met against the targets of this run.** Run
+    [47044015437](https://github.com/c4milo/paila/actions/runs/47044015437) at `8337944`, on both
+    runners, each a Neoverse N2. No server set a limit: each server's core was busy 0.90 of the
+    time at most. The ceiling, in req/s, on the first runner and on the second:
+
+    | Protocol | First runner | Second runner | Target before | Target now |
+    | --- | ---: | ---: | ---: | ---: |
+    | h11 | 80,000 | 100,000 | 160,000 | 80,000 |
+    | h2 | 120,000 | 140,000 | 320,000 | 120,000 |
+    | h2-tls | 120,000 | 120,000 | 320,000 | 120,000 |
+    | h3 | 40,000 | 40,000 | 160,000 | 40,000 |
+
+    - The owner ruled on 2026-12-03 that the targets become this run's ceilings. Each target is
+      the lower runner's.
+    - Over h2, h2 over TLS and h3 the tool sent 99.97% of the plan or more at each rate to
+      400,000 req/s. Past the ceiling its sends leave late: the p99.9 lateness was 300 to 430 µs
+      over h2 and over TLS, and 700 µs to 1.2 ms over h3.
+    - Over h11 the tool reached 185,000 to 200,000 req/s at most. Each of its 128 connections
+      holds one request, and the waited share was 0.999 there, so the connections' round trips
+      set that rate.
+    - The lateness has a known cause: a worker's cycle turns each connection's client, and a
+      request waits for the cycle's end ([docs/performance.md](performance.md), "The tool's
+      ceiling"). Fewer connections with more streams make a shorter cycle, which question 2
+      waits for.
   - **Check 5: met for the CPU time, and not decided for the lateness.** With and without
     `--progress lines`, the CPU time a request differs by 3.4 µs at most at each rate. The
     script's rule says no in 9 of 36 rows on the first runner and 28 of 36 on the second. On the
@@ -1251,17 +1274,21 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
    - oha's stops at 65,536 and 131,072 requests are in its p99.9, and not in its p99.
    - oha aborts the requests in flight at the deadline. The tool waits for them.
    - oha's own time for each request is in its p50. The send lateness says what the tool's is.
-4. **Its ceiling.** Step 10. Over each protocol, the highest rate at which the p99.9 send
-   lateness stays under 100 µs and each worker's CPU share stays under 0.9, with the run that
-   measured it. The targets on 2 of the judge's cores: 320,000 req/s over h2 and h2 over TLS,
-   and 160,000 over h3 and h11.
+4. **Its ceiling.** Step 10. Over each protocol, the highest rate at which the tool reaches 95%
+   of the rate in each round, the median p99.9 of its send lateness stays under 100 µs, and the
+   tool names itself the limit in no more than half the rounds, with the run that measured it.
+   The targets on 2 of the judge's cores: 120,000 req/s over h2 and h2 over TLS, 80,000 over
+   h11, and 40,000 over h3. The owner set them on 2026-12-03 from step 10's second run, where
+   two servers shared one port. The first targets were 320,000 and 160,000. A worker's CPU share
+   is no part of the check, since decision 28 fills it with polls.
 5. **`--progress` costs nothing measurable.** Steps 9 and 10. The same load with and without the
    option, in turns, gives the same send lateness and the same CPU time a request, within the
    spread of the rounds.
 
 ## 15. Risks, and what is measured and not assumed
 
-- **The targets are priors.** At 320,000 req/s on 2 workers, a worker has 6.25 µs for each
+- **The first targets were priors.** Step 10 measured lower ceilings, and the owner set the
+  targets to them (§14, check 4). At 320,000 req/s on 2 workers, a worker has 6.25 µs for each
   request, in user space and in the kernel. colibri's server takes 1.5 µs a request over h2 and
   2.0 µs over TLS on the judge (colibri's README chart). A client that takes twice that fits.
   Step 6 measured it in a container: the tool takes 6.1 µs a request at 320,000 req/s, on both

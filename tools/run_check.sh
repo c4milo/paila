@@ -369,9 +369,10 @@ cleartext_runs() {
   run --urls "$scratch/two.txt" -r 1000 -d 1s "${shape[@]}" --format json >"$scratch/two.json"
   python3 "$check" halves "$scratch/two.json" 1000 404
   # A rate far past one request at a time: the queue fills and refuses, and the drain ends with
-  # requests left. Each one has its cause, and INV-1 holds.
+  # requests left. Each one has its cause, and INV-1 holds. `/slow` holds the server for each
+  # request, so the drain cannot answer the full queue however fast the tool is.
   window 1
-  run -r 2000000 -d 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/overload.json"
+  run -r 2000000 -d 1s "${shape[@]}" --format json "$origin:$port/slow" >"$scratch/overload.json"
   python3 "$check" overload "$scratch/overload.json" 2000000 1
   # A route the server does not have answers 404: each request ends answered, with that status.
   window 2

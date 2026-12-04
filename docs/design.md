@@ -823,8 +823,8 @@ must fail. A commit's body reports each mutation as `CAUGHT` or `NOT CAUGHT`.
       the flags that `bench/run_latency.sh` passes and `--progress`.
     - 64 connections and 64 workers asked: one worker a core at most runs.
     - Two URLs asked in turn: half of the responses have each status.
-    - A rate far past one connection: the queue refuses, the drain ends with requests left,
-      and each has its cause.
+    - A rate far past one connection, on `/slow`: the queue refuses, the drain ends with
+      requests left, and each has its cause.
     - A port with no server: the plan does not start, and the exit status is 1.
     - A server that ends in the middle of a run: each request after it has a named cause.
     - Check 2: under 2,000 req/s on 2 connections, a server that stops for 50 ms once a

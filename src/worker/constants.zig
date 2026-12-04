@@ -16,8 +16,9 @@ pub const connections_max: u32 = 1_024;
 pub const streams_max: u16 = 100;
 
 /// The requests that the client of each connection holds in a run whose `-s` is this or less
-/// (decision 2 as amended on 2026-12-04). colibri's client reads each of its slots on each event
-/// it gives, so a client of `streams_max` takes about six times the CPU of one of 16 at any `-s`.
+/// (decision 2 as amended on 2026-12-04). Before colibri v0.26.3, colibri's client read each of
+/// its slots on each event, so a client of `streams_max` took about six times the CPU of one of 16.
+/// From v0.26.3 the two take about the same CPU, and a narrow client maps less memory.
 pub const narrow_streams_max: u16 = 16;
 
 /// The requests one h11 connection holds at once: the depth of colibri's pipeline,

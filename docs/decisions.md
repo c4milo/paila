@@ -163,6 +163,13 @@ The alternatives:
 - **A colibri client whose scans read only the slots in use.** It is colibri's change, and paila
   waits for a release. It is the better fix for each `-s`, and an issue on colibri asks for it.
 
+colibri v0.26.3 made that change on 2026-12-04
+([colibri#175](https://github.com/c4milo/colibri/issues/175)): each walk of a client's slots
+stops at the last one held. paila 0.3.2 imports it. Under callgrind at 1,000 req/s, a request
+took about two thirds fewer instructions with clients of 100 and about a third fewer with clients
+of 16. A client of 100 now takes within 3% of one of 16. So a run of `-s 17` to `-s 100` no
+longer pays for each slot at each event. The narrow clients still map less memory.
+
 ## Decision 3
 
 **One hosted `colibri.Client` for each connection.** A worker holds its connections as an array

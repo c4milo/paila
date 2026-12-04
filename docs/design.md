@@ -1391,6 +1391,7 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   warm-up ran one step, so the ladder with no bound runs a warm-up now. Against `test-paila`: the
   offset subtracted. Against `test-report`: no causes written, and each CPU share of one more
   second.
+  The tag `v0.3.0` names the release that holds this step.
 
 ## 14. The checks the tool must pass
 

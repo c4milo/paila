@@ -90,10 +90,10 @@ run. The report halts when it does not hold.
 
 ## 3. What the tool takes from colibri and Rotor
 
-The tool imports colibri's one module, `colibri`, from a release by URL and hash: v0.26.1, commit
-`5325fe97`. It imports nothing of colibri's source tree. It depends on stdx at the commit that
+The tool imports colibri's one module, `colibri`, from a release by URL and hash: v0.26.2, commit
+`d03179e8`. It imports nothing of colibri's source tree. It depends on stdx at the commit that
 colibri pins, with the options that colibri passes, so the build holds one stdx. For its own loop
-it depends on Rotor at the commit that colibri v0.26.1 pins, `02004e5`, the Rotor that colibri's
+it depends on Rotor at the commit that colibri v0.26.2 pins, `02004e5`, the Rotor that colibri's
 own hosts run on. It resolves a host name with cocuyo v0.9.1, commit `cac6df3`: the library, and
 its engine over Rotor, into which the build binds that same Rotor (decision 19). As a dependency
 cocuyo fetches nothing else.
@@ -426,7 +426,7 @@ units, and `bench/report_latency.py` reads them unchanged:
   "errorDistribution": {},
   "paila": {
     "version": "0.1.0",
-    "colibri": "0.26.1",
+    "colibri": "0.26.2",
     "backend": "io_uring",
     "protocol": "h2",
     "rate": 40000,
@@ -1442,6 +1442,6 @@ beat.
     line: the verdict reads the send lateness alone, by a share (decision 21). Step 6 showed
     that a worker's CPU share is near 1 well below the tool's top rate.
 11. **A connection closed after each request. Open.** oha's `--disable-keepalive` opens a new
-    connection for each request, which loads a server's handshakes. colibri 0.26.1's hosted
+    connection for each request, which loads a server's handshakes. colibri 0.26.2's hosted
     client gives a program no call that closes one connection, and refuses a `connection`
     header, so the tool cannot ask for it (decision 26). It needs a colibri issue.

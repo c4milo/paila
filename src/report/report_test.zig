@@ -45,7 +45,7 @@ fn fixed_result() report.Result {
     for (0..8) |_| queue_wait.record(1_500_000);
     return .{
         .version = "0.1.0",
-        .colibri_version = "0.26.1",
+        .colibri_version = "0.26.2",
         .backend = "io_uring",
         .protocol = "h2",
         .rate = 200,

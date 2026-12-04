@@ -9,7 +9,7 @@ const ParseError = arguments.ParseError;
 const Options = arguments.Options;
 
 /// The names of the headers that colibri's client writes itself and refuses from a program
-/// (colibri 0.26.1, `client/connection/connection_request.zig`): the authority, the content's
+/// (colibri 0.26.2, `client/connection/connection_request.zig`): the authority, the content's
 /// length, and the fields of one connection (RFC 9113 §8.2.2).
 const reserved_names = [_][]const u8{
     "host", "content-length", "connection", "proxy-connection", "keep-alive", "transfer-encoding", "upgrade", "trailer",

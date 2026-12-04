@@ -1,6 +1,6 @@
 .{
     .name = .paila,
-    .version = "0.3.1",
+    .version = "0.3.2",
     .fingerprint = 0x891027e3551924f,
     .minimum_zig_version = "0.16.0",
     .dependencies = .{

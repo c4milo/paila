@@ -1,7 +1,7 @@
 //! The named numbers of the program (docs/design.md §10 and §12).
 
 /// paila's version, which build.zig.zon states too.
-pub const version = "0.3.1";
+pub const version = "0.3.2";
 
 /// The release of colibri that build.zig.zon pins.
 pub const colibri_version = "0.26.3";

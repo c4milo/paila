@@ -15,11 +15,17 @@ counts. Its report also tells you whether the server or paila itself limited the
 the p99 latency is 41.0 ms. Timed from when each request was sent, as many tools time it, the p99
 is 628 µs, as if the server never stopped.*
 
+The 41.0 ms is the number to expect. 5% of the requests come due inside the stall, and each waits
+for the stall's end. The 1% that wait longest come due in its first 10 ms, so they wait 40 ms or
+more.
+
 - **Latency with every wait in it.** paila plans every request before the run starts. A request
-  that waits for a busy connection still counts its whole wait.
+  that waits for a busy connection still counts its whole wait. Connection setup is not in it:
+  each connection opens before the plan starts.
 - **A verdict on each run.** The report says whether the server or paila was the limit, and the
   numbers behind that answer.
-- **HTTP/1.1, HTTP/2, HTTP/3 and gRPC**, in cleartext and over TLS 1.3.
+- **HTTP/1.1, HTTP/2, HTTP/3 and gRPC**, in cleartext and over TLS 1.3. paila calls the three
+  versions h11, h2 and h3.
 - **Four load shapes:** a steady rate, bursts, a ramp, or random arrivals.
 - **A report for people and one for scripts.** A colored report in a terminal, and JSON that keeps
   the field names of [oha](https://github.com/hatoo/oha).
@@ -61,9 +67,19 @@ Use another tool when:
   closed-loop tool such as [wrk](https://github.com/wg/wrk) sends as fast as the server answers.
 - You need scripted scenarios, several hosts in one run, or streaming gRPC calls. paila sends the
   same request, to one host, at planned instants.
-- You run the load on few cores beside the server. paila spends CPU to send on time: up to 5,000
-  requests a second on a worker, each request costs about 200 µs of CPU (see
-  [Workers](#workers)).
+- Your responses are longer than 16 KiB. paila ends a longer response as failed (see
+  [Limits](#limits)).
+- Your server's name resolves to several addresses. paila resolves the name once, at the start,
+  and every connection goes to the first address.
+- You can spare no core for the load. Each worker polls for 200 µs before each send, so from 5,000
+  requests a second its core reads busy all the time (see [Workers](#workers)).
+
+Other tools plan their requests at a rate too. They differ in the instant that a latency counts
+from. In [bench/compare/](bench/compare), k6 and h2load count it from the send, vegeta from the
+instant a worker takes the request, and wrk2 from a plan of each connection. oha with
+`--latency-correction` counts it from one plan, as paila does. Beside the latency, paila gives a
+verdict on which side was the limit, which keeps its own lateness apart from the server's waits,
+and a ladder of rates on kept connections.
 
 ## Install
 
@@ -85,18 +101,17 @@ assertion on. A build without it is about 20 times slower, and paila warns you b
 ## Quick start
 
 The repository holds `stall_server`, a test server that answers `GET /ok` and can stop for a time
-each period. Start it with a stall of 50 ms each 1,000 ms:
+each period. Start it on port 8090, with a stall of 50 ms each 1,000 ms:
 
 ```sh
 zig build stall-server -Drelease
-zig-out/bin/stall_server 50 1000 &
+zig-out/bin/stall_server --port 8090 50 1000 &
 ```
 
-It prints `listening on port <port>`. Then send 2,000 requests a second for 5 seconds, on 2
-connections:
+Then send 2,000 requests a second for 5 seconds, on 2 connections:
 
 ```sh
-paila -r 2000 -d 5s -c 2 http://127.0.0.1:<port>/ok
+paila -r 2000 -d 5s -c 2 http://127.0.0.1:8090/ok
 ```
 
 ![A first run, with the live progress line and the report in color](docs/media/first-run.gif)
@@ -147,7 +162,41 @@ server            |<------ stalls for 50 ms ------>|
 - **The window**: the requests that one connection may have in flight at once, set by `-s`. Over
   HTTP/2 and HTTP/3 they are streams. Over HTTP/1.1 they are a pipeline.
 - **The queue**: a request that comes due while its connections have no free stream waits in a
-  queue, oldest first.
+  queue, oldest first. The queue holds 262,144 requests at most.
+
+### Sizing the window
+
+paila models a client with a fixed pool: `-c` connections, `-s` requests in flight on each, and the
+queue behind them. A service that calls another through a pool of connections works this way.
+paila opens no connection during the plan to make room for more requests.
+
+By Little's law, the requests in flight equal the rate times the latency. So give the window at
+least the rate times the latency that you expect, with room to spare:
+
+- 40,000 requests a second at 2 ms need 80 requests in flight: `-c 8 -s 16` over h2, or `-c 80`
+  over h11.
+- 2,000 requests a second at 100 µs need 0.2 requests in flight. The quick start's 2 connections
+  are enough until the server stalls.
+
+When the window is too small, requests wait for a stream, `waited` rises, and the verdict names the
+server. The verdict is right about the pool that you gave: at that rate, the server's latency
+needs more requests in flight than the pool holds. To measure the server and not the pool, make
+the window larger, and read the `queue` line.
+
+Over h11, `-s` above 1 sends the requests of a connection as a pipeline. Few clients do that, and
+some servers answer a pipeline slowly or close the connection. Keep `-s 1` over h11 unless the
+server is built for pipelines.
+
+### Percentiles
+
+Each worker counts each time in its own histograms. paila adds the workers' histograms before it
+reads a percentile, so a percentile covers every request of the run.
+
+- A histogram has counters 1 µs wide up to 2,047 µs. Above that, a counter is at most 1/1,024 of
+  its value wide: three significant digits.
+- It counts times up to 60 s. A longer time counts as 60 s.
+- A percentile is the upper edge of its counter, and never more than the greatest time. So the
+  JSON's `0.000102999` reads as 103 µs.
 
 ### How each request ends
 
@@ -169,7 +218,8 @@ A load test measures the slower of two sides: the server, or the load tool. pail
 and names the side in its `limit` line:
 
 - **late**: of the requests that found a free stream when they came due, the share that paila sent
-  100 µs late or more. That delay is paila's own.
+  100 µs late or more. That delay is paila's own, and the report calls it the tool's own
+  lateness. The `lateness` line covers every request, and so holds the queue's waits too.
 - **waited**: of the planned requests, the share that found no free stream or no open connection
   when they came due. They waited for the server.
 
@@ -206,6 +256,11 @@ owns its event loop, its connections, its queue and its histograms. Workers shar
   121 µs late at the median. So each worker wakes 200 µs before each planned instant, and polls
   until it. Sends leave on time, at a cost in CPU. From 5,000 requests a second on one worker, the
   worker polls all the time, and its CPU share reads near 1.
+- That CPU share is mostly a wait, so it does not tell how much more paila can send. paila's own
+  send lateness tells it, and the verdict reads it. On a virtual machine of 4 cores, over h2 on 32
+  connections of 16 streams, two workers sent up to 910,000 requests a second. Their own send
+  lateness was 23 µs at p50 at 100,000 requests a second, and 102 µs at 200,000
+  ([docs/performance.md](docs/performance.md#the-tools-ceiling)).
 - `--busy-poll` makes each worker poll all the time, at any rate.
 
 ## Usage
@@ -217,29 +272,35 @@ paila --bursts <n>/<time> -d <time> -c <connections> [flags] <url>
 paila -r <rate>,<rate>,... -d <time> -c <connections> --bound <percentile>=<time> [flags] <url>
 ```
 
-A rate is a whole number, or one with `k` or `M`: `40000`, `40k`, `1.5M`. A time is a number and a
-unit: `us`, `ms`, `s`, `m` or `h`. `-d` and `--warmup` take whole seconds, and a bare number means
-seconds.
+A rate is a number of requests a second, with `k` or `M` for thousands or millions: `40000`,
+`40k`, `1.5M`. A time is a number and a unit: `us`, `ms`, `s`, `m` or `h`. `-d` and `--warmup` take
+whole seconds, and a bare number means seconds: paila refuses `-d 500ms`.
 
 The examples load a server on `127.0.0.1:8080` in cleartext, and on `localhost:8443` over TLS. To
-run them as they are written, start the test server on both ports, and trust its test identity
-in this shell:
+run them as they are written, start the test server on both ports, on core 1, and trust its test
+identity in this shell:
 
 ```sh
-zig-out/bin/stall_server --port 8080 &
-zig-out/bin/stall_server --tls --port 8443 &
+taskset -c 1 zig-out/bin/stall_server --port 8080 &
+taskset -c 1 zig-out/bin/stall_server --tls --port 8443 &
 export SSL_CERT_FILE=$PWD/tools/testdata/tls/identity.bundle.pem
 ```
 
 The second server serves HTTP/1.1 and HTTP/2 over TLS, and HTTP/3 on the same UDP port, under a
-test identity for `localhost` and 127.0.0.1. Its private key is public, so run `unset SSL_CERT_FILE` when you
-are done. [Protocols and trust](#protocols-and-trust) says what `SSL_CERT_FILE` does.
+test identity for `localhost` and 127.0.0.1. Its private key is public, so run
+`unset SSL_CERT_FILE` when you are done. [Protocols and trust](#protocols-and-trust) says what
+`SSL_CERT_FILE` does.
+
+paila runs a worker on each core it may use, and from 5,000 requests a second a worker polls all
+the time (see [Workers](#workers)). On one machine, keep paila off the server's core, or the
+report measures paila's load on the server too. On 4 cores or more, add `--cpus 2,3` to each
+command, as the first one below does.
 
 ### Rate, time and connections
 
 ```sh
-# 40,000 requests a second for 30 s, on 32 connections.
-paila -r 40k -d 30s -c 32 http://127.0.0.1:8080/
+# 40,000 requests a second for 30 s, on 32 connections, from workers on cores 2 and 3.
+paila -r 40k -d 30s -c 32 --cpus 2,3 http://127.0.0.1:8080/
 
 # The same over HTTP/2, with 16 streams on each connection: 512 requests in flight at most.
 paila -r 40k -d 30s -c 32 -s 16 --http-version 2 http://127.0.0.1:8080/
@@ -264,8 +325,9 @@ paila -r 1k --ramp-to 20k -d 60s -c 32 http://127.0.0.1:8080/
 paila -r 5k --arrivals random --seed 7 -d 30s -c 16 http://127.0.0.1:8080/
 ```
 
-A ramp shows, in one run, the rate at which the latency turns: read the `perSecond` rows of its
-JSON.
+A ramp shows, in one run, about where the latency turns. Each row of `perSecond` in its JSON holds
+one second: its requests, and its mean and greatest latency, but no percentile. For a percentile
+at each rate, run a [ladder](#a-ladder-of-rates).
 
 ### A ladder of rates
 
@@ -290,7 +352,7 @@ each step runs, and none is judged.
 
 ### Protocols and trust
 
-paila calls the versions of HTTP h11 (HTTP/1.1), h2 and h3.
+`--http-version` picks h11 (HTTP/1.1), h2 or h3:
 
 ```sh
 paila -r 10k -d 10s -c 8 http://localhost:8080/                             # h11
@@ -361,25 +423,25 @@ In a terminal the report is in color. Through a pipe, or with `NO_COLOR` set, it
 is the run of the quick start, on a virtual machine of 4 cores:
 
 ```text
-paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
+paila 0.3.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
 
   offered    2,000 req/s for 5 s: 10,000 requests
   reached    2,000 req/s: 10,000 answered, 0 failed, 0 refused, 0 unanswered
 
-  latency    p50 138 µs   p99 40.9 ms   p99.9 49.5 ms   max 50.2 ms
-  from send  p50 119 µs   p99 325 µs   p99.9 3.97 ms   max 50.2 ms
-  lateness   p50 9.99 µs   p99 39.9 ms   p99.9 48.5 ms   max 49.2 ms
-  queue      567 requests waited, p99 48.9 ms
+  latency    p50 109 µs   p99 41.0 ms   p99.9 49.3 ms   max 50.0 ms
+  from send  p50 89.9 µs   p99 332 µs   p99.9 6.60 ms   max 50.0 ms
+  lateness   p50 13.9 µs   p99 40.0 ms   p99.9 48.3 ms   max 49.1 ms
+  queue      633 requests waited, p99 48.7 ms
 
   status     200: 10,000
   errors     none
   connected  2 at the start, 0 after it
 
-  workers    CPU 0.23, 0.22 of the plan's time
-  limit      none: 5.6% of the requests waited for a stream or a connection, and 0.5% of the tool's own sends left late
-  tail       the tool's own lateness is 724 µs at p99.9, so the latency past p99 holds it
+  workers    CPU 0.24, 0.24 of the plan's time
+  limit      none: 6.3% of the requests waited for a stream or a connection, and 0.9% of the tool's own sends left late
+  tail       the tool's own lateness is 2.09 ms at p99.9, so the latency past p99 holds it
 
-  machine    Linux 6.18.44-fc-v1098 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores
+  machine    Linux 6.18.44-fc-v1252 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores
 ```
 
 | Line | What it says |
@@ -388,7 +450,7 @@ paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
 | `reached` | The rate of the requests that ended, and how each request ended. |
 | `latency` | From the instant each request was due to the end of its response. |
 | `from send` | From the send to the end of the response. |
-| `lateness` | From the instant each request was due to its send. |
+| `lateness` | From the instant each request was due to its send, for every request: the queue's waits count. |
 | `queue` | The requests that waited for a free stream, and how long. |
 | `status` | The responses of each HTTP status. |
 | `grpc` | With `--grpc`, the calls of each gRPC status. |
@@ -396,7 +458,7 @@ paila 0.0.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
 | `connected` | The connections opened at the start, and later when a server closed one. |
 | `workers` | The CPU time of each worker, as a share of the plan's time. |
 | `limit` | Which side was the limit, and the two shares behind the answer. |
-| `tail` | A warning that paila's own lateness reaches the latency past p99. |
+| `tail` | A warning that paila's own lateness, of the sends that found a free stream, reaches 100 µs at p99.9, so the latency past p99 holds some of it. |
 | `ladder` | With a list of rates, a row for each step: its rate, the rate reached, three percentiles, and whether it held. |
 | `highest` | With `--bound`, the highest rate held under the bound. |
 | `machine` | The system, the CPU and its cores. |
@@ -410,14 +472,14 @@ quick start's run for 2 s, with `-d 2s --format json`:
 ```json
 {
   "summary": { "successRate": 1.0, "total": 2.000000000, "requestsPerSec": 2000.000 },
-  "latencyPercentiles": { "p50": 0.000120999, "p99": 0.040895999, "p99.9": 0.049343999 },
+  "latencyPercentiles": { "p50": 0.000102999, "p99": 0.040703999, "p99.9": 0.049215999 },
   "statusCodeDistribution": { "200": 4000 },
   "errorDistribution": {},
   "paila": {
-    "requests": { "planned": 4000, "sent": 4000, "answered": 4000, "failed": 0, "refused": 0, "unanswered": 0, "queued": 231 },
-    "fromSendPercentiles": { "p50": 0.000102999, "p99": 0.000328999, "p99.9": 0.005311999, "max": 0.050153256 },
+    "requests": { "planned": 4000, "sent": 4000, "answered": 4000, "failed": 0, "refused": 0, "unanswered": 0, "queued": 266 },
+    "fromSendPercentiles": { "p50": 0.000085999, "p99": 0.000351999, "p99.9": 0.013823999, "max": 0.050038651 },
     "limit": "none",
-    "limitSignals": { "lateShare": 0.006, "lateShareMax": 0.100, "waitedShare": 0.057, "waitedShareMax": 0.100 }
+    "limitSignals": { "lateShare": 0.006, "lateShareMax": 0.100, "waitedShare": 0.066, "waitedShareMax": 0.100 }
   }
 }
 ```
@@ -429,8 +491,9 @@ The example leaves out some fields. The `paila` object holds what oha's JSON doe
 - `grpcStatusDistribution`, which is `null` without `--grpc`;
 - `limit`, the verdict, and `limitSignals`, the numbers it read;
 - `perSecond`, one row for each second of the plan, warm-up included, with its step;
-- `ladder`, which is `null` for one rate: the bound, each step and how it ended, and the highest
-  rate held;
+- `ladder`, which is `null` for one rate: the bound, the highest rate held, and each step. A step
+  holds how it ended, `started`, its first measured instant in seconds since 1970, and its own
+  statuses, errors, percentiles, verdict and workers' CPU time, under the names that the run uses;
 - `histograms`, the counts of each latency histogram, to merge runs or to draw them;
 - `environment`: the build, the command line, the system, the CPU and the workers' cores.
 
@@ -532,10 +595,10 @@ paila is at version 0. Each limit below is a named constant, and
 
 [bench/compare/](bench/compare) runs paila beside oha, wrk2, k6, vegeta, h2load and wrk against
 `stall_server` over h11. It captures the loopback with tcpdump, and compares the latency each tool
-reports with the latency on the wire. It also measures each tool's CPU time a request and the
-highest rate each one holds. The `Compare` workflow runs it on GitHub's x86-64 and arm64 runners
-when a person starts it. [Its README](bench/compare/README.md) says what each measure means and
-what it cannot show.
+reports with the latency on the wire. Its table says from which instant each tool counts a
+latency. It also measures each tool's CPU time a request and the highest rate each one holds. The
+`Compare` workflow runs it on GitHub's x86-64 and arm64 runners when a person starts it.
+[Its README](bench/compare/README.md) says what each measure means and what it cannot show.
 
 ## Design documents
 

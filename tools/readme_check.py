@@ -10,8 +10,8 @@ README that COMMANDS lacks fails the check, and so does a key of COMMANDS that t
 The check runs the README's builds, puts zig-out/bin on the PATH as the README asks, and starts
 the test servers that the README starts. It then runs each command with these changes alone:
 
-- Each test server binds a port that the system chooses, which stands for the README's 8080, 8443
-  and <port>.
+- Each test server binds a port that the system chooses, which stands for the README's 8090, 8080
+  and 8443.
 - `-d` takes 2 s at most and `--warmup` 1 s, except in the quick start, which runs as written.
 - `request.bin`, `ca.pem` and `urls.txt` are files the check writes, and the gRPC call of an
   outside server goes to the test server's `/grpc`.
@@ -53,12 +53,12 @@ COMMANDS = {
     "cd paila": ("skip", "the check runs from the clone's root"),
     "zig build -Drelease": ("build",),
     "zig build stall-server -Drelease": ("build",),
-    "zig-out/bin/stall_server 50 1000 &": ("serve", "quick"),
-    "paila -r 2000 -d 5s -c 2 http://127.0.0.1:<port>/ok": ("run", "quick start"),
-    "zig-out/bin/stall_server --port 8080 &": ("serve", "clear"),
-    "zig-out/bin/stall_server --tls --port 8443 &": ("serve", "tls"),
+    "zig-out/bin/stall_server --port 8090 50 1000 &": ("serve", "quick"),
+    "paila -r 2000 -d 5s -c 2 http://127.0.0.1:8090/ok": ("run", "quick start"),
+    "taskset -c 1 zig-out/bin/stall_server --port 8080 &": ("serve", "clear"),
+    "taskset -c 1 zig-out/bin/stall_server --tls --port 8443 &": ("serve", "tls"),
     "export SSL_CERT_FILE=$PWD/tools/testdata/tls/identity.bundle.pem": ("env",),
-    "paila -r 40k -d 30s -c 32 http://127.0.0.1:8080/": ("run", "200"),
+    "paila -r 40k -d 30s -c 32 --cpus 2,3 http://127.0.0.1:8080/": ("run", "200"),
     "paila -r 40k -d 30s -c 32 -s 16 --http-version 2 http://127.0.0.1:8080/": ("run", "200"),
     "paila -r 40k -d 30s -c 32 --warmup 10s -t 500ms http://127.0.0.1:8080/": ("run", "200"),
     "paila --bursts 100/250ms -d 30s -c 16 http://127.0.0.1:8080/": ("run", "200"),
@@ -113,7 +113,7 @@ def commands(readme):
 def substituted(command, ports, as_written):
     """The command with the test servers' ports and the shorter times."""
     command = command.replace("host:8443/connectrpc.eliza.v1.ElizaService/Say", "localhost:8443/grpc")
-    command = command.replace("<port>", str(ports.get("quick", 0)))
+    command = command.replace(":8090", f":{ports.get('quick', 0)}")
     command = command.replace(":8080", f":{ports.get('clear', 0)}").replace(":8443", f":{ports.get('tls', 0)}")
     if as_written:
         return command

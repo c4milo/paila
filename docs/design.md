@@ -1416,6 +1416,7 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   Mutations, each CAUGHT: `narrow` true below 16 alone, against `test-worker`; the wide clients over
   h11, against the h11 check; the wide clients over h2 and over h3 in each run, and the narrow ones
   in each run, against the h2 and h3 checks.
+  The tag `v0.3.1` names the release that holds this step.
 
 ## 14. The checks the tool must pass
 

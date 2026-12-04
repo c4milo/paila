@@ -121,9 +121,10 @@ colibri v0.25.0 lacked three things the request asks for, and v0.26.0 gives the 
 
 1. **A client connection held 16 requests at once.** In v0.25.0,
    `client.constants.limits.requests_max` sized each connection's slots, and a program did not
-   set it. v0.26.0 adds `connection_requests`, 100 at most, which the tool sets to 100. So `-s`
-   is 100 at most over h2 and h3, and 16 over h11, the depth of colibri's pipeline. The bench's
-   512 requests at once are `-c 8 -s 64` here, as oha's `-c 8 -p 64` (decision 2 as amended).
+   set it. v0.26.0 adds `connection_requests`, 100 at most. The tool sets it to 16 when `-s` is
+   16 or less, and to 100 otherwise (decision 2 as amended on 2026-12-04). So `-s` is 100 at most
+   over h2 and h3, and 16 over h11, the depth of colibri's pipeline. The bench's 512 requests at
+   once are `-c 8 -s 64` here, as oha's `-c 8 -p 64` (decision 2 as amended).
 2. **No trust accepts any key.** `tls.Trust` is `web_pki` or `pins`. So the tool has no flag
    that verifies nothing. The default trust needs nothing new: `tls.pem.anchors` reads a CA bundle,
    and a TLS value holds 256 anchors.
@@ -674,7 +675,8 @@ is no terminal, or one that takes no color. These are the lines of the run above
 ## 12. Named limits
 
 Each limit is a constant in its module's `constants.zig`, with a doc comment that says why. The
-owner accepted the values below on 2026-12-01, and the two limits of `-s` on 2026-12-03.
+owner accepted the values below on 2026-12-01, the two limits of `-s` on 2026-12-03, and
+`narrow_streams_max` on 2026-12-04.
 
 | Limit | Value | What it bounds |
 | --- | ---: | --- |
@@ -682,6 +684,7 @@ owner accepted the values below on 2026-12-01, and the two limits of `-s` on 202
 | `connections_max` | 1,024 | `-c`. |
 | `streams_max` | 100 | `-s`: the requests one colibri client connection holds (question 2). |
 | `streams_h11_max` | 16 | `-s` over h11: the depth of colibri's h11 pipeline (question 2). |
+| `narrow_streams_max` | 16 | The `-s` of a run whose clients hold 16 requests and not 100 (question 2). |
 | `rate_max` | 10,000,000 | `-r`. |
 | `seconds_max` | 86,400 | `-d`: a day. |
 | `timeout_ns_min`, `timeout_ns_max` | 1 ms, 1 h | `-t`. |
@@ -1392,6 +1395,27 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   offset subtracted. Against `test-report`: no causes written, and each CPU share of one more
   second.
   The tag `v0.3.0` names the release that holds this step.
+- **Step 14, clients sized by `-s` (decision 2 as amended on 2026-12-04).** colibri's judge ran
+  its latency benchmark under paila 0.3.0 and found the tool the limit at 80,000 req/s over h11.
+  The cause was in paila 0.2.0: each colibri client held 100 requests, and colibri's client reads
+  each of its slots at each event. A run whose `-s` is `narrow_streams_max` or less now holds
+  clients of 16, and a wider run holds clients of 100.
+  **Check:**
+  - The unit test of `narrow`: 1 and 16 take the narrow clients, and 17 and 100 do not.
+  - A worker of the wide clients refuses, by assertion, a run that the narrow clients serve. So
+    each protocol check, whose runs hold `-s` of 1, 16 and 100, runs both kinds of client.
+  - The filter, in the container of step 5: colibri's `http-server --routes github` on core 1,
+    paila on cores 2 and 3, 5 s at each rate, over colibri's 131 GET routes.
+  Met on 2026-12-04. At 80,000 req/s, `-c 128` over h11 and `-c 32 -s 16` over h2, the share of late
+  sends was 0.6% to 1.6% under paila 0.1.0, 8% to 49% under 0.2.0 and 0.3.0, and 0.5% to 1.5% with
+  the narrow clients. 0.1.0's p99 of the own send lateness was 72 to 169 µs, 0.3.0's and 0.2.0's 379
+  to 1,876 µs, and the narrow clients' 41 to 184 µs. The commits from 0.1.0 to 0.2.0 were measured
+  one by one: the lateness came with `584f56e`, which set the clients to 100. Under perf at 80,000
+  req/s over h11, six functions of colibri's client took 50% of the samples with clients of 100, and
+  12% with clients of 16. 64 h3 connections at `-s 1` held 33 MB at their peak, against 35 MB.
+  Mutations, each CAUGHT: `narrow` true below 16 alone, against `test-worker`; the wide clients over
+  h11, against the h11 check; the wide clients over h2 and over h3 in each run, and the narrow ones
+  in each run, against the h2 and h3 checks.
 
 ## 14. The checks the tool must pass
 
@@ -1460,7 +1484,8 @@ beat.
    at once on 32 connections. One part stayed open: 64 streams on one connection needed
    colibri's `requests_max` to be a count that a program sets. Ruled on 2026-12-03: colibri
    v0.26.0 takes the count, and `-s` is 100 at most over h2 and h3, and 16 over h11 (decision 2
-   as amended).
+   as amended). Ruled on 2026-12-04: a run whose `-s` is 16 or less holds clients of 16, since a
+   client of 100 costs about six times as much at each event (decision 2 as amended).
 3. **`--insecure` (decision 9), now `--pin-only` (decision 30).** Ruled: the flag judges no
    chain, date or name, and trusts the keys that `--pin <sha256>` names. Ruled the same day: with no flag the tool trusts the
    operating system's trust store. The tool then resolves a host name once, at the start. The

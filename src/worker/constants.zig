@@ -11,9 +11,14 @@ pub const connections_max: u32 = 1_024;
 
 /// The requests one connection holds at once: colibri's
 /// `client.constants.limits.connection_requests_max` (decision 2 as amended). An h2 or h3
-/// connection runs them as streams. The client of each connection holds this many, and the
-/// worker maps the slots of `-s` alone.
+/// connection runs them as streams. The client of each connection of a run whose `-s` passes
+/// `narrow_streams_max` holds this many, and the worker maps the slots of `-s` alone.
 pub const streams_max: u16 = 100;
+
+/// The requests that the client of each connection holds in a run whose `-s` is this or less
+/// (decision 2 as amended on 2026-12-04). colibri's client reads each of its slots on each event
+/// it gives, so a client of `streams_max` takes about six times the CPU of one of 16 at any `-s`.
+pub const narrow_streams_max: u16 = 16;
 
 /// The requests one h11 connection holds at once: the depth of colibri's pipeline,
 /// `h11.constants.limits.pipeline_depth_max`. The connection sends them one after another before

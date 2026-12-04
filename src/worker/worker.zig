@@ -79,12 +79,23 @@ pub const TcpClient = colibri.Client(tcp_capacity, .hosted);
 const tcp_capacity: colibri.ClientCapacity = .{ .quic = false, .tcp_connections = 1, .requests = constants.streams_max, .connection_requests = constants.streams_max };
 pub const TcpWorker = Worker(TcpClient, constants.streams_max, false);
 
+/// The client of one connection over TCP in a run whose `-s` is `narrow_streams_max` or less,
+/// as each h11 run's is (decision 2 as amended on 2026-12-04).
+pub const NarrowTcpClient = colibri.Client(narrow_tcp_capacity, .hosted);
+const narrow_tcp_capacity: colibri.ClientCapacity = .{ .quic = false, .tcp_connections = 1, .requests = constants.narrow_streams_max, .connection_requests = constants.narrow_streams_max };
+pub const NarrowTcpWorker = Worker(NarrowTcpClient, constants.narrow_streams_max, false);
+
 /// The client of one h3 connection: one QUIC connection that holds `streams_max` requests at
 /// once, on a UDP socket of its own. Its TCP connection never opens, since the run allows h3
 /// alone.
 pub const QuicClient = colibri.Client(quic_capacity, .hosted);
 const quic_capacity: colibri.ClientCapacity = .{ .quic = true, .tcp_connections = 1, .requests = constants.streams_max, .connection_requests = constants.streams_max };
 pub const QuicWorker = Worker(QuicClient, constants.streams_max, true);
+
+/// The client of one h3 connection in a run whose `-s` is `narrow_streams_max` or less.
+pub const NarrowQuicClient = colibri.Client(narrow_quic_capacity, .hosted);
+const narrow_quic_capacity: colibri.ClientCapacity = .{ .quic = true, .tcp_connections = 1, .requests = constants.narrow_streams_max, .connection_requests = constants.narrow_streams_max };
+pub const NarrowQuicWorker = Worker(NarrowQuicClient, constants.narrow_streams_max, true);
 
 /// The protocol each connection of a worker speaks.
 pub const Protocol = enum { h11, h2, h3 };
@@ -93,13 +104,33 @@ comptime {
     // colibri holds no more requests on one connection, and no deeper pipeline.
     assert(constants.streams_max <= client.constants.limits.connection_requests_max);
     assert(constants.streams_h11_max <= colibri.h11.constants.limits.pipeline_depth_max);
-    assert(constants.streams_h11_max <= constants.streams_max);
+    // Each h11 run holds the narrow clients.
+    assert(constants.streams_h11_max <= constants.narrow_streams_max);
+    assert(constants.narrow_streams_max < constants.streams_max);
     // Each client holds each request of its window on its one connection. A client that held
     // fewer would keep the rest waiting in its pool, and their sends would read early (§6).
     for ([_]colibri.ClientCapacity{ tcp_capacity, quic_capacity }) |capacity| {
         assert(capacity.tcp_connections == 1);
         assert(capacity.requests == constants.streams_max and capacity.connection_requests == constants.streams_max);
     }
+    for ([_]colibri.ClientCapacity{ narrow_tcp_capacity, narrow_quic_capacity }) |capacity| {
+        assert(capacity.tcp_connections == 1);
+        assert(capacity.requests == constants.narrow_streams_max and capacity.connection_requests == constants.narrow_streams_max);
+    }
+}
+
+/// Whether a run of `streams` requests on each connection holds the narrow clients (decision 2
+/// as amended on 2026-12-04).
+pub fn narrow(streams: u16) bool {
+    assert(streams >= 1 and streams <= constants.streams_max);
+    return streams <= constants.narrow_streams_max;
+}
+
+test "decision 2 as amended on 2026-12-04: a run of 16 streams or fewer holds the narrow clients" {
+    try std.testing.expect(narrow(1));
+    try std.testing.expect(narrow(constants.narrow_streams_max));
+    try std.testing.expect(!narrow(constants.narrow_streams_max + 1));
+    try std.testing.expect(!narrow(constants.streams_max));
 }
 
 /// One step of a run: its rate, and its requests over all workers (decision 34).
@@ -319,6 +350,8 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             assert(memory.datagrams.len == if (quic) datagram.group_bytes else 0);
             assert(options.streams > 0 and options.streams <= streams_max);
             assert(options.protocol != .h11 or options.streams <= constants.streams_h11_max);
+            // A run whose `-s` allows the narrow clients holds them (decision 2 as amended).
+            assert(streams_max == constants.narrow_streams_max or !narrow(options.streams));
             assert(memory.slots.len == memory.connections.len * options.streams);
             assert(options.paths.len > 0 and options.worker < options.workers);
             assert(options.steps.len > 0);

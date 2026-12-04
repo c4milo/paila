@@ -140,6 +140,29 @@ The alternatives:
   each connection of each run: 4 GB over TCP at 1,024 connections.
 - **Let colibri queue past 16 over h11.** Each latency then holds the client's own wait.
 
+Amended on 2026-12-04. A run whose `-s` is 16 or less, `narrow_streams_max`, holds clients of 16
+requests. A run of a wider `-s` holds clients of 100. Each h11 run holds the narrow clients. The
+owner ruled it the same day, after colibri's judge ran its latency benchmark under paila 0.3.0.
+
+colibri's client reads each of its slots on each event it gives: `Slots.owing`,
+`Slots.oldest_reportable` and `Slots.count`. So a client of 100 costs about six times one of 16,
+whatever `-s` is. In the container of step 5, at 80,000 req/s, `-c 128` over h11 and `-c 32 -s
+16` over h2, 8% to 49% of paila 0.3.0's sends were late, against about 1% under paila 0.1.0. With
+clients of 16 the share was 1% again. On the judge the tool was the limit at 80,000 req/s over
+h11, and at 160,000 over h2.
+
+A narrow client also maps less: 24,864 bytes less for each connection over TCP, and 1,428,672
+less over QUIC. So at `-s 16` a connection maps what it mapped under colibri v0.25.0.
+
+The alternatives:
+
+- **Clients of 100 in each run,** as the amendment of 2026-12-03 ruled. Each run pays for 100
+  slots at each event.
+- **A client of each size from 1 to 100.** Each size is a type of its own, and the build compiles
+  the worker once for each. Two sizes take back the cost for each run of the bench.
+- **A colibri client whose scans read only the slots in use.** It is colibri's change, and paila
+  waits for a release. It is the better fix for each `-s`, and an issue on colibri asks for it.
+
 ## Decision 3
 
 **One hosted `colibri.Client` for each connection.** A worker holds its connections as an array

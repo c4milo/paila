@@ -121,10 +121,23 @@ fn load(init: std.process.Init, options: *const arguments.Options, given: []cons
         .environment = try files.environment.read(io, given, files.system_clock.unix_seconds(io), options.cores()),
         .forms = files.terminal.forms(io, init.environ_map, options),
     };
+    return run_protocol(tls, &context, options, &parsed, address);
+}
+
+/// The run over the run's protocol, with the narrow clients when `-s` allows them (decision 2 as
+/// amended on 2026-12-04). Each h11 run's `-s` does.
+fn run_protocol(tls: ?worker.Tls, context: *const files.run.Context, options: *const arguments.Options, parsed: *const urls.Parsed, address: worker.Address) !u8 {
+    const narrow = worker.narrow(options.streams);
     return switch (options.protocol) {
-        .h11 => files.run.run(worker.TcpWorker, .h11, tls, &context, options, &parsed, address),
-        .h2 => files.run.run(worker.TcpWorker, .h2, tls, &context, options, &parsed, address),
-        .h3 => files.run.run(worker.QuicWorker, .h3, tls, &context, options, &parsed, address),
+        .h11 => files.run.run(worker.NarrowTcpWorker, .h11, tls, context, options, parsed, address),
+        .h2 => if (narrow)
+            files.run.run(worker.NarrowTcpWorker, .h2, tls, context, options, parsed, address)
+        else
+            files.run.run(worker.TcpWorker, .h2, tls, context, options, parsed, address),
+        .h3 => if (narrow)
+            files.run.run(worker.NarrowQuicWorker, .h3, tls, context, options, parsed, address)
+        else
+            files.run.run(worker.QuicWorker, .h3, tls, context, options, parsed, address),
     };
 }
 

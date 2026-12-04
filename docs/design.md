@@ -1352,6 +1352,7 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   step with the warm-up, `/slow` that holds no time, and the output's rate of the first step.
   Two were NOT CAUGHT at first: the test of 95% never reached it exactly, and `run_ladder.zig`
   was in no list of the program's test files.
+  The tag `v0.2.0` names the release that holds this step.
 
 ## 14. The checks the tool must pass
 

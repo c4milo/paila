@@ -5,6 +5,7 @@ const std = @import("std");
 const assert = std.debug.assert;
 const arguments = @import("arguments");
 const plan = @import("plan");
+const report = @import("report");
 const verdict = @import("verdict");
 const worker_module = @import("worker");
 const constants = @import("constants.zig");
@@ -13,6 +14,7 @@ const system_clock = @import("system_clock.zig");
 
 const Tally = worker_module.Tally;
 const Row = worker_module.Row;
+const ErrorKind = worker_module.ErrorKind;
 
 /// What one step of a run did, as the output writes it.
 pub const StepResult = struct {
@@ -34,6 +36,15 @@ pub const StepResult = struct {
     drain_ns: u64,
     /// The step's rows in the run's rows: its warm-up's first.
     rows: []const Row,
+    /// What the output writes of the step alone (decision 34 as amended): its first measured
+    /// instant in nanoseconds since 1970, its statuses and causes, its own send lateness, what
+    /// the verdict read, and each worker's CPU time.
+    started_unix_ns: u64,
+    statuses: [worker_module.constants.status_codes]u64,
+    errors: [ErrorKind.count]u64,
+    send_lateness_not_queued: report.OwnPercentiles,
+    signals: verdict.Signals,
+    cpu_ns: []const u64,
 };
 
 /// Why a ladder with a bound stopped (decision 34): a step broke the bound, a step broke a rule
@@ -126,6 +137,11 @@ pub const Ladder = struct {
     /// The reading of the main thread's clock from which it reads the workers each `poll_ms`,
     /// since the plan of a step that a step follows has ended by then.
     poll_from_ms: u64,
+    /// The system's clock less the loops' clock, which turns a step's first instant into
+    /// nanoseconds since 1970 (decision 34 as amended).
+    real_minus_loop_ns: i128,
+    /// Each worker's CPU time in each step: the workers of step 0, then of step 1, and so on.
+    steps_cpu_ns: []u64,
 
     /// Maps the sums and the rows of the run's steps, once the main thread stored the first
     /// step's start.
@@ -157,6 +173,8 @@ pub const Ladder = struct {
             .stopped_by = null,
             .stopped = false,
             .poll_from_ms = std.math.maxInt(u64),
+            .real_minus_loop_ns = system_clock.real_minus_loop_ns(io),
+            .steps_cpu_ns = try memory.slice(u64, steps.len * workers),
         };
         ladder.started(0);
     }
@@ -266,18 +284,22 @@ fn judge(ladder: *Ladder, workers: anytype, index: u32) void {
     if (!sum.holds_invariant() or sum.counts.planned + sum.warmup.planned != ladder.steps[index].count) {
         std.debug.panic("paila: INV-1 does not hold in step {d}: {any} after a warm-up of {any}", .{ index, sum.counts, sum.warmup });
     }
-    const result = result_of(ladder, index, warmup_seconds, rows);
-    ladder.results[index] = result;
+    const cpu_ns = ladder.steps_cpu_ns[index * ladder.current_cpu_ns.len ..][0..ladder.current_cpu_ns.len];
+    @memcpy(cpu_ns, ladder.current_cpu_ns);
+    const result = &ladder.results[index];
+    result_of(ladder, index, warmup_seconds, rows, cpu_ns, result);
     if (result.verdict) |step_verdict| ladder.stopped_by = stopped_by_of(step_verdict, index + 1 == ladder.steps.len);
     // Decision 34, rule 8: the output reports the highest step that held, or the first.
     if (index == 0 or result.verdict == .held) ladder.keep_reported(index);
 }
 
-fn result_of(ladder: *const Ladder, index: u32, warmup_seconds: u32, rows: []const Row) StepResult {
+/// Writes what step `index` did into `result`, which holds the step's statuses in place.
+fn result_of(ladder: *const Ladder, index: u32, warmup_seconds: u32, rows: []const Row, cpu_ns: []const u64, result: *StepResult) void {
     const sum = ladder.current;
     const rate = ladder.steps[index].rate;
     const total_ns = total_ns_of(sum, @as(u64, ladder.seconds) * constants.ns_per_s);
-    const limit = verdict.judge(&signals_of(sum));
+    const signals = signals_of(sum);
+    const limit = verdict.judge(&signals);
     const past_max = statuses_past_max(sum);
     const step_verdict: ?verdict.StepVerdict = if (ladder.bound) |bound| verdict.judge_step(&.{
         .rate = rate,
@@ -289,7 +311,7 @@ fn result_of(ladder: *const Ladder, index: u32, warmup_seconds: u32, rows: []con
         .bound_ns = bound.ns,
         .limit = limit,
     }) else null;
-    return .{
+    result.* = .{
         .rate = rate,
         .seconds = ladder.seconds,
         .warmup_seconds = warmup_seconds,
@@ -303,7 +325,26 @@ fn result_of(ladder: *const Ladder, index: u32, warmup_seconds: u32, rows: []con
         .limit = limit,
         .drain_ns = sum.drain_ns,
         .rows = rows,
+        .started_unix_ns = unix_ns_of(sum.measure_from_ns, ladder.real_minus_loop_ns),
+        .statuses = sum.statuses,
+        .errors = sum.errors,
+        .send_lateness_not_queued = .{
+            .p50_ns = sum.send_lateness_not_queued.percentile_ns(.p50),
+            .p99_ns = sum.send_lateness_not_queued.percentile_ns(.p99),
+            .p99_9_ns = signals.lateness_not_queued_p99_9_ns,
+            .max_ns = sum.send_lateness_not_queued.max_ns,
+        },
+        .signals = signals,
+        .cpu_ns = cpu_ns,
     };
+}
+
+/// An instant of the loops' clock as nanoseconds since 1970, from the difference of the two
+/// clocks (decision 34 as amended).
+/// A system clock set before 1970 gives 0.
+pub fn unix_ns_of(loop_ns: u64, real_minus_loop_ns: i128) u64 {
+    const unix_ns = @as(i128, loop_ns) + real_minus_loop_ns;
+    return @intCast(std.math.clamp(unix_ns, 0, std.math.maxInt(u64)));
 }
 
 /// What stopped the ladder after a step judged `step_verdict`, the last step when `last`: null
@@ -325,6 +366,13 @@ test "decision 34: a step that breaks a rule stops the ladder, and the last step
     try testing.expectEqual(StoppedBy.bound, stopped_by_of(.bound, false).?);
     try testing.expectEqual(StoppedBy.requests, stopped_by_of(.requests, true).?);
     try testing.expectEqual(StoppedBy.tool, stopped_by_of(.tool, false).?);
+}
+
+test "decision 34 as amended: a step's instant on the loops' clock reads as seconds since 1970" {
+    // A loop that started 10 s after boot, on a system whose clock read 1,764,849,600 s then.
+    const real_minus_loop_ns: i128 = 1_764_849_590 * constants.ns_per_s;
+    try testing.expectEqual(1_764_849_600 * constants.ns_per_s + 250, unix_ns_of(10 * constants.ns_per_s + 250, real_minus_loop_ns));
+    try testing.expectEqual(0, unix_ns_of(10, -20));
 }
 
 test "decision 34: each step plans its rate over its seconds, the first step's warm-up with it" {

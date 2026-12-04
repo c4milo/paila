@@ -71,6 +71,14 @@ pub const LadderStep = struct {
     limit: verdict.Limit,
     /// The time from the step's last planned instant to its drain's end.
     drain_ns: u64,
+    /// The nanoseconds since 1970 at the step's first measured instant (decision 34 as amended).
+    started_unix_ns: u64,
+    /// The members of a run that describe the step alone, as `Result` names them.
+    statuses: []const StatusCount,
+    errors: []const ErrorCount,
+    send_lateness_not_queued: OwnPercentiles,
+    signals: verdict.Signals,
+    worker_cpu_ns: []const u64,
 
     /// The requests that ended in a second of the step's time, as oha counts its rate, in
     /// thousandths.
@@ -80,6 +88,10 @@ pub const LadderStep = struct {
         return @intCast(@as(u128, ended) * constants.ns_per_s * constants.per_mille / step.total_ns);
     }
 };
+
+/// The percentiles that the output writes of one of the tool's own histograms, and its greatest
+/// value.
+pub const OwnPercentiles = struct { p50_ns: u64, p99_ns: u64, p99_9_ns: u64, max_ns: u64 };
 
 /// `--bound`: a percentile's name, as `p99`, and a time (decision 34).
 pub const Bound = struct { percentile: []const u8, ns: u64 };

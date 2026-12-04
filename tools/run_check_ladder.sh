@@ -16,7 +16,8 @@ ladder_runs() {
   # Each step holds, and the output reports the last. The warm-up runs once, at the first rate.
   run -r 500,1k,2k --bound p99.9=1s -d 1s --warmup 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/ladder_last.json"
   python3 "$check" laddered "$scratch/ladder_last.json" 500,1000,2000 held,held,held "$connections"
-  # With no bound, each step runs, and no step is judged.
-  run -r 500,1k -d 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/ladder_free.json"
+  # With no bound, each step runs, and no step is judged. A Debug build's verdict names the tool
+  # at the first step, so this run's warm-up shows in any build that `started` follows it.
+  run -r 500,1k -d 1s --warmup 1s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/ladder_free.json"
   python3 "$check" laddered "$scratch/ladder_free.json" 500,1000 -,- "$connections"
 }

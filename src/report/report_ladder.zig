@@ -5,6 +5,7 @@ const assert = std.debug.assert;
 const verdict = @import("verdict");
 const constants = @import("constants.zig");
 const format = @import("report_format.zig");
+const json_part = @import("report_json.zig");
 const paint = @import("report_paint.zig");
 const report = @import("report.zig");
 
@@ -52,7 +53,26 @@ fn json_step(step: *const LadderStep, writer: *Writer) Writer.Error!void {
     try format.seconds(writer, step.latency_p99_9_ns);
     try writer.print(" }}, \"limit\": \"{s}\", \"drainSeconds\": ", .{step.limit.text()});
     try format.seconds(writer, step.drain_ns);
+    try own_members(step, writer);
     try writer.writeAll(" }");
+}
+
+/// The members of a run that describe the step alone, each on a line of its own (decision 34 as
+/// amended): its first measured instant in seconds since 1970, then the run's members.
+fn own_members(step: *const LadderStep, writer: *Writer) Writer.Error!void {
+    const indent = ",\n          ";
+    try writer.print("{s}\"started\": ", .{indent});
+    try format.seconds(writer, step.started_unix_ns);
+    try writer.print("{s}\"statusCodeDistribution\": ", .{indent});
+    try json_part.status_counts(step.statuses, writer);
+    try writer.print("{s}\"errorDistribution\": ", .{indent});
+    try json_part.error_counts(step.errors, writer);
+    try writer.print("{s}\"sendLatenessNotQueuedPercentiles\": ", .{indent});
+    try json_part.own_percentiles(&step.send_lateness_not_queued, writer);
+    try writer.print("{s}\"limitSignals\": ", .{indent});
+    try json_part.limit_signals(&step.signals, writer);
+    try writer.print("{s}\"workerCpu\": ", .{indent});
+    try json_part.worker_cpu(step.worker_cpu_ns, @as(u64, step.seconds) * constants.ns_per_s, writer);
 }
 
 /// What a row of `perSecond` belongs to: its step, from 0, its second in the step, from 1, and
@@ -174,4 +194,53 @@ fn cell(writer: *Writer, value: []const u8, last: bool) Writer.Error!void {
 fn padded(writer: *Writer, value: []const u8) Writer.Error!void {
     try writer.writeAll(value);
     try paint.spaces(writer, constants.value_columns -| paint.columns(value));
+}
+
+const testing = std.testing;
+
+test "decision 34 as amended: each step writes its instant, its statuses, its causes and its own figures" {
+    // A step whose figures differ from each other, so a member written from the wrong figure shows.
+    const steps = [_]LadderStep{.{
+        .rate = 100,
+        .seconds = 4,
+        .warmup_seconds = 0,
+        .verdict = null,
+        .requests = .{ .planned = 400, .answered = 398, .failed = 1, .refused = 1, .unanswered = 0, .queued = 3 },
+        .total_ns = 4_000_000_000,
+        .statuses_under_max = false,
+        .latency_p50_ns = 101_000,
+        .latency_p99_ns = 2_104_000,
+        .latency_p99_9_ns = 50_000_000,
+        .limit = .server,
+        .drain_ns = 2_100_000,
+        .started_unix_ns = 1_764_849_612_031_250_000,
+        .statuses = &.{ .{ .status = 200, .count = 396 }, .{ .status = 503, .count = 2 } },
+        .errors = &.{ .{ .name = "closed", .count = 1 }, .{ .name = "queue full", .count = 1 } },
+        .send_lateness_not_queued = .{ .p50_ns = 4_000, .p99_ns = 12_000, .p99_9_ns = 31_000, .max_ns = 140_000 },
+        .signals = .{
+            .sent_not_queued = 395,
+            .late_not_queued = 2,
+            .lateness_not_queued_p99_9_ns = 31_000,
+            .planned = 400,
+            .queued = 3,
+            .refused = 1,
+            .waited_for_connection = 0,
+        },
+        .worker_cpu_ns = &.{ 400_000_000, 600_000_000 },
+    }};
+    const ladder: Ladder = .{ .bound = null, .steps = &steps, .reported = 0, .highest_held = null, .stopped_by = null };
+    var buffer: [4096]u8 = undefined;
+    var writer: Writer = .fixed(&buffer);
+    try json(&ladder, &writer);
+    const expected =
+        \\"limit": "server", "drainSeconds": 0.002100000,
+        \\          "started": 1764849612.031250000,
+        \\          "statusCodeDistribution": { "200": 396, "503": 2 },
+        \\          "errorDistribution": { "closed": 1, "queue full": 1 },
+        \\          "sendLatenessNotQueuedPercentiles": { "p50": 0.000004000, "p99": 0.000012000, "p99.9": 0.000031000, "max": 0.000140000 },
+        \\          "limitSignals": { "sentNotQueued": 395, "lateNotQueued": 2, "lateShare": 0.005, "lateShareMax": 0.100, "latenessMax": 0.000100000, "lateTail": false, "waited": 4, "waitedShare": 0.010, "waitedShareMax": 0.100 },
+        \\          "workerCpu": [ { "seconds": 0.400000000, "share": 0.100 }, { "seconds": 0.600000000, "share": 0.150 } ] }
+        \\      ]
+    ;
+    try testing.expect(std.mem.find(u8, writer.buffered(), expected) != null);
 }

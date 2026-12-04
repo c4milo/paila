@@ -531,10 +531,24 @@ exact bytes of one fixed result: each time has nine digits after the point.
                       "unanswered": 0, "queued": 0 },
         "statusUnder400": true,
         "latencyPercentiles": { "p50": 0.000101, "p99": 0.000310, "p99.9": 0.000871 },
-        "limit": "none", "drainSeconds": 0.0021 }
+        "limit": "none", "drainSeconds": 0.0021,
+        "started": 1764849612.031250000,
+        "statusCodeDistribution": { "200": 50000 },
+        "errorDistribution": {},
+        "sendLatenessNotQueuedPercentiles": { "p50": 0.000004, "p99": 0.000012, "p99.9": 0.000031,
+                                              "max": 0.000140 },
+        "limitSignals": { "sentNotQueued": 50000, "lateNotQueued": 0, "lateShare": 0.000,
+                          "lateShareMax": 0.100, "latenessMax": 0.0001, "lateTail": false,
+                          "waited": 0, "waitedShare": 0.000, "waitedShareMax": 0.100 },
+        "workerCpu": [ { "seconds": 0.412, "share": 0.082 }, { "seconds": 0.398, "share": 0.079 } ] }
     ]
   }
   ```
+
+  The members after `drainSeconds` have the names and the forms of the run's members of those
+  names, and describe the step alone (decision 34 as amended). `started` is the seconds since
+  1970 at the step's first measured instant, after the first step's warm-up. A worker's `share`
+  is of the step's seconds.
 
   `stoppedBy` is `bound` when a step's percentile passed the bound, `requests` when a step had
   a request with no response or a status of 400 or more, or reached less than 95% of its rate,
@@ -1353,6 +1367,30 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   Two were NOT CAUGHT at first: the test of 95% never reached it exactly, and `run_ladder.zig`
   was in no list of the program's test files.
   The tag `v0.2.0` names the release that holds this step.
+- **Step 13, each step of a ladder carries its own figures (decision 34 as amended).** The owner
+  ruled it on 2026-12-04, so that colibri's latency run can run one ladder for each server and
+  protocol and keep each section of its report. Each step adds `started`, its statuses, its
+  causes, its own send lateness, its verdict's signals and each worker's CPU time.
+  **Check:**
+  - The unit tests of `report`: a step's new members against fixed bytes, and the step of the
+    fixed result with its instant.
+  - The unit tests of the program: a step's instant on the loops' clock reads as seconds since
+    1970, and an instant before 1970 reads as 0. The system's clock reads past the loops' clock
+    by more than 2025's seconds.
+  - The ladder runs of each protocol check: a step's statuses add up to its answered requests,
+    its causes to its failed and refused ones at least, and its signals and CPU times describe
+    its plan. Each step starts after the step before it has run its seconds, and at most 0.5 s
+    after its drain. The step reported holds the run's statuses, causes and own figures. The
+    ladder with no bound runs a warm-up, because a Debug build's verdict names the tool at the
+    first step of the ladder with a bound.
+  Met on 2026-12-04, in the container of step 5: each check passed over h11, h2, h11 over TLS,
+  h2 over TLS and h3. Mutations, each CAUGHT. Against the ladder runs of the h11 check: a step's
+  instant without the offset between the clocks, the statuses and the CPU times of the step
+  reported in each step, the p99.9 of the own send lateness read at the p99, and the instant read
+  before the warm-up. That last was NOT CAUGHT at first: in a Debug build the ladder with a
+  warm-up ran one step, so the ladder with no bound runs a warm-up now. Against `test-paila`: the
+  offset subtracted. Against `test-report`: no causes written, and each CPU share of one more
+  second.
 
 ## 14. The checks the tool must pass
 

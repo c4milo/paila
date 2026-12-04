@@ -91,9 +91,9 @@ pub fn write(
         .send_lateness = &sum.send_lateness,
         .send_lateness_not_queued = &sum.send_lateness_not_queued,
         .queue_wait = &sum.queue_wait,
-        .statuses = named_statuses(sum, statuses),
+        .statuses = named_statuses(&sum.statuses, statuses),
         .grpc = if (options.grpc) .{ .codes = sum.grpc_statuses, .missing = sum.grpc_missing } else null,
-        .errors = named_errors(sum, errors),
+        .errors = named_errors(&sum.errors, errors),
         .preamble_requests = sum.preamble_requests,
         .preamble_ns = sum.preamble_ns,
         .worker_cpu_ns = ladder.reported_cpu_ns,
@@ -127,6 +127,12 @@ fn ladder_of(ladder: anytype, options: *const arguments.Options) !report.Ladder 
             .latency_p99_9_ns = result.latency_p99_9_ns,
             .limit = result.limit,
             .drain_ns = result.drain_ns,
+            .started_unix_ns = result.started_unix_ns,
+            .statuses = named_statuses(&result.statuses, try memory.slice(report.StatusCount, nonzero(&result.statuses))),
+            .errors = named_errors(&result.errors, try memory.slice(report.ErrorCount, nonzero(&result.errors))),
+            .send_lateness_not_queued = result.send_lateness_not_queued,
+            .signals = result.signals,
+            .worker_cpu_ns = result.cpu_ns,
         };
         inline for (@typeInfo(report.StepRequests).@"struct".fields) |field| {
             @field(step.requests, field.name) = @field(result.counts, field.name);
@@ -167,10 +173,18 @@ comptime {
     std.debug.assert(arguments.constants.streams_h11_max == worker_module.constants.streams_h11_max);
 }
 
-/// Each status that a response carried, in rising order.
-pub fn named_statuses(sum: *const Tally, room: []report.StatusCount) []const report.StatusCount {
+/// The counts over 0 of `counts`.
+fn nonzero(counts: []const u64) usize {
     var count: usize = 0;
-    for (sum.statuses, 0..) |responses, status| {
+    for (counts) |each| count += @intFromBool(each > 0);
+    return count;
+}
+
+/// Each status that a response carried, in rising order, from the responses of each status.
+pub fn named_statuses(responses_of: *const [worker_module.constants.status_codes]u64, room: []report.StatusCount) []const report.StatusCount {
+    assert(room.len >= nonzero(responses_of));
+    var count: usize = 0;
+    for (responses_of, 0..) |responses, status| {
         if (responses == 0) continue;
         room[count] = .{ .status = @intCast(status), .count = responses };
         count += 1;
@@ -178,10 +192,11 @@ pub fn named_statuses(sum: *const Tally, room: []report.StatusCount) []const rep
     return room[0..count];
 }
 
-/// Each cause that ended a request, by the name the output writes.
-pub fn named_errors(sum: *const Tally, room: []report.ErrorCount) []const report.ErrorCount {
+/// Each cause that ended a request, by the name the output writes, from the requests of each.
+pub fn named_errors(requests_of: *const [ErrorKind.count]u64, room: []report.ErrorCount) []const report.ErrorCount {
+    assert(room.len >= nonzero(requests_of));
     var count: usize = 0;
-    for (sum.errors, 0..) |requests, kind| {
+    for (requests_of, 0..) |requests, kind| {
         if (requests == 0) continue;
         room[count] = .{ .name = ErrorKind.name(@enumFromInt(kind)), .count = requests };
         count += 1;
@@ -202,12 +217,13 @@ test "design §11.1: the report names each status and each cause that has a coun
     test_sum.count_error(.closed);
     var statuses: [worker_module.constants.status_codes]report.StatusCount = undefined;
     var errors: [ErrorKind.count]report.ErrorCount = undefined;
-    const named = named_statuses(&test_sum, &statuses);
+    const named = named_statuses(&test_sum.statuses, &statuses);
     try std.testing.expectEqual(2, named.len);
     try std.testing.expectEqual(200, named[0].status);
     try std.testing.expectEqual(2, named[0].count);
     try std.testing.expectEqual(503, named[1].status);
-    const causes = named_errors(&test_sum, &errors);
+    const causes = named_errors(&test_sum.errors, &errors);
+    try std.testing.expectEqual(2, nonzero(&test_sum.statuses));
     try std.testing.expectEqual(2, causes.len);
     try std.testing.expectEqualStrings("closed", causes[0].name);
     try std.testing.expectEqualStrings("queue full", causes[1].name);

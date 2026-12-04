@@ -405,6 +405,12 @@ fn ladder_step(rate: u64, warmup_seconds: u32, judged: @import("verdict").StepVe
         .latency_p99_9_ns = 50_000_000,
         .limit = .none,
         .drain_ns = 2_100_000,
+        .started_unix_ns = 1_764_849_600_000_000_000 + rate,
+        .statuses = &.{.{ .status = 200, .count = 500 }},
+        .errors = &.{},
+        .send_lateness_not_queued = .{ .p50_ns = 4_000, .p99_ns = 12_000, .p99_9_ns = 31_000, .max_ns = 140_000 },
+        .signals = fixed_result().signals,
+        .worker_cpu_ns = &.{ 400_000_000, 500_000_000 },
     };
 }
 
@@ -423,7 +429,7 @@ test "decision 34: the JSON names the ladder's steps, its highest step held, and
     var steps: [3]report.LadderStep = undefined;
     const result = ladder_result(&steps);
     const json = written(&buffer, report.write_json, &result);
-    try testing.expect(std.mem.find(u8, json, "    \"pattern\": { \"name\": \"even\" },\n    \"ladder\": {\n      \"bound\": { \"percentile\": \"p99\", \"seconds\": 0.010000000 },\n      \"reported\": 200, \"highestHeld\": 200, \"stoppedBy\": \"bound\",\n      \"steps\": [\n        { \"rate\": 100, \"seconds\": 5, \"held\": true, \"requestsPerSec\": 100.000, \"requests\": { \"planned\": 500, \"answered\": 500, \"failed\": 0, \"refused\": 0, \"unanswered\": 0, \"queued\": 0 }, \"statusUnder400\": true, \"latencyPercentiles\": { \"p50\": 0.000101000, \"p99\": 0.002104000, \"p99.9\": 0.050000000 }, \"limit\": \"none\", \"drainSeconds\": 0.002100000 },\n") != null);
+    try testing.expect(std.mem.find(u8, json, "    \"pattern\": { \"name\": \"even\" },\n    \"ladder\": {\n      \"bound\": { \"percentile\": \"p99\", \"seconds\": 0.010000000 },\n      \"reported\": 200, \"highestHeld\": 200, \"stoppedBy\": \"bound\",\n      \"steps\": [\n        { \"rate\": 100, \"seconds\": 5, \"held\": true, \"requestsPerSec\": 100.000, \"requests\": { \"planned\": 500, \"answered\": 500, \"failed\": 0, \"refused\": 0, \"unanswered\": 0, \"queued\": 0 }, \"statusUnder400\": true, \"latencyPercentiles\": { \"p50\": 0.000101000, \"p99\": 0.002104000, \"p99.9\": 0.050000000 }, \"limit\": \"none\", \"drainSeconds\": 0.002100000,\n          \"started\": 1764849600.000000100,\n") != null);
     try testing.expect(std.mem.find(u8, json, "{ \"rate\": 400, \"seconds\": 5, \"held\": false, \"requestsPerSec\": 400.000,") != null);
     // Each step's rows start at its second 1, and the first step's warm-up alone is one.
     try testing.expect(std.mem.find(u8, json, "{ \"step\": 0, \"second\": 1, \"warmup\": true,") != null);

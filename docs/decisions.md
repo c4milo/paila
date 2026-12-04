@@ -42,7 +42,7 @@ recall. A recalled fact was not checked in this work.
 | [31](#decision-31) | `--grpc` sends gRPC calls and counts each gRPC status | ruled 2026-12-02 |
 | [32](#decision-32) | A run in a terminal shows its progress unless asked not to | ruled 2026-12-02 |
 | [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
-| [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03 |
+| [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03, amended 2026-12-04: each step carries its own figures |
 
 ## Decision 1
 
@@ -1135,3 +1135,33 @@ Each worker holds the rows of one step, and the main thread the rows of the whol
 bytes a second. Between two steps each worker clears its five histograms, 680 KiB, while no
 request is due. The main thread holds the sum of the highest step that held beside the sum of
 the last step: five histograms more.
+
+Amended on 2026-12-04. colibri's latency report gives, for each rate, figures that a step of 0.2.0
+does not hold: the statuses other than 200 and the errors, paila's own send lateness, its verdict's
+shares and its CPU time a request. It also counts the server's CPU time and UDP datagrams in each
+load, which needs the load's start on a clock that another program reads. The owner ruled the same
+day that each step carries them, so that colibri runs one ladder for each server and protocol:
+
+11. **Each step carries the members of a run that describe one load**, with the name and the
+    form of the run's member: `statusCodeDistribution`, `errorDistribution`,
+    `sendLatenessNotQueuedPercentiles`, `limitSignals` and `workerCpu`. A worker's `share` is of
+    the step's seconds.
+12. **Each step names `started`**, the seconds since 1970 at its first measured instant. The main
+    thread reads the system's clock and the clock of the workers' loops once, one after the
+    other, when the ladder starts. It adds their difference to each step's first instant on the
+    loop's clock. Rotor's loop reads `CLOCK_MONOTONIC` on Linux, which moves with no change of the
+    system's clock, so the difference holds for the run.
+
+The alternatives refused:
+
+- **One JSON for each step, in a directory that a flag names.** The output of a run would be
+  several files, and each would repeat the members of the run.
+- **A line on stderr as each step starts.** A reader would join two outputs, and stderr holds the
+  tool's warnings.
+- **colibri cuts the run by the rows of `perSecond`.** A row holds no status, no error and no
+  percentile, and no instant of the system's clock.
+- **`started` on the loop's clock.** No other program knows where that clock starts.
+
+Cost: each step's statuses, 4,800 bytes, its causes, and each worker's CPU time, mapped once for
+`ladder_steps_max` steps. A page holds memory only once a step writes it (decision 14), so a
+ladder of 9 steps writes about 45 KiB.

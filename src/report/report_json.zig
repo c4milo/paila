@@ -35,11 +35,6 @@ const oha_quantiles = [_]struct { []const u8, Quantile }{
     .{ "p95", .p95 }, .{ "p99", .p99 }, .{ "p99.9", .p99_9 }, .{ "p99.99", .p99_99 },
 };
 
-/// The percentiles of the tool's own histograms.
-const own_quantiles = [_]struct { []const u8, Quantile }{
-    .{ "p50", .p50 }, .{ "p99", .p99 }, .{ "p99.9", .p99_9 },
-};
-
 fn summary(result: *const Result, writer: *Writer) Writer.Error!void {
     const counts = &result.counts;
     try writer.writeAll("  \"summary\": {\n    \"successRate\": ");
@@ -74,21 +69,35 @@ fn percentiles(values: *const Histogram, writer: *Writer, quantiles: []const str
 }
 
 fn statuses(result: *const Result, writer: *Writer) Writer.Error!void {
-    try writer.writeAll("  \"statusCodeDistribution\": {");
-    for (result.statuses, 0..) |entry, index| {
-        try writer.print("{s} \"{d}\": {d}", .{ if (index == 0) "" else ",", entry.status, entry.count });
-    }
-    try writer.writeAll(if (result.statuses.len == 0) "},\n" else " },\n");
+    try writer.writeAll("  \"statusCodeDistribution\": ");
+    try status_counts(result.statuses, writer);
+    try writer.writeAll(",\n");
 }
 
 fn errors(result: *const Result, writer: *Writer) Writer.Error!void {
-    try writer.writeAll("  \"errorDistribution\": {");
-    for (result.errors, 0..) |entry, index| {
+    try writer.writeAll("  \"errorDistribution\": ");
+    try error_counts(result.errors, writer);
+    try writer.writeAll(",\n");
+}
+
+/// The value of `statusCodeDistribution`: each status with its count, or `{}`.
+pub fn status_counts(counted: []const report.StatusCount, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("{");
+    for (counted, 0..) |entry, index| {
+        try writer.print("{s} \"{d}\": {d}", .{ if (index == 0) "" else ",", entry.status, entry.count });
+    }
+    try writer.writeAll(if (counted.len == 0) "}" else " }");
+}
+
+/// The value of `errorDistribution`: each cause with its count, or `{}`.
+pub fn error_counts(counted: []const report.ErrorCount, writer: *Writer) Writer.Error!void {
+    try writer.writeAll("{");
+    for (counted, 0..) |entry, index| {
         // A cause is one of the tool's own names: letters, digits and spaces, with no quote.
         for (entry.name) |byte| assert(byte != '"' and byte != '\\' and byte >= ' ');
         try writer.print("{s} \"{s}\": {d}", .{ if (index == 0) "" else ",", entry.name, entry.count });
     }
-    try writer.writeAll(if (result.errors.len == 0) "},\n" else " },\n");
+    try writer.writeAll(if (counted.len == 0) "}" else " }");
 }
 
 fn own(result: *const Result, writer: *Writer) Writer.Error!void {
@@ -120,16 +129,11 @@ fn own(result: *const Result, writer: *Writer) Writer.Error!void {
     });
     try writer.print("    \"preamble\": {{ \"requests\": {d}, \"seconds\": ", .{result.preamble_requests});
     try format.seconds(writer, result.preamble_ns);
-    try writer.writeAll(" },\n    \"workerCpu\": [");
-    for (result.worker_cpu_ns, 0..) |cpu_ns, index| {
-        try writer.writeAll(if (index == 0) " { \"seconds\": " else ", { \"seconds\": ");
-        try format.seconds(writer, cpu_ns);
-        try writer.writeAll(", \"share\": ");
-        try format.ratio(writer, cpu_ns, result.plan_ns, constants.per_mille, constants.per_mille_digits);
-        try writer.writeAll(" }");
-    }
-    try writer.print(" ],\n    \"limit\": \"{s}\",\n", .{result.limit.text()});
-    try limit_signals(result, writer);
+    try writer.writeAll(" },\n    \"workerCpu\": ");
+    try worker_cpu(result.worker_cpu_ns, result.plan_ns, writer);
+    try writer.print(",\n    \"limit\": \"{s}\",\n    \"limitSignals\": ", .{result.limit.text()});
+    try limit_signals(&result.signals, writer);
+    try writer.writeAll(",\n");
     try environment(&result.environment, writer);
     try per_second(result, writer);
     try histograms(result, writer);
@@ -201,11 +205,23 @@ fn pattern(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll(" },\n");
 }
 
-/// What the verdict read (design §9, decision 21): the sends of the tool's own, the late ones,
-/// their share and its limit, and the lateness that counts as late.
-fn limit_signals(result: *const Result, writer: *Writer) Writer.Error!void {
-    const signals = &result.signals;
-    try writer.print("    \"limitSignals\": {{ \"sentNotQueued\": {d}, \"lateNotQueued\": {d}, \"lateShare\": ", .{ signals.sent_not_queued, signals.late_not_queued });
+/// The value of `workerCpu`: each worker's CPU time, and its share of `plan_ns`.
+pub fn worker_cpu(cpu_ns: []const u64, plan_ns: u64, writer: *Writer) Writer.Error!void {
+    assert(cpu_ns.len > 0 and plan_ns > 0);
+    for (cpu_ns, 0..) |each_ns, index| {
+        try writer.writeAll(if (index == 0) "[ { \"seconds\": " else ", { \"seconds\": ");
+        try format.seconds(writer, each_ns);
+        try writer.writeAll(", \"share\": ");
+        try format.ratio(writer, each_ns, plan_ns, constants.per_mille, constants.per_mille_digits);
+        try writer.writeAll(" }");
+    }
+    try writer.writeAll(" ]");
+}
+
+/// The value of `limitSignals`, what the verdict read (design §9, decision 21): the sends of the
+/// tool's own, the late ones, their share and its limit, and the lateness that counts as late.
+pub fn limit_signals(signals: *const verdict.Signals, writer: *Writer) Writer.Error!void {
+    try writer.print("{{ \"sentNotQueued\": {d}, \"lateNotQueued\": {d}, \"lateShare\": ", .{ signals.sent_not_queued, signals.late_not_queued });
     try format.ratio(writer, signals.late_not_queued, @max(signals.sent_not_queued, 1), constants.per_mille, constants.per_mille_digits);
     try writer.writeAll(", \"lateShareMax\": ");
     try format.ratio(writer, verdict.constants.tool_late_per_mille_max, verdict.constants.per_mille, constants.per_mille, constants.per_mille_digits);
@@ -215,7 +231,7 @@ fn limit_signals(result: *const Result, writer: *Writer) Writer.Error!void {
     try format.ratio(writer, signals.waiting(), @max(signals.planned, 1), constants.per_mille, constants.per_mille_digits);
     try writer.writeAll(", \"waitedShareMax\": ");
     try format.ratio(writer, verdict.constants.server_waited_per_mille_max, verdict.constants.per_mille, constants.per_mille, constants.per_mille_digits);
-    try writer.writeAll(" },\n");
+    try writer.writeAll(" }");
 }
 
 /// How the number was made (decision 22).
@@ -248,10 +264,30 @@ fn lateness(result: *const Result, writer: *Writer) Writer.Error!void {
         .{ "queueWaitPercentiles", result.queue_wait },
     };
     for (named) |entry| {
-        try writer.print("    \"{s}\": {{", .{entry[0]});
-        try percentiles(entry[1], writer, &own_quantiles);
-        try writer.writeAll(", \"max\": ");
-        try format.seconds(writer, entry[1].max_ns);
-        try writer.writeAll(" },\n");
+        try writer.print("    \"{s}\": ", .{entry[0]});
+        try own_percentiles(&own_percentiles_of(entry[1]), writer);
+        try writer.writeAll(",\n");
     }
+}
+
+/// The percentiles that the output writes of one of the tool's own histograms.
+pub fn own_percentiles_of(values: *const Histogram) report.OwnPercentiles {
+    return .{
+        .p50_ns = values.percentile_ns(.p50),
+        .p99_ns = values.percentile_ns(.p99),
+        .p99_9_ns = values.percentile_ns(.p99_9),
+        .max_ns = values.max_ns,
+    };
+}
+
+/// The value of one of the tool's own histograms: its percentiles and its greatest value.
+pub fn own_percentiles(values: *const report.OwnPercentiles, writer: *Writer) Writer.Error!void {
+    const named = [_]struct { []const u8, u64 }{
+        .{ "p50", values.p50_ns }, .{ "p99", values.p99_ns }, .{ "p99.9", values.p99_9_ns }, .{ "max", values.max_ns },
+    };
+    for (named, 0..) |entry, index| {
+        try writer.print("{s} \"{s}\": ", .{ if (index == 0) "{" else ",", entry[0] });
+        try format.seconds(writer, entry[1]);
+    }
+    try writer.writeAll(" }");
 }

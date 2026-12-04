@@ -1,6 +1,8 @@
 """The ladder runs of tools/run_check.sh (decision 34): each step that ran, the step that the output
 reports, and the rows of each step."""
 
+import time
+
 from run_check_common import fail, invariant
 
 # The members of a step's requests, which the run's own requests hold too.
@@ -54,6 +56,56 @@ def step_holds(step, rate, seconds, bound):
         fail(f"the step of {rate} req/s held with a {bound['percentile']} of {measured} s past {bound['seconds']} s")
 
 
+# The seconds a step may start past the step before it, its drain and its seconds: the main
+# thread's polls and the workers' start margin. The first step's warm-up is less than either.
+STEP_GAP_MAX = 0.5
+
+# The members of a step that the run writes under the same names (decision 34 as amended). Each
+# member of `paila`'s but `workerCpu`, whose share is of the same seconds.
+OWN_MEMBERS = ("sendLatenessNotQueuedPercentiles", "limitSignals", "workerCpu")
+
+
+def own_figures(step, workers):
+    """A step's statuses count its answered requests, and its causes its failed and refused ones
+    at least. Its own send lateness and its verdict's shares describe its plan, and each worker
+    names its CPU time."""
+    requests = step["requests"]
+    if sum(step["statusCodeDistribution"].values()) != requests["answered"]:
+        fail(f"the step of {step['rate']} req/s counts {step['statusCodeDistribution']} for {requests['answered']} answers")
+    if sum(step["errorDistribution"].values()) < requests["failed"] + requests["refused"]:
+        fail(f"the step of {step['rate']} req/s counts {step['errorDistribution']} for {requests}")
+    if step["limitSignals"]["sentNotQueued"] > requests["planned"] or len(step["workerCpu"]) != workers:
+        fail(f"the step of {step['rate']} req/s holds {step['limitSignals']} and {step['workerCpu']}")
+    lateness = step["sendLatenessNotQueuedPercentiles"]
+    if not lateness["p50"] <= lateness["p99"] <= lateness["p99.9"] <= lateness["max"]:
+        fail(f"the step of {step['rate']} req/s has the own lateness {lateness}")
+
+
+def instants(own, steps):
+    """Each step starts after the step before it has run its seconds and drained, and soon after,
+    after the program started and before now, on the system's clock. `started` is after the
+    warm-up, so the first step's warm-up adds no gap."""
+    started = [step["started"] for step in steps]
+    if not own["environment"]["started"] <= started[0] or started[-1] > time.time():
+        fail(f"the steps start at {started}, and the program at {own['environment']['started']}")
+    for before, after in zip(steps, steps[1:]):
+        if after["started"] < before["started"] + before["seconds"]:
+            fail(f"the step of {after['rate']} req/s starts at {after['started']}, inside the step before it")
+        if after["started"] > before["started"] + before["seconds"] + before["drainSeconds"] + STEP_GAP_MAX:
+            fail(f"the step of {after['rate']} req/s starts at {after['started']}, long after the step before it")
+
+
+def reported_figures(data, step):
+    """The step that the output reports holds the run's statuses, causes and own figures."""
+    own = data["paila"]
+    for name in ("statusCodeDistribution", "errorDistribution"):
+        if step[name] != data[name]:
+            fail(f"{name} is {data[name]}, and the step reported holds {step[name]}")
+    for name in OWN_MEMBERS:
+        if step[name] != own[name]:
+            fail(f"{name} is {own[name]}, and the step reported holds {step[name]}")
+
+
 def reported(data, ladder, ran):
     """oha's members and `paila`'s own describe the highest step held, or the first (rule 8)."""
     own = data["paila"]
@@ -67,6 +119,7 @@ def reported(data, ladder, ran):
     for name in STEP_REQUESTS:
         if own["requests"][name] != steps[index]["requests"][name]:
             fail(f"requests.{name} is {own['requests'][name]}, and the step reported holds {steps[index]['requests'][name]}")
+    reported_figures(data, steps[index])
 
 
 def rows_of_steps(own, steps):
@@ -108,5 +161,7 @@ def laddered(data, rates, expected, connections):
         fail(f"stoppedBy is {ladder['stoppedBy']} and the bound {ladder['bound']} for the steps {ran}")
     for step, rate in zip(steps, rates):
         step_holds(step, rate, own["seconds"], ladder["bound"] or {"percentile": "", "seconds": 0})
+        own_figures(step, own["workers"])
+    instants(own, steps)
     reported(data, ladder, ran)
     rows_of_steps(own, steps)

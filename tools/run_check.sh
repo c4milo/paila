@@ -89,6 +89,9 @@ trap cleanup EXIT
 
 # Starts the server with <arguments>, and sets `port` once it says it listens.
 start_server() {
+  # The log exists before the first read: the shell that starts the server in the background may
+  # not have opened it yet, and under `set -e` a read of no file ends the check.
+  : >"$scratch/server.log"
   "$stall_server" "${server_flags[@]}" "$@" >"$scratch/server.log" 2>&1 &
   server_pid=$!
   for _ in $(seq "$ready_tries"); do
@@ -167,6 +170,9 @@ placed_run() {
 # open their connections again, and the output counts them.
 reconnect_run() {
   local closing_pid closing_port status=0
+  # Each log exists before the first read, as in start_server.
+  : >"$scratch/closing.log"
+  : >"$scratch/silent.log"
   python3 "$here/closing_server.py" >"$scratch/closing.log" 2>&1 &
   closing_pid=$!
   for _ in $(seq "$ready_tries"); do

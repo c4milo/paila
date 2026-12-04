@@ -25,7 +25,7 @@ const lint_rule_files = [_][]const u8{ "README.md", "CLAUDE.md" };
 const tool_test_roots = [_][]const u8{ "tools/lint.zig", "tools/commit_lint.zig" };
 
 /// The most steps of `zig build test` beside the protocol checks: the lint, each module's tests,
-/// each tool's tests, the hook check and the format check.
+/// each tool's tests, the hook check, the charts' test and the format check.
 const others_max = 16;
 
 /// The git revision range `zig build lint-commits` checks.
@@ -89,6 +89,8 @@ pub fn build(b: *std.Build) void {
 
     others[others_count] = add_hook_check_step(b, pepegrillo_dependency);
     others_count += 1;
+    others[others_count] = add_charts_check_step(b);
+    others_count += 1;
     add_commit_lint_step(b, pepegrillo);
     add_hooks_step(b);
 
@@ -99,6 +101,16 @@ pub fn build(b: *std.Build) void {
 
     for (others[0..others_count]) |other| test_step.dependOn(other);
     add_check_steps(b, test_step, others[0..others_count], target, optimize, paila);
+}
+
+/// `zig build test-charts`: bench/compare/chart.py's own test, which draws each chart of a
+/// comparison from synthetic records and holds its version line.
+fn add_charts_check_step(b: *std.Build) *std.Build.Step {
+    const run = b.addSystemCommand(&.{ "python3", "bench/compare/chart.py", "--test" });
+    run.setEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
+    run.has_side_effects = true;
+    narrow_test_step(b, "charts").dependOn(&run.step);
+    return &run.step;
 }
 
 /// `zig build test-<name>`: the tests of one module, or of the tools, with nothing else in the

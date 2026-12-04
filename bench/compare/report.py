@@ -51,6 +51,7 @@ def load(out_dir):
         "settings": settings,
         "versions": read_lines(os.path.join(out_dir, "versions.txt")),
         "missing": read_lines(os.path.join(out_dir, "missing.txt")),
+        "source": dict(line.split("=", 1) for line in read_lines(os.path.join(out_dir, "source.txt")) if "=" in line),
     }
 
 
@@ -437,6 +438,9 @@ def header_section(data):
         "## Versions",
         "",
     ]
+    source = data.get("source") or {}
+    if source:
+        lines.append(f"- paila's checkout: {source.get('version', 'unknown')}, commit {source.get('commit', 'unknown')}")
     lines += [f"- {line}" for line in data["versions"]] or ["- none"]
     lines += ["", "## Left out", ""]
     lines += [f"- {line}" for line in data["missing"]] or ["- nothing"]

@@ -601,6 +601,19 @@ latency. It also measures each tool's CPU time a request and the highest rate ea
 `Compare` workflow runs it on GitHub's x86-64 and arm64 runners when a person starts it.
 [Its README](bench/compare/README.md) says what each measure means and what it cannot show.
 
+The charts below come from the latest run of `Compare` that a person published, on the arm64
+runner. The first line under each title names the version and the commit of paila that the run
+measured. A runner is no named machine, so read the order of the tools and not a speed. The CPU
+chart gives each tool's time as a multiple of paila's, and the accuracy chart an error share.
+The x86-64 runner's charts are on the branch
+[`charts`](https://github.com/c4milo/paila/tree/charts).
+
+![Bars of each load tool's p99.9 error against the wire's, at each rate, with no stall and with a stall of the server, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/accuracy-arm64.svg)
+
+![Bars of each load tool's CPU time a request as a multiple of paila's, at each rate, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/cpu-arm64.svg)
+
+![Bars of the highest rate each load tool holds, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/rate-arm64.svg)
+
 ## Design documents
 
 - [docs/design.md](docs/design.md): what paila measures, the module graph, the command line, the

@@ -11,6 +11,9 @@
 #
 #   bench/compare/compare.sh <out-dir>
 #
+# Last, chart.py draws the charts of the run into <out-dir>/charts, each named with the version and
+# the commit of paila that source.txt records.
+#
 # The server runs on SERVER_CORES, tcpdump on CAPTURE_CORE and each tool on TOOL_CORES. Each round
 # runs the tools in turns, from a different tool each round. A tool whose program is not found is
 # left out and named in <out-dir>/missing.txt, and so is the accuracy measure without tcpdump or
@@ -21,6 +24,8 @@ export PYTHONDONTWRITEBYTECODE=1
 
 here="$(cd "$(dirname "$0")" && pwd)"
 readonly here
+# shellcheck source=bench/compare/source.sh
+source "$here/source.sh"
 readonly out="${1:?usage: compare.sh <out-dir>}"
 
 PAILA="${PAILA:-zig-out/bin/paila}"
@@ -105,6 +110,7 @@ record_machine() {
     echo "host: ${RUNNER_LABEL:-$(uname -n)}"
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } >"$out/machine.txt"
+  paila_source "$here" >"$out/source.txt"
   {
     for name in TOOLS MEASURES RATES STALLS CEILING_RATES RUN_SECONDS CONNECTIONS ROUNDS \
       SERVER_CORES CAPTURE_CORE TOOL_CORES; do
@@ -351,3 +357,4 @@ for round in $(seq "$ROUNDS"); do
   [[ " $MEASURES " == *" ceiling "* ]] && ceiling_round "$round"
 done
 python3 "$here/report.py" "$out" "$out/report.md"
+python3 "$here/chart.py" "$out" "$out/charts"

@@ -26,6 +26,8 @@ on a connection. `stall_server` holds 128 connections at most.
 - `pcap_latency.py` reads a capture of the loopback and gives the wire's latency of each request.
 - `tool_output.py` reads each tool's own output and writes the record of one run.
 - `report.py` writes the report from the records.
+- `chart.py` draws the charts of the run from the same records (see "The charts").
+- `source.sh` names the version and the commit of the paila checkout, for `source.txt`.
 - `k6_constant_rate.js` is k6's script.
 
 ## The measures
@@ -103,6 +105,25 @@ so. `SERVER_CORES=0,1` runs one server on each core named, on one port, as
 - Each run starts a new server, so each run's stall starts with it.
 - Each round runs the tools in turns, and starts from the next tool each round.
 
+## The charts
+
+`chart.py <out-dir> [<charts-dir>]` draws three charts into `<out-dir>/charts`, and `compare.sh`
+runs it last:
+
+- `accuracy.svg`: each open-loop tool's p99.9 error against the wire from its plan, as a share of
+  the wire's, at each rate, with no stall and with each stall.
+- `cpu.svg`: each open-loop tool's CPU time a request at each rate of the ceiling, as a multiple of
+  paila's at that rate.
+- `rate.svg`: each open-loop tool's highest rate held, the median of the rounds. A `*` marks a tool
+  whose first rate not held filled the server's core.
+
+No chart gives a time, and each says to read the order of the tools, since a runner is no named
+machine. The first line under each title names paila's version and commit, as
+`paila v0.3.2, commit 8c167f9`, from `source.txt`. A run past a tag names the tag and the count of
+commits after it, as `paila v0.3.2+4, commit 1a2b3c4`. A chart exits when `source.txt` names no
+version of that form. `python3 bench/compare/chart.py --test` checks the charts on synthetic
+records, and `zig build test` runs it.
+
 ## Run it here
 
 Build paila and the test server, then run the script from the repository's root:
@@ -140,10 +161,11 @@ TOOLS="paila wrk" RATES=1000 CEILING_RATES="1000 10000" RUN_SECONDS=3 \
   bench/compare/compare.sh /tmp/compare-smoke
 ```
 
-The output folder holds `report.md`, `machine.txt`, `settings.env`, `versions.txt`,
-`missing.txt`, and a folder of each run under `runs/`. A run's folder holds the tool's output, its
-`cpu.json`, its `run.json`, its `result.json` and, with a capture, its `wire.json`. `report.py
-<out-dir> <report.md>` writes the report again from them.
+The output folder holds `report.md`, `charts/`, `machine.txt`, `settings.env`, `source.txt`,
+`versions.txt`, `missing.txt`, and a folder of each run under `runs/`. A run's folder holds the
+tool's output, its `cpu.json`, its `run.json`, its `result.json` and, with a capture, its
+`wire.json`. `report.py <out-dir> <report.md>` writes the report again from them, and `chart.py
+<out-dir>` the charts.
 
 ## Run it on GitHub's runners
 
@@ -151,8 +173,11 @@ The workflow `Compare`, `.github/workflows/compare.yml`, runs `compare.sh` on `u
 x86-64 runner, and on `ubuntu-24.04-arm`, an arm64 one. A person starts it from the Actions tab,
 and its inputs set the rates, the stalls, the seconds, the connections, the rounds, the tools and
 the server's cores. Each job installs each tool at a pinned version, checked by its SHA-256 or by
-its commit, and keeps its output folder as the artifact `compare-<machine>`. Its report is also the
-job's summary. A tool whose install fails is left out of the job's report and named in it.
+its commit, and keeps its output folder, the charts included, as the artifact `compare-<machine>`.
+Its report is also the job's summary. A tool whose install fails is left out of the job's report
+and named in it. With the input `publish`, once both jobs passed, the job `charts` writes both
+runners' charts as the one commit of the branch `charts`, as `<chart>-<machine>.svg`, and the
+README shows the arm64 ones from it. That job alone may write to the repository.
 
 GitHub's hosted runners are neither quiet nor the same machine from one run to the next. So a
 report gives each tool's order on that runner, and no document quotes its numbers as a tool's

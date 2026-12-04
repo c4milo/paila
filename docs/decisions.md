@@ -43,6 +43,7 @@ recall. A recalled fact was not checked in this work.
 | [32](#decision-32) | A run in a terminal shows its progress unless asked not to | ruled 2026-12-02 |
 | [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
 | [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03, amended 2026-12-04: each step carries its own figures |
+| [35](#decision-35) | Charts of the comparison, each named with paila's version and commit | ruled 2026-12-04 |
 
 ## Decision 1
 
@@ -1195,3 +1196,34 @@ The alternatives refused:
 Cost: each step's statuses, 4,800 bytes, its causes, and each worker's CPU time, mapped once for
 `ladder_steps_max` steps. A page holds memory only once a step writes it (decision 14), so a
 ladder of 9 steps writes about 45 KiB.
+
+## Decision 35
+
+**Charts of the comparison, each named with paila's version and commit.** The owner asked on
+2026-12-04 for charts of paila against the other load tools of `bench/compare/`, and for each
+chart to name the version it measured, in the same form as colibri, stdx and connect-zig.
+
+1. **Three charts for each runner**, drawn by `bench/compare/chart.py` from the records that
+   `report.py` reads. `accuracy.svg` gives each tool's p99.9 error against the wire from its
+   plan. `cpu.svg` gives each tool's CPU time a request as a multiple of paila's. `rate.svg`
+   gives each tool's highest rate held.
+2. **No chart gives a speed.** A runner is no named machine. So the CPU chart gives multiples of
+   paila's time in the same run, the accuracy chart an error share, and each chart says to read
+   the order of the tools.
+3. **The first line under each title** is `paila <version>, commit <commit>`, as
+   `paila v0.3.2, commit 8c167f9`. A run past a tag names the tag and the count of commits after
+   it, as `v0.3.2+4`. `compare.sh` writes both to `source.txt` from `bench/compare/source.sh`,
+   at the checkout it measures. A chart exits when `source.txt` names no version of that form.
+4. **Where the charts go.** `compare.sh` draws them into `<out-dir>/charts`, so each job of
+   `Compare` keeps them in its artifact. With the input `publish`, the job `charts` writes both
+   runners' charts as the one commit of the branch `charts`. That job alone has `contents:
+   write`. The README shows the arm64 charts from that branch and quotes no number.
+5. **A check.** `python3 bench/compare/chart.py --test` draws each chart from synthetic records,
+   holds the version line and its refusals, and runs `source.sh` on a scratch repository.
+   `zig build test` runs it, and `zig build test-charts` runs it alone.
+
+The alternatives refused:
+
+- **The charts in the artifact alone.** A reader of the README would not see them.
+- **Times in microseconds.** A document would then quote a runner's numbers as a speed.
+

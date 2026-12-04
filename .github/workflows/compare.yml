@@ -3,7 +3,9 @@
 # Each job builds paila and stall_server with -Drelease, installs each tool at a pinned version,
 # checked by its SHA-256 or by its commit, runs bench/compare/compare.sh, and keeps the report and
 # the record of each run as an artifact. The work is compare.sh, which a person on Linux runs for
-# the same answer; this file only installs what it needs.
+# the same answer; this file only installs what it needs. compare.sh also draws the run's charts
+# (bench/compare/chart.py) into the artifact. With the input `publish`, the job `charts` writes
+# both runners' charts as the one commit of the branch `charts`, which the README shows them from.
 name: Compare
 on:
   workflow_dispatch:
@@ -40,6 +42,10 @@ on:
         description: "The server's cores: one server on each, on one port"
         type: string
         default: "0"
+      publish:
+        description: "Write both runners' charts to the branch charts, which the README shows"
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -97,6 +103,9 @@ jobs:
       TOOL_DIR: ${{ github.workspace }}/../tools
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The tags, so compare.sh names the version that each chart names (bench/compare/source.sh).
+          fetch-depth: 0
       - name: Install Zig
         env:
           ZIG_PLATFORM: ${{ matrix.zig_platform }}
@@ -193,3 +202,33 @@ jobs:
           path: compare-out/
           if-no-files-found: ignore
           retention-days: 90
+  # Both runners' charts as the one commit of the branch `charts`, which the README shows, once
+  # both jobs passed and a person asked for it. This job alone may write to the repository.
+  charts:
+    name: bench/compare/chart.py (publish)
+    needs: compare
+    if: inputs.publish && needs.compare.result == 'success'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Take each runner's charts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for machine in x86-64 arm64; do
+            gh run download "${GITHUB_RUN_ID}" --name "compare-${machine}" --dir "${RUNNER_TEMP}/compare-${machine}"
+          done
+      - name: Write the branch charts
+        run: |
+          git switch --orphan charts
+          for machine in x86-64 arm64; do
+            for chart in accuracy cpu rate; do
+              cp "${RUNNER_TEMP}/compare-${machine}/charts/${chart}.svg" "${chart}-${machine}.svg"
+            done
+          done
+          git add -- *.svg
+          git -c user.name="github-actions[bot]" -c user.email="41898182+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "chore: draw the charts of Compare run ${GITHUB_RUN_ID}"
+          git push --force origin charts

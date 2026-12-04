@@ -155,6 +155,12 @@ Change this section when a step adds or renames a command.
   README names its settings and its limits. The workflow `Compare` runs it on the runners, and
   `gh api -X POST repos/c4milo/paila/actions/workflows/compare.yml/dispatches -f ref=main`
   starts it. A runner is no named machine, so no document quotes its numbers as a speed.
+- Comparison charts: `python3 bench/compare/chart.py <out-dir> [<charts-dir>]` draws
+  `accuracy.svg`, `cpu.svg` and `rate.svg` from a comparison's records, and `compare.sh` runs it
+  last. The first line under each title names paila's version and commit from `source.txt`, as
+  `paila v0.3.2, commit 8c167f9`, and a chart with none exits. The input `publish` of `Compare`
+  writes both runners' charts to the branch `charts`, which the README shows (decision 35).
+  `python3 bench/compare/chart.py --test` checks them, and `zig build test-charts` runs it.
 - Ceiling: `bench/ceiling_ladder.sh <out-dir>` starts a `stall_server` on each core of
   `SERVER_CORES`, all on one port, and loads them at each rate of `RATES` over each protocol of
   `PROTOCOLS`, from the cores of `TOOL_CORES`. `python3 bench/ceiling_ladder_report.py <out-dir>

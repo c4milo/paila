@@ -327,7 +327,7 @@ def test_published():
     compare = pathlib.Path(__file__).with_name("compare.sh").read_text()
     for measure, cores in (("accuracy", "TOOL_CORES"), ('"$measure"', "CEILING_TOOL_CORES")):
         assert f'run_tool "$tool" "$rate" "$dir" "${cores}"\n  write_run_json {measure} ' in compare, cores
-        assert f'_CORES" "${cores}"\n' in compare, cores
+        assert f'_CORES" "${cores}" $(($(steal_ticks) - steal))\n' in compare, cores
 
 
 def run():

@@ -121,6 +121,13 @@ core_threads() {
   echo "${threads:-unknown}"
 }
 
+# What runs this machine: a hypervisor's name, or `none` on hardware.
+virtualization() {
+  local name
+  name="$(systemd-detect-virt 2>/dev/null)"
+  echo "${name:-unknown}"
+}
+
 record_machine() {
   local model
   model="$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
@@ -131,6 +138,7 @@ record_machine() {
     echo "cpu: ${model:-unknown}"
     echo "cores: $(nproc)"
     echo "threads of each core: $(core_threads)"
+    echo "virtualization: $(virtualization)"
     echo "host: ${RUNNER_LABEL:-$(uname -n)}"
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } >"$out/machine.txt"
@@ -209,6 +217,12 @@ server_ticks() {
   echo "$total"
 }
 
+# The CPU time that the hypervisor kept from this machine's CPUs so far, in clock ticks: the
+# eighth time of the `cpu` line of /proc/stat (proc_stat(5), steal).
+steal_ticks() {
+  awk '$1 == "cpu" { print $9; exit }' /proc/stat
+}
+
 # Starts tcpdump on the capture core. As root it runs directly, and otherwise through `sudo -n`,
 # and then capture_stop finds it by the file it writes.
 capture_start() {
@@ -279,13 +293,15 @@ run_tool() {
 
 write_run_json() {
   local measure="$1" tool="$2" rate="$3" stall="$4" round="$5" dir="$6" ticks="$7" server_cores="$8"
-  local tool_cores="$9" server_seconds
+  local tool_cores="$9" steal="${10}" server_seconds steal_seconds
   server_seconds="$(awk -v ticks="$ticks" -v per="$clock_ticks" 'BEGIN { printf "%.3f", ticks / per }')"
+  steal_seconds="$(awk -v ticks="$steal" -v per="$clock_ticks" 'BEGIN { printf "%.3f", ticks / per }')"
   printf '{"measure": "%s", "tool": "%s", "rate": %s, "stall": "%s", "round": %s, "seconds": %s,' \
     "$measure" "$tool" "$rate" "$stall" "$round" "$RUN_SECONDS" >"$dir/run.json"
   printf ' "connections": %s, "toolCores": "%s", "serverCores": "%s", "captureCore": %s,' \
     "$CONNECTIONS" "$tool_cores" "$server_cores" "$([ "$measure" = accuracy ] && echo "$CAPTURE_CORE" || echo null)" >>"$dir/run.json"
-  printf ' "serverSeconds": %s, "port": %s}\n' "$server_seconds" "$port" >>"$dir/run.json"
+  printf ' "serverSeconds": %s, "stealSeconds": %s, "port": %s}\n' "$server_seconds" "$steal_seconds" \
+    "$port" >>"$dir/run.json"
 }
 
 # Removes the files of requests that the record no longer needs.
@@ -295,7 +311,7 @@ drop_raw() {
 }
 
 run_accuracy() {
-  local tool="$1" rate="$2" stall="$3" round="$4" dir before skip
+  local tool="$1" rate="$2" stall="$3" round="$4" dir before steal skip
   dir="$out/runs/accuracy-$tool-$rate-${stall//\//-}-r$round"
   mkdir -p "$dir"
   servers_start "$stall" "$SERVER_CORES" || { servers_stop; return 1; }
@@ -305,9 +321,10 @@ run_accuracy() {
     return 1
   fi
   before="$(server_ticks)"
+  steal="$(steal_ticks)"
   run_tool "$tool" "$rate" "$dir" "$TOOL_CORES"
   write_run_json accuracy "$tool" "$rate" "$stall" "$round" "$dir" $(($(server_ticks) - before)) \
-    "$SERVER_CORES" "$TOOL_CORES"
+    "$SERVER_CORES" "$TOOL_CORES" $(($(steal_ticks) - steal))
   capture_stop
   servers_stop
   skip="$(python3 "$here/tool_output.py" skip "$dir")"
@@ -319,15 +336,16 @@ run_accuracy() {
 
 # Runs a tool at one rate with no capture, and sets `verdict` to `held` or `not-held`.
 run_ceiling() {
-  local tool="$1" rate="$2" round="$3" measure="${4:-ceiling}" dir before
+  local tool="$1" rate="$2" round="$3" measure="${4:-ceiling}" dir before steal
   verdict=not-held
   dir="$out/runs/$measure-$tool-$rate-none-r$round"
   mkdir -p "$dir"
   servers_start none "$CEILING_SERVER_CORES" || { servers_stop; return 1; }
   before="$(server_ticks)"
+  steal="$(steal_ticks)"
   run_tool "$tool" "$rate" "$dir" "$CEILING_TOOL_CORES"
   write_run_json "$measure" "$tool" "$rate" none "$round" "$dir" $(($(server_ticks) - before)) \
-    "$CEILING_SERVER_CORES" "$CEILING_TOOL_CORES"
+    "$CEILING_SERVER_CORES" "$CEILING_TOOL_CORES" $(($(steal_ticks) - steal))
   servers_stop
   python3 "$here/tool_output.py" result "$dir"
   drop_raw "$dir"

@@ -26,7 +26,8 @@ on a connection. `<cores>` is the tool's cores of the measure, and `<t>` their c
 - `run_timed.py` runs one tool and writes its wall time and its CPU time, user and system.
 - `pcap_latency.py` reads a capture of the loopback and gives the wire's latency of each request.
 - `tool_output.py` reads each tool's own output and writes the record of one run.
-- `report.py` writes the report from the records.
+- `report.py` writes the report from the records. `report_frame.py` holds its sections that hold
+  no measure: the machine, the layout, the versions and the limits.
 - `chart.py` draws the charts of the run from the same records (see "The charts"). `chart_svg.py`
   draws their parts, and `chart_test.py` holds their test.
 - `source.sh` names the version and the commit of the paila checkout, for `source.txt`.
@@ -125,6 +126,11 @@ it 1,000. Above 150,000 the steps are 25,000 or 50,000 req/s apart, for a faster
   CPUs share a core, give the servers and the tool no CPUs of one core, with `SERVER_CORES`,
   `CEILING_SERVER_CORES`, `TOOL_CORES` and `CEILING_TOOL_CORES`. A chart says so when the tool
   shares a core with a server.
+- `machine.txt` names what runs the machine, as `virtualization: microsoft`, from
+  `systemd-detect-virt`. Each run records its steal time: the CPU time that the hypervisor kept
+  from the machine's CPUs while the tool ran, from the `cpu` line of `/proc/stat`. The report gives
+  the sum of the runs and the run with the most. A hypervisor that reports no steal time reads as
+  none.
 - Each tool runs on the same 32 connections, with one request at a time, so that each tool loads
   the server in one way. k6 and vegeta can open more connections, and this folder does not
   measure that.

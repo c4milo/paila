@@ -91,13 +91,16 @@ req/s, by decision 28, while it keeps its rate far above that
 of its cores at the first rate that it does not hold.
 
 One `stall_server` fills its core near 160,000 req/s over h11 (docs/performance.md,
-"Baselines"). Past that rate the limit is the server's, and the column of the server's cores says
-so. `SERVER_CORES=0,1` runs one server on each core named, on one port, as
-`bench/ceiling.sh` does. The default is core 0 alone.
+"Baselines"). So the ceiling runs one server on each core of `CEILING_SERVER_CORES`, all on one
+port, as `bench/ceiling.sh` does. The default is cores 0 and 1, which hold about twice that rate.
+Past what they hold, the limit is the servers', and the column of the servers' cores says so. The
+steps of `CEILING_RATES` are 25,000 req/s apart from 100,000 to 200,000, since several tools held
+100,000 and not 200,000 (decision 35 as amended).
 
 ## The layout
 
-- The server runs on core 0 (`SERVER_CORES`).
+- In the accuracy runs the server runs on core 0 (`SERVER_CORES`). In the ceiling runs one server
+  runs on each of cores 0 and 1 (`CEILING_SERVER_CORES`).
 - tcpdump runs on core 1 (`CAPTURE_CORE`), in the accuracy runs alone.
 - Each tool runs on cores 2 and 3 (`TOOL_CORES`), under `taskset`. wrk, wrk2 and h2load run one
   thread on each, and paila one worker on each, with `--cpus`. oha, k6 and vegeta take the cores
@@ -115,7 +118,7 @@ runs it last:
 - `cpu.svg`: each open-loop tool's CPU time a request at each rate of the ceiling, as a multiple of
   paila's at that rate.
 - `rate.svg`: each open-loop tool's highest rate held, the median of the rounds. A `*` marks a tool
-  whose first rate not held filled the server's core.
+  whose first rate not held filled the servers' cores.
 
 No chart gives a time, and each says to read the order of the tools, since a runner is no named
 machine. The first line under each title names paila's version and commit, as
@@ -149,9 +152,9 @@ names a program or a setting, with its default:
 | `MEASURES` | `accuracy ceiling` |
 | `RATES` | `1000 10000 50000` |
 | `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
-| `CEILING_RATES` | `1000 10000 50000 100000 200000 300000 400000` |
+| `CEILING_RATES` | `1000 10000 50000 100000 125000 150000 175000 200000 250000 300000` |
 | `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
-| `SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `1`, `2,3` |
+| `SERVER_CORES`, `CEILING_SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `0,1`, `1`, `2,3` |
 | `KEEP_RAW` | `0`; `1` keeps each capture and each tool's file of requests |
 
 A short check that the scripts work, of about a minute:

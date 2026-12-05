@@ -21,7 +21,7 @@ on:
       ceiling_rates:
         description: "The rates of the ceiling, in req/s, from the lowest"
         type: string
-        default: "1000 10000 50000 100000 200000 300000 400000"
+        default: "1000 10000 50000 100000 125000 150000 175000 200000 250000 300000"
       seconds:
         description: "The seconds of each run"
         type: string
@@ -39,9 +39,13 @@ on:
         type: string
         default: "paila oha wrk2 k6 vegeta h2load wrk"
       server_cores:
-        description: "The server's cores: one server on each, on one port"
+        description: "The server's cores in the accuracy runs: one server on each, on one port"
         type: string
         default: "0"
+      ceiling_server_cores:
+        description: "The servers' cores in the ceiling runs: one server on each, on one port"
+        type: string
+        default: "0,1"
       publish:
         description: "Write both runners' charts to the branch charts, which the README shows"
         type: boolean
@@ -194,6 +198,7 @@ jobs:
           ROUNDS: ${{ inputs.rounds }}
           TOOLS: ${{ inputs.tools }}
           SERVER_CORES: ${{ inputs.server_cores }}
+          CEILING_SERVER_CORES: ${{ inputs.ceiling_server_cores }}
         run: sudo -E env "PATH=${PATH}" bench/compare/compare.sh compare-out
       - name: Publish the report
         if: always()

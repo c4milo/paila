@@ -247,10 +247,13 @@ def ladder_of_round(records):
     return held, failed
 
 
+def server_cores(record):
+    return len(str(record.get("serverCores", "0")).split(","))
+
+
 def server_full(record):
-    cores = len(str(record.get("serverCores", "0")).split(","))
     busy = record.get("serverCoresBusy")
-    return busy is not None and busy >= FULL_SHARE * cores
+    return busy is not None and busy >= FULL_SHARE * server_cores(record)
 
 
 def ladders(records):
@@ -272,7 +275,8 @@ def ceiling_row(tool, records):
         return [tool, held_cell, "none: the ladder's top was held", "-", "-", "-", ""]
     first = failed[0]
     reached = f"{format_count(first.get('reachedRate'))} ({(first.get('reachedRate') or 0) / first['rate']:.1%})"
-    note = "the server's core was full" if server_full(first) else ""
+    full = "the server's core was full" if server_cores(first) == 1 else "the servers' cores were full"
+    note = full if server_full(first) else ""
     if first.get("error"):
         note = first["error"]
     tool_busy = first.get("toolShare")
@@ -298,7 +302,7 @@ def ceiling_section(data):
         "A rate is held when the tool completes 99% of the requests it offers, in the run's seconds or in its own",
         "time if that is longer. A round stops raising a tool's rate at the first rate it does not hold.",
         "The columns after the second describe that first rate. Each tool's cores busy is its CPU time",
-        "over its wall time and its cores, and the server's is its CPU time over the tool's wall time.",
+        "over its wall time and its cores, and the servers' is their CPU time over the tool's wall time.",
         "",
     ]
     if not groups:
@@ -312,7 +316,7 @@ def ceiling_section(data):
         "First rate not held",
         "Reached there",
         "Tool's cores busy",
-        "Server's cores busy",
+        "Servers' cores busy",
         "Notes",
     ]
     return lines + table(header, [ceiling_row(tool, records) for tool, records in by_tool.items()]) + [""]
@@ -426,11 +430,15 @@ def standing_section(data):
 
 def header_section(data):
     setting = {name: data["settings"].get(name, "?") for name in LAYOUT_SETTINGS}
+    cores = data["settings"].get("CEILING_SERVER_CORES", setting["SERVER_CORES"])  # a run before CEILING_SERVER_CORES
+    ceiling = (f"In the ceiling runs the server runs on core {cores}." if "," not in cores
+               else f"In the ceiling runs one server runs on each of cores {cores}, all on one port.")
     lines = ["# Load tools compared", "", "## Machine and layout", ""]
     lines += [f"- {line}" for line in data["machine"]]
     lines += [
-        f"- The server runs on core {setting['SERVER_CORES']}, tcpdump on core {setting['CAPTURE_CORE']}"
-        f" in the accuracy runs alone, and each tool on cores {setting['TOOL_CORES']}.",
+        f"- In the accuracy runs the server runs on core {setting['SERVER_CORES']} and tcpdump on core"
+        f" {setting['CAPTURE_CORE']}. {ceiling} Each tool runs on cores"
+        f" {setting['TOOL_CORES']}.",
         f"- Each run lasts {setting['RUN_SECONDS']} s on {setting['CONNECTIONS']} connections over h11"
         " in cleartext, one request at a time on each, against `stall_server`'s `GET /ok`.",
         f"- Rounds: {setting['ROUNDS']}. Each round runs the tools in turns.",
@@ -468,8 +476,9 @@ def limits_section():
         "  share: a paila worker reads busy from 5,000 req/s, by decision 28.",
         "- wrk2 and h2load plan each connection apart, so their wire plan is each connection's.",
         "  wrk2 sends with a timer of a millisecond.",
-        "- One `stall_server` fills its core near the top rates, and then the limit is the server's.",
-        "  The column of the server's cores says when.",
+        "- One `stall_server` fills its core near 160,000 req/s, so the ceiling runs one server on each",
+        "  core of `CEILING_SERVER_CORES`. Past what they hold, the limit is the servers'. The column of",
+        "  the servers' cores says when.",
         "",
     ]
 

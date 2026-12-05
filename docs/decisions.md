@@ -1227,3 +1227,24 @@ The alternatives refused:
 - **The charts in the artifact alone.** A reader of the README would not see them.
 - **Times in microseconds.** A document would then quote a runner's numbers as a speed.
 
+
+Amended on 2026-12-04. Compare run 47449763088 showed paila, oha and h2load each at 100,000
+req/s on the rate chart of the arm64 runner. Each held 100,000 req/s and not 200,000. At 200,000
+the one server's core was full, and each tool reached 135,000 to 151,000 req/s. So the chart
+showed the server's limit, at a step too coarse to order the tools. The owner asked for a higher
+bar.
+
+1. **Two servers in the ceiling runs.** `compare.sh` starts one `stall_server` on each core of
+   `CEILING_SERVER_CORES`, all on one port. The default is cores 0 and 1, which hold about
+   320,000 req/s. The ceiling runs have no capture, so core 1 is free. The accuracy runs keep
+   one server on `SERVER_CORES`, core 0. A server is full when the servers' CPU time over the
+   tool's wall time reaches 0.95 of their cores, and the rate chart's `*` reads that.
+2. **Closer steps.** `CEILING_RATES` is `1000 10000 50000 100000 125000 150000 175000 200000
+   250000 300000`. The steps are 25,000 req/s apart from 100,000 to 200,000.
+
+The alternatives refused:
+
+- **Closer steps alone.** One server fills its core near 160,000 req/s, so each tool past that
+  rate would show the same server's limit.
+- **The rate reached at the first step not held, in place of the highest rate held.** Where the
+  server is full, that rate is the server's too.

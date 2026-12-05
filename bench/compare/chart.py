@@ -213,7 +213,7 @@ def rate_chart(data, version):
     lines = [
         version,
         "A rate is held when the tool completes 99% of what it offers. Each bar is the median of the rounds. Higher is better.",
-        "* marks a tool whose first rate not held filled the server's core, so the server set the limit.",
+        "* marks a tool whose first rate not held filled the servers' cores, so the servers set the limit.",
         run_line(data),
     ]
     rows = []
@@ -264,7 +264,7 @@ def record(measure, tool, rate, stall="none", round_number=1, **fields):
     return dict(base, **fields)
 
 
-def test_records():
+def test_records(server_cores="0", server_busy=0.99):
     """A run of two tools: paila and oha, each at two rates, with and with no stall."""
     records = []
     for tool, error in (("paila", 1.1), ("oha", 1.64)):
@@ -277,13 +277,14 @@ def test_records():
                 )
     for tool, cost in (("paila", 20e-6), ("oha", 50e-6)):
         for rate, held in ((1000, True), (10000, True), (50000, tool == "paila")):
-            records.append(record("ceiling", tool, rate, cpuPerRequest=cost, held=held, serverCoresBusy=0.99))
+            records.append(record("ceiling", tool, rate, cpuPerRequest=cost, held=held,
+                                  serverCores=server_cores, serverCoresBusy=server_busy))
     return records
 
 
-def write_run(folder, source="version=v0.3.2\ncommit=8c167f9\n"):
+def write_run(folder, source="version=v0.3.2\ncommit=8c167f9\n", **servers):
     os.makedirs(os.path.join(folder, "runs", "1"), exist_ok=True)
-    for index, item in enumerate(test_records()):
+    for index, item in enumerate(test_records(**servers)):
         os.makedirs(os.path.join(folder, "runs", str(index)), exist_ok=True)
         pathlib.Path(folder, "runs", str(index), "result.json").write_text(json.dumps(item))
     pathlib.Path(folder, "machine.txt").write_text("cpu: Neoverse-N2\nhost: ubuntu-24.04-arm\n")
@@ -317,6 +318,18 @@ def test_charts():
     with tempfile.TemporaryDirectory() as folder:
         write_run(folder, "version=v0.3.2+4\ncommit=1a2b3c4\n")
         assert headings(drawn(folder)["cpu"])[1] == "paila v0.3.2+4, commit 1a2b3c4"
+
+
+def test_two_servers():
+    """Two servers are full at 1.9 cores busy, and not at 0.99."""
+    for busy, mark, note in ((0.99, "", ""), (1.95, " *", "the servers' cores were full")):
+        with tempfile.TemporaryDirectory() as folder:
+            write_run(folder, server_cores="0,1", server_busy=busy)
+            assert f">10,000 req/s{mark}<" in drawn(folder)["rate"], busy
+        oha = [item for item in test_records("0,1", busy) if item["tool"] == "oha" and item["measure"] == "ceiling"]
+        assert report.ceiling_row("oha", oha)[-1] == note, (busy, report.ceiling_row("oha", oha))
+    one = [item for item in test_records() if item["tool"] == "oha" and item["measure"] == "ceiling"]
+    assert report.ceiling_row("oha", one)[-1] == "the server's core was full", report.ceiling_row("oha", one)
 
 
 def test_refused():
@@ -369,6 +382,7 @@ def test_source():
 def main(argv):
     if argv[1:] == ["--test"]:
         test_charts()
+        test_two_servers()
         test_refused()
         test_source()
         print("chart.py: ok")

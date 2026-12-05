@@ -14,8 +14,10 @@
 # Last, chart.py draws the charts of the run into <out-dir>/charts, each named with the version and
 # the commit of paila that source.txt records.
 #
-# The server runs on SERVER_CORES, tcpdump on CAPTURE_CORE and each tool on TOOL_CORES. Each round
-# runs the tools in turns, from a different tool each round. A tool whose program is not found is
+# In the accuracy runs the server runs on SERVER_CORES and tcpdump on CAPTURE_CORE. In the ceiling
+# runs one server runs on each core of CEILING_SERVER_CORES, all on one port, so the servers hold
+# more than the tools. Each tool runs on TOOL_CORES. Each round runs the tools in turns, from a
+# different tool each round. A tool whose program is not found is
 # left out and named in <out-dir>/missing.txt, and so is the accuracy measure without tcpdump or
 # root. It needs bash, python3, taskset, timeout and a machine of 4 cores at least.
 set -u
@@ -43,11 +45,16 @@ MEASURES="${MEASURES:-accuracy ceiling}"
 RATES="${RATES:-1000 10000 50000}"
 # Each stall is `none`, or `<stall ms>/<period ms>` as stall_server takes them.
 STALLS="${STALLS:-none 50/1000}"
-CEILING_RATES="${CEILING_RATES:-1000 10000 50000 100000 200000 300000 400000}"
+# Close steps above 100,000 req/s: in Compare run 47449763088, paila, oha and h2load each held
+# 100,000 and not 200,000.
+CEILING_RATES="${CEILING_RATES:-1000 10000 50000 100000 125000 150000 175000 200000 250000 300000}"
 RUN_SECONDS="${RUN_SECONDS:-10}"
 CONNECTIONS="${CONNECTIONS:-32}"
 ROUNDS="${ROUNDS:-1}"
 SERVER_CORES="${SERVER_CORES:-0}"
+# One server fills its core near 160,000 req/s over h11, and two hold about twice that. The ceiling
+# runs have no capture, so the capture core is free for the second server.
+CEILING_SERVER_CORES="${CEILING_SERVER_CORES:-0,1}"
 CAPTURE_CORE="${CAPTURE_CORE:-1}"
 TOOL_CORES="${TOOL_CORES:-2,3}"
 # 1 keeps each capture and each tool's file of requests, which take hundreds of MB.
@@ -113,7 +120,7 @@ record_machine() {
   paila_source "$here" >"$out/source.txt"
   {
     for name in TOOLS MEASURES RATES STALLS CEILING_RATES RUN_SECONDS CONNECTIONS ROUNDS \
-      SERVER_CORES CAPTURE_CORE TOOL_CORES; do
+      SERVER_CORES CEILING_SERVER_CORES CAPTURE_CORE TOOL_CORES; do
       echo "$name=${!name}"
     done
   } >"$out/settings.env"
@@ -152,11 +159,11 @@ wait_for_line() {
   return 1
 }
 
-# Starts one server on each core of SERVER_CORES, all on one port, with a stall or none.
+# Starts one server on each core of a list, all on one port, with a stall or none.
 servers_start() {
   local stall="$1" cores index stall_arguments=()
   [ "$stall" = none ] || stall_arguments=("${stall%/*}" "${stall#*/}")
-  IFS=, read -r -a cores <<<"$SERVER_CORES"
+  IFS=, read -r -a cores <<<"$2"
   server_pids=()
   taskset -c "${cores[0]}" "$STALL_SERVER" "${stall_arguments[@]}" >"$work/server-0.log" 2>&1 &
   server_pids+=($!)
@@ -252,13 +259,13 @@ run_tool() {
 }
 
 write_run_json() {
-  local measure="$1" tool="$2" rate="$3" stall="$4" round="$5" dir="$6" ticks="$7"
+  local measure="$1" tool="$2" rate="$3" stall="$4" round="$5" dir="$6" ticks="$7" server_cores="$8"
   local server_seconds
   server_seconds="$(awk -v ticks="$ticks" -v per="$clock_ticks" 'BEGIN { printf "%.3f", ticks / per }')"
   printf '{"measure": "%s", "tool": "%s", "rate": %s, "stall": "%s", "round": %s, "seconds": %s,' \
     "$measure" "$tool" "$rate" "$stall" "$round" "$RUN_SECONDS" >"$dir/run.json"
   printf ' "connections": %s, "toolCores": "%s", "serverCores": "%s", "captureCore": %s,' \
-    "$CONNECTIONS" "$TOOL_CORES" "$SERVER_CORES" "$([ "$measure" = accuracy ] && echo "$CAPTURE_CORE" || echo null)" >>"$dir/run.json"
+    "$CONNECTIONS" "$TOOL_CORES" "$server_cores" "$([ "$measure" = accuracy ] && echo "$CAPTURE_CORE" || echo null)" >>"$dir/run.json"
   printf ' "serverSeconds": %s, "port": %s}\n' "$server_seconds" "$port" >>"$dir/run.json"
 }
 
@@ -272,7 +279,7 @@ run_accuracy() {
   local tool="$1" rate="$2" stall="$3" round="$4" dir before skip
   dir="$out/runs/accuracy-$tool-$rate-${stall//\//-}-r$round"
   mkdir -p "$dir"
-  servers_start "$stall" || { servers_stop; return 1; }
+  servers_start "$stall" "$SERVER_CORES" || { servers_stop; return 1; }
   if ! capture_start "$dir/wire.pcap" "$dir/capture.err"; then
     capture_stop
     servers_stop
@@ -280,7 +287,8 @@ run_accuracy() {
   fi
   before="$(server_ticks)"
   run_tool "$tool" "$rate" "$dir"
-  write_run_json accuracy "$tool" "$rate" "$stall" "$round" "$dir" $(($(server_ticks) - before))
+  write_run_json accuracy "$tool" "$rate" "$stall" "$round" "$dir" $(($(server_ticks) - before)) \
+    "$SERVER_CORES"
   capture_stop
   servers_stop
   skip="$(python3 "$here/tool_output.py" skip "$dir")"
@@ -296,10 +304,11 @@ run_ceiling() {
   verdict=not-held
   dir="$out/runs/$measure-$tool-$rate-none-r$round"
   mkdir -p "$dir"
-  servers_start none || { servers_stop; return 1; }
+  servers_start none "$CEILING_SERVER_CORES" || { servers_stop; return 1; }
   before="$(server_ticks)"
   run_tool "$tool" "$rate" "$dir"
-  write_run_json "$measure" "$tool" "$rate" none "$round" "$dir" $(($(server_ticks) - before))
+  write_run_json "$measure" "$tool" "$rate" none "$round" "$dir" $(($(server_ticks) - before)) \
+    "$CEILING_SERVER_CORES"
   servers_stop
   python3 "$here/tool_output.py" result "$dir"
   drop_raw "$dir"

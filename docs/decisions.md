@@ -1313,3 +1313,33 @@ finding. Each figure below is from Compare run 47541681150, on the Neoverse N2.
 The runs stay at 10 s. wrk2 calibrates 10 s after its start and then empties its latency
 histogram (`CALIBRATE_DELAY_MS` in its `wrk.h`). So a longer run would keep only a part of wrk2's
 latencies, and the wire's capture would not match them.
+
+Amended on 2026-12-05, after a second review of the charts, as a performance engineer. The owner
+asked for a fix of its first three findings. Each figure below is from Compare run 47541681150.
+
+1. **The ceiling gives a tool one core and the servers three.** With two servers and a tool on two
+   cores, the servers used 1.81 to 1.87 of their 2 cores at paila's first rate not held, on both
+   runners. At wrk2's on the Neoverse N2 they used 1.83 to 1.93. An open loop does not complete
+   99% against servers that busy, so the ladder found the servers' limit, under the 95% that marks
+   a full server. `CEILING_SERVER_CORES` is now `0,1,2`, and the new `CEILING_TOOL_CORES` is `3`.
+   The accuracy runs keep their cores. The rate chart's title names the tool's cores. wrk's closed
+   loop has the same core, so a share is now of what a tool with no plan reaches there. The chart
+   says so, or that wrk filled the servers.
+2. **Steps under 100,000 req/s.** The ladder had no step between 10,000 and 50,000. k6 reached
+   about 40,000 req/s on the x86-64 runner and vegeta about 41,000 on the N2, and the chart gave
+   each 10,000. The ladder gains 20,000, 30,000, 40,000 and 75,000. `cpu.svg` now draws the rates
+   that are 1 or 5 times a power of ten, so that the new steps do not take its 5 series.
+3. **A chart of late sends.** `late.svg` gives, with no stall, the p99 of the time from a request's
+   planned instant to its first byte on the wire, and the worst send. At 50,000 req/s on the N2,
+   paila's p99 was 6.3 µs, oha's 1.7 ms, h2load's 9.8 ms and vegeta's 2.3 s. Point 1 of the
+   amendment above took these runs out of `accuracy.svg`, since a ratio of two times under a
+   millisecond is noise. As a time, they measure a load tool most directly. Point 2 of this
+   decision keeps a speed out of each chart, since a runner is no named machine. This chart gives
+   a time: its tools differ by a factor of 100 and more, which no runner's speed changes. Its axis
+   is logarithmic and has no zero, so a value is a dot on a thin line, not a bar.
+4. **A shared core.** Where a core has two threads, a tool's CPU can share a core with a server's.
+   A chart now says so, from the threads of each core in `machine.txt`.
+
+Three findings stay open. `cpu.svg` gives cores busy, which for paila shows its poll and not a
+cost. A rate is held on completions alone, so a tool that sends late in bursts holds it. A run
+records no steal time of its virtual machine.

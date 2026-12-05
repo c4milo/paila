@@ -2,8 +2,9 @@
 
 A chart is a list of panels. A panel is a list of rows, one for each tool, and a row holds one bar
 for each series. A bar is None, or a dict with `value` and `label`, and for the rate chart `extent`
-(the end of the bar's light part) and `dots` (one value for each round). A scale gives the shares
-of the plot's width at which a value's bar starts and ends, and whether the value is past the axis.
+(the end of the bar's light part) and `dots` (one value for each round). A bar with `stem` is a dot
+at the value on a thin line, for an axis with no zero. A scale gives the shares of the plot's width
+at which a value's bar starts and ends, and whether the value is past the axis.
 
 It needs python3 alone.
 """
@@ -65,13 +66,13 @@ def linear(end):
     return lambda value: (0.0, min(max(value, 0.0), end) / end, value > end)
 
 
-def log_ratio(low, high):
-    """A bar from 1× to the value, on a logarithmic axis from `low` to `high`."""
+def logarithmic(low, high, start):
+    """A bar from `start` to the value, on a logarithmic axis from `low` to `high`."""
     span = math.log10(high / low)
 
     def scale(value):
         inside = min(max(value, low), high)
-        return math.log10(1 / low) / span, math.log10(inside / low) / span, not low <= value <= high
+        return math.log10(start / low) / span, math.log10(inside / low) / span, not low <= value <= high
 
     return scale
 
@@ -127,7 +128,8 @@ def bar_path(start, end, y, height):
 
 
 def bar_parts(bar, index, y, height, scale):
-    """One bar: its dark part to the value, its light part to `extent`, its dots and its label."""
+    """One bar: its dark part to the value, its light part to `extent`, its dots and its label.
+    A bar with `stem` is a dot at the value, on a thin line from the axis's start."""
     start, end, past = scale(bar["value"])
     x0, x1 = at(start), at(end)
     if abs(x1 - x0) < 2:
@@ -135,7 +137,12 @@ def bar_parts(bar, index, y, height, scale):
     fill = f"var(--q{index})"
     parts, right = [], max(x0, x1)
     extent = bar.get("extent")
-    if extent is not None and at(scale(extent)[1]) > x1 + 8:
+    if bar.get("stem"):
+        middle = y + height / 2
+        parts.append(f'<line x1="{x0:.1f}" y1="{middle}" x2="{x1:.1f}" y2="{middle}" stroke="{fill}" stroke-width="2"/>')
+        parts.append(f'<circle cx="{x1:.1f}" cy="{middle}" r="{DOT_RADIUS}" fill="{fill}" stroke="var(--surface)" stroke-width="2"/>')
+        right = x1 + DOT_RADIUS
+    elif extent is not None and at(scale(extent)[1]) > x1 + 8:
         # The light part starts after a gap of the surface, and the dark part's end is then square.
         light = at(scale(extent)[1])
         parts.append(f'<rect x="{x0:.1f}" y="{y}" width="{x1 - x0:.1f}" height="{height}" fill="{fill}"/>')

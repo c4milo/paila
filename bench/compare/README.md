@@ -8,16 +8,17 @@ The tools:
 
 | Tool | Loop | Its command here | Its latency counts from |
 | --- | --- | --- | --- |
-| paila | open | `paila -r <rate> -d <s>s -c <n> --cpus 2,3 --format json` | the plan, one plan for all connections |
+| paila | open | `paila -r <rate> -d <s>s -c <n> --cpus <cores> --format json` | the plan, one plan for all connections |
 | oha | open | `oha --no-tui -z <s>s -q <rate> --latency-correction -c <n> --output-format json` | the plan, one plan for all connections |
-| wrk2 | open | `wrk2 -t 2 -c <n> -d <s>s -R <rate> --latency` | the plan of each connection, at the rate divided by the connections |
+| wrk2 | open | `wrk2 -t <t> -c <n> -d <s>s -R <rate> --latency` | the plan of each connection, at the rate divided by the connections |
 | k6 | open | `k6 run` of `k6_constant_rate.js`: the constant-arrival-rate executor, with `<n>` virtual users | the send |
 | vegeta | open | `vegeta attack -rate=<rate>/1s -duration=<s>s -connections=<n> -max-connections=<n>` | the instant a worker takes the request |
-| h2load | open | `h2load --h1 -c <n> -t 2 -D <s> --rps=<rate / n>` | the send |
-| wrk | closed | `wrk -t 2 -c <n> -d <s>s --latency` | the send |
+| h2load | open | `h2load --h1 -c <n> -t <t> -D <s> --rps=<rate / n>` | the send |
+| wrk | closed | `wrk -t <t> -c <n> -d <s>s --latency` | the send |
 
 Each runs on `<n>` connections, 32 by default, over h11 in cleartext, with one request at a time
-on a connection. `stall_server` holds 128 connections at most.
+on a connection. `<cores>` is the tool's cores of the measure, and `<t>` their count.
+`stall_server` holds 128 connections at most.
 
 ## The files
 
@@ -52,6 +53,8 @@ they alternate when a connection holds one request at a time. Each request then 
   paila's preamble, one request on each connection before the plan, counts in neither.
 - **From the plan of each connection:** the same for each connection apart, at the rate divided
   by the connections. wrk2 plans this way, and h2load's `--rps` does too.
+- **Late by:** the packet with the request's first byte, less the request's planned instant, from
+  the one plan and from each connection's. `late.svg` draws it for the runs with no stall.
 
 The report holds each tool's p50, p99 and p99.9 to the wire's from the same kind of origin. A tool
 that counts from the send is held to the wire from the send. The table also gives the wire's p99.9
@@ -93,25 +96,33 @@ of its cores at the first rate that it does not hold.
 
 One `stall_server` fills its core near 160,000 req/s over h11 (docs/performance.md,
 "Baselines"). So the ceiling runs one server on each core of `CEILING_SERVER_CORES`, all on one
-port, as `bench/ceiling.sh` does. The default is cores 0 and 1, which hold about twice that rate.
-Past what they hold, the limit is the servers', and the column of the servers' cores says so. The
-steps of `CEILING_RATES` are 25,000 req/s apart from 100,000 to 200,000, since several tools held
-100,000 and not 200,000. They are 25,000 req/s apart from 250,000 to 350,000 too, since paila and
-wrk2 held the same rate there (decision 35 as amended).
+port, as `bench/ceiling.sh` does. The default is cores 0, 1 and 2, and the tool has core 3 alone
+(`CEILING_TOOL_CORES`). With two servers and a tool on two cores, the servers were over 90% busy
+at paila's and wrk2's first rate not held, so the ladder found the servers' limit. An open loop
+does not complete 99% against servers that busy. Three servers hold about three times a tool's
+rate on one core, so the ladder finds the tool's limit, as a rate for one core. Past what the
+servers hold, the limit is theirs, and the column of the servers' cores says so.
+
+The steps of `CEILING_RATES` are 10,000 req/s apart from 10,000 to 50,000, since k6 and vegeta
+reached about 40,000 req/s at 50,000 and the ladder gave each 10,000. They are 25,000 req/s apart
+from 50,000 to 200,000 and from 250,000 to 350,000, since several tools held the same rate there
+(decision 35 as amended).
 
 ## The layout
 
-- In the accuracy runs the server runs on core 0 (`SERVER_CORES`). In the ceiling runs one server
-  runs on each of cores 0 and 1 (`CEILING_SERVER_CORES`).
-- tcpdump runs on core 1 (`CAPTURE_CORE`), in the accuracy runs alone.
-- Each tool runs on cores 2 and 3 (`TOOL_CORES`), under `taskset`. wrk, wrk2 and h2load run one
-  thread on each, and paila one worker on each, with `--cpus`. oha, k6 and vegeta take the cores
-  that `taskset` gives them.
+- In the accuracy runs the server runs on core 0 (`SERVER_CORES`), tcpdump on core 1
+  (`CAPTURE_CORE`) and each tool on cores 2 and 3 (`TOOL_CORES`).
+- In the ceiling runs one server runs on each of cores 0, 1 and 2 (`CEILING_SERVER_CORES`), and
+  each tool on core 3 (`CEILING_TOOL_CORES`). wrk runs there too.
+- Each tool runs under `taskset`. wrk, wrk2 and h2load run one thread on each of their cores, and
+  paila one worker on each, with `--cpus`. oha, k6 and vegeta take the cores that `taskset` gives
+  them.
 - Each run starts a new server, so each run's stall starts with it.
 - Each round runs the tools in turns, and starts from the next tool each round.
 - `machine.txt` names the CPUs that share each core, as `threads of each core: 0,2 1,3`. Where two
   CPUs share a core, give the servers and the tool no CPUs of one core, with `SERVER_CORES`,
-  `CEILING_SERVER_CORES` and `TOOL_CORES`.
+  `CEILING_SERVER_CORES`, `TOOL_CORES` and `CEILING_TOOL_CORES`. A chart says so when the tool
+  shares a core with a server.
 - Each tool runs on the same 32 connections, with one request at a time, so that each tool loads
   the server in one way. k6 and vegeta can open more connections, and this folder does not
   measure that.
@@ -121,7 +132,7 @@ wrk2 held the same rate there (decision 35 as amended).
 
 ## The charts
 
-`chart.py <out-dir> [<charts-dir>]` draws three charts into `<out-dir>/charts`, and `compare.sh`
+`chart.py <out-dir> [<charts-dir>]` draws four charts into `<out-dir>/charts`, and `compare.sh`
 runs it last:
 
 - `accuracy.svg`: with each stall of the server, each open-loop tool's reported p99 and p99.9,
@@ -129,25 +140,35 @@ runs it last:
   the tool reports the wait of a request from its planned instant, and left of 1× it leaves a
   wait out. Each row names what the tool's latency counts from. A `†` marks a run in which the
   tool sent under 99% of its plan, so the wire's latency from the plan reads too high. The chart
-  leaves out the runs with no stall, whose waits are under a millisecond: the report holds them.
+  leaves out the runs with no stall, which `late.svg` shows.
+- `late.svg`: with no stall, how late each open-loop tool sends. Each dot is the p99 of the time
+  from a request's planned instant to its first byte on the wire, and its label adds the worst
+  send of all rounds. The server answers in under a millisecond in these runs, so a late send is
+  the tool's own. The plan is the one that the tool keeps: each connection's for wrk2 and h2load.
+  The axis is logarithmic, from 1 µs to 10 s, and a value on it is a dot on a thin line, since
+  the axis has no zero for a bar to start from.
 - `cpu.svg`: the cores that each open-loop tool keeps busy, its user and system time over its wall
-  time, at the rates of the ceiling that are 1, 2 or 5 times a power of ten. paila's row reads
-  near its 2 cores from 10,000 req/s, since its workers poll. A bar reads `not held` at a rate
-  past the tool's highest rate held.
+  time, at the rates of the ceiling that are 1 or 5 times a power of ten. paila's row reads near
+  full from 10,000 req/s, since its workers poll. A bar reads `not held` at a rate past the tool's
+  highest rate held.
 - `rate.svg`: each open-loop tool's highest rate held, the highest first. Each bar is the median
   round, and each dot is one round. A round that held no rate counts as 0. The light part of a bar
   runs to the rate that the tool reached at its first rate not held, since the ladder's step hides
   what lies between. Each rate reads also as a share of the rate that wrk reached with a closed
-  loop in the same run, which takes the runner's speed out of the comparison. A `≥` marks a tool
-  that held the ladder's top, and a `*` a tool whose first rate not held filled the servers'
-  cores.
+  loop in the same run, on the same cores, which takes the runner's speed out of the comparison.
+  wrk keeps no plan, so its rate is what a tool reaches there with no plan to keep. The chart
+  says so, or that wrk filled the servers' cores, and then its rate is the servers' limit. A `≥`
+  marks a tool that held the ladder's top, and a `*` a tool whose first rate not held filled the
+  servers' cores. The title names the tool's cores.
 
 The series of a chart are rates. A rate has an order, so the series take one hue from light to
-dark, 5 at most. Each chart names what each run holds: its seconds, its connections and the tool's
-cores.
+dark, 5 at most. Each chart names what each run holds: its seconds, its connections, and the
+tool's and the servers' cores in the runs that it draws.
 
-No chart gives a time, and each says to read the order of the tools, since a runner is no named
-machine. The first line under each title names paila's version and commit, as
+Each chart says to read the order of the tools, since a runner is no named machine. So the
+accuracy chart gives a ratio, the CPU chart cores and the rate chart a share. `late.svg` alone
+gives a time. Its tools differ by a factor of 100 and more, which no runner's speed changes. The
+first line under each title names paila's version and commit, as
 `paila v0.3.2, commit 8c167f9`, from `source.txt`. A run past a tag names the tag and the count of
 commits after it, as `paila v0.3.2+4, commit 1a2b3c4`. A chart exits when `source.txt` names no
 version of that form. `python3 bench/compare/chart.py --test` checks the charts on synthetic
@@ -178,9 +199,10 @@ names a program or a setting, with its default:
 | `MEASURES` | `accuracy ceiling` |
 | `RATES` | `1000 10000 50000` |
 | `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
-| `CEILING_RATES` | `1000 10000 50000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
+| `CEILING_RATES` | `1000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
 | `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
-| `SERVER_CORES`, `CEILING_SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `0,1`, `1`, `2,3` |
+| `SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `1`, `2,3` |
+| `CEILING_SERVER_CORES`, `CEILING_TOOL_CORES` | `0,1,2`, `3` |
 | `KEEP_RAW` | `0`; `1` keeps each capture and each tool's file of requests |
 
 A short check that the scripts work, of about a minute:

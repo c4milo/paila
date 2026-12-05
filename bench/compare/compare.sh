@@ -14,12 +14,12 @@
 # Last, chart.py draws the charts of the run into <out-dir>/charts, each named with the version and
 # the commit of paila that source.txt records.
 #
-# In the accuracy runs the server runs on SERVER_CORES and tcpdump on CAPTURE_CORE. In the ceiling
-# runs one server runs on each core of CEILING_SERVER_CORES, all on one port, so the servers hold
-# more than the tools. Each tool runs on TOOL_CORES. Each round runs the tools in turns, from a
-# different tool each round. A tool whose program is not found is
-# left out and named in <out-dir>/missing.txt, and so is the accuracy measure without tcpdump or
-# root. It needs bash, python3, taskset, timeout and a machine of 4 cores at least.
+# In the accuracy runs the server runs on SERVER_CORES, tcpdump on CAPTURE_CORE and each tool on
+# TOOL_CORES. In the ceiling runs one server runs on each core of CEILING_SERVER_CORES, all on one
+# port, and each tool on CEILING_TOOL_CORES, so the servers hold more than a tool offers. Each
+# round runs the tools in turns, from a different tool each round. A tool whose program is not
+# found is left out and named in <out-dir>/missing.txt, and so is the accuracy measure without
+# tcpdump or root. It needs bash, python3, taskset, timeout and a machine of 4 cores at least.
 set -u
 # The Python scripts import each other, and a bytecode cache would land in this folder.
 export PYTHONDONTWRITEBYTECODE=1
@@ -46,20 +46,26 @@ RATES="${RATES:-1000 10000 50000}"
 # Each stall is `none`, or `<stall ms>/<period ms>` as stall_server takes them.
 STALLS="${STALLS:-none 50/1000}"
 # Close steps above 100,000 req/s: in Compare run 47449763088, paila, oha and h2load each held
-# 100,000 and not 200,000.
-CEILING_RATES="${CEILING_RATES:-1000 10000 50000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000}"
+# 100,000 and not 200,000. Steps of 10,000 req/s from 10,000 to 50,000, and one at 75,000: in run
+# 47541681150, k6 and vegeta reached 40,000 req/s at 50,000, and the ladder gave each 10,000.
+CEILING_RATES="${CEILING_RATES:-1000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000}"
 RUN_SECONDS="${RUN_SECONDS:-10}"
 CONNECTIONS="${CONNECTIONS:-32}"
 ROUNDS="${ROUNDS:-1}"
 SERVER_CORES="${SERVER_CORES:-0}"
-# One server fills its core near 160,000 req/s over h11, and two hold about twice that. The ceiling
-# runs have no capture, so the capture core is free for the second server.
-CEILING_SERVER_CORES="${CEILING_SERVER_CORES:-0,1}"
+# One server fills its core near 160,000 req/s over h11. With two servers and a tool on two cores,
+# the servers were over 90% busy at paila's and wrk2's first rate not held (run 47541681150), so
+# the ladder found the servers' limit. Three servers and a tool on one core leave the servers
+# room, and the ladder then finds the tool's limit, as a rate for one core. The ceiling runs have
+# no capture, so the capture core is free for a server.
+CEILING_SERVER_CORES="${CEILING_SERVER_CORES:-0,1,2}"
+CEILING_TOOL_CORES="${CEILING_TOOL_CORES:-3}"
 CAPTURE_CORE="${CAPTURE_CORE:-1}"
 TOOL_CORES="${TOOL_CORES:-2,3}"
 # 1 keeps each capture and each tool's file of requests, which take hundreds of MB.
 KEEP_RAW="${KEEP_RAW:-0}"
-# The fewest cores the layout needs: one for the server, one for the capture and two for the tool.
+# The fewest cores the layout needs: one for the server, one for the capture and two for the tool
+# in the accuracy runs, and three for the servers and one for the tool in the ceiling runs.
 readonly cores_min=4
 # The bytes tcpdump keeps of each packet, and its buffer in KiB.
 readonly snap_bytes=128
@@ -71,7 +77,6 @@ readonly listen_tries=200
 
 mkdir -p "$out/runs" || exit 1
 : >"$out/missing.txt"
-tool_threads="$(awk -F, '{print NF}' <<<"$TOOL_CORES")"
 clock_ticks="$(getconf CLK_TCK)"
 present=()
 server_pids=()
@@ -109,6 +114,7 @@ version_of() {
 core_threads() {
   local threads
   threads="$(cat /sys/devices/system/cpu/cpu[0-9]*/topology/thread_siblings_list 2>/dev/null | sort -u | tr '\n' ' ' || true)"
+  threads="${threads% }"
   echo "${threads:-unknown}"
 }
 
@@ -128,7 +134,7 @@ record_machine() {
   paila_source "$here" >"$out/source.txt"
   {
     for name in TOOLS MEASURES RATES STALLS CEILING_RATES RUN_SECONDS CONNECTIONS ROUNDS \
-      SERVER_CORES CEILING_SERVER_CORES CAPTURE_CORE TOOL_CORES; do
+      SERVER_CORES CEILING_SERVER_CORES CAPTURE_CORE TOOL_CORES CEILING_TOOL_CORES; do
       echo "$name=${!name}"
     done
   } >"$out/settings.env"
@@ -229,12 +235,13 @@ per_connection_rate() {
   awk -v rate="$1" -v connections="$CONNECTIONS" 'BEGIN { printf "%.6f", rate / connections }'
 }
 
-# Sets `command` to the tool's command line at a rate, against the server's port.
+# Sets `command` to the tool's command line at a rate, against the server's port. The tool runs
+# on `tool_cores`, with one thread or one worker on each where the tool takes that count.
 tool_command() {
   local tool="$1" rate="$2" dir="$3" url="http://127.0.0.1:$port/ok" program
   program="$(program_of "$tool")"
   case "$tool" in
-    paila) command=("$program" -r "$rate" -d "${RUN_SECONDS}s" -c "$CONNECTIONS" --cpus "$TOOL_CORES"
+    paila) command=("$program" -r "$rate" -d "${RUN_SECONDS}s" -c "$CONNECTIONS" --cpus "$tool_cores"
       --format json "$url") ;;
     oha) command=("$program" --no-tui -z "${RUN_SECONDS}s" -q "$rate" --latency-correction
       -c "$CONNECTIONS" --output-format json "$url") ;;
@@ -254,12 +261,13 @@ tool_command() {
   esac
 }
 
-# Runs a tool on its cores, timed, with a limit of three times its seconds and 30 s more.
+# Runs a tool on a list of cores, timed, with a limit of three times its seconds and 30 s more.
 run_tool() {
-  local tool="$1" rate="$2" dir="$3" command=()
+  local tool="$1" rate="$2" dir="$3" tool_cores="$4" tool_threads command=()
+  tool_threads="$(awk -F, '{print NF}' <<<"$tool_cores")"
   tool_command "$tool" "$rate" "$dir"
   python3 "$here/run_timed.py" "$dir/cpu.json" timeout -k 5 $((RUN_SECONDS * 3 + 30)) \
-    taskset -c "$TOOL_CORES" "${command[@]}" >"$dir/tool.out" 2>"$dir/tool.err"
+    taskset -c "$tool_cores" "${command[@]}" >"$dir/tool.out" 2>"$dir/tool.err"
   if [ "$tool" = vegeta ] && [ -f "$dir/results.bin" ]; then
     "$VEGETA" encode -to csv "$dir/results.bin" >"$dir/results.csv"
     rm -f "$dir/results.bin"
@@ -268,12 +276,12 @@ run_tool() {
 
 write_run_json() {
   local measure="$1" tool="$2" rate="$3" stall="$4" round="$5" dir="$6" ticks="$7" server_cores="$8"
-  local server_seconds
+  local tool_cores="$9" server_seconds
   server_seconds="$(awk -v ticks="$ticks" -v per="$clock_ticks" 'BEGIN { printf "%.3f", ticks / per }')"
   printf '{"measure": "%s", "tool": "%s", "rate": %s, "stall": "%s", "round": %s, "seconds": %s,' \
     "$measure" "$tool" "$rate" "$stall" "$round" "$RUN_SECONDS" >"$dir/run.json"
   printf ' "connections": %s, "toolCores": "%s", "serverCores": "%s", "captureCore": %s,' \
-    "$CONNECTIONS" "$TOOL_CORES" "$server_cores" "$([ "$measure" = accuracy ] && echo "$CAPTURE_CORE" || echo null)" >>"$dir/run.json"
+    "$CONNECTIONS" "$tool_cores" "$server_cores" "$([ "$measure" = accuracy ] && echo "$CAPTURE_CORE" || echo null)" >>"$dir/run.json"
   printf ' "serverSeconds": %s, "port": %s}\n' "$server_seconds" "$port" >>"$dir/run.json"
 }
 
@@ -294,9 +302,9 @@ run_accuracy() {
     return 1
   fi
   before="$(server_ticks)"
-  run_tool "$tool" "$rate" "$dir"
+  run_tool "$tool" "$rate" "$dir" "$TOOL_CORES"
   write_run_json accuracy "$tool" "$rate" "$stall" "$round" "$dir" $(($(server_ticks) - before)) \
-    "$SERVER_CORES"
+    "$SERVER_CORES" "$TOOL_CORES"
   capture_stop
   servers_stop
   skip="$(python3 "$here/tool_output.py" skip "$dir")"
@@ -314,9 +322,9 @@ run_ceiling() {
   mkdir -p "$dir"
   servers_start none "$CEILING_SERVER_CORES" || { servers_stop; return 1; }
   before="$(server_ticks)"
-  run_tool "$tool" "$rate" "$dir"
+  run_tool "$tool" "$rate" "$dir" "$CEILING_TOOL_CORES"
   write_run_json "$measure" "$tool" "$rate" none "$round" "$dir" $(($(server_ticks) - before)) \
-    "$CEILING_SERVER_CORES"
+    "$CEILING_SERVER_CORES" "$CEILING_TOOL_CORES"
   servers_stop
   python3 "$here/tool_output.py" result "$dir"
   drop_raw "$dir"

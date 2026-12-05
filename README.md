@@ -95,16 +95,18 @@ paila -r <rate>,<rate>,... -d <time> -c <connections> --bound <percentile>=<time
 ## Comparing load tools
 
 [bench/compare/](bench/compare) runs paila beside oha, wrk2, k6, vegeta, h2load and wrk. It
-compares the latency that each tool reports with the latency on the wire. The charts come from the
-latest published run of the `Compare` workflow, on GitHub's arm64 runner. A runner is no named
-machine, so read the order of the tools and not a speed. The x86-64 charts are on the branch
-[`charts`](https://github.com/c4milo/paila/tree/charts).
+compares the latency that each tool reports with the latency on the wire, and how late each tool
+sends. The charts come from the latest published run of the `Compare` workflow, on GitHub's arm64
+runner. A runner is no named machine, so read the order of the tools and not a speed. The x86-64
+charts are on the branch [`charts`](https://github.com/c4milo/paila/tree/charts).
 
 ![Bars of the p99 and the p99.9 that each load tool reports, divided by the wire's, with a stall of the server, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/accuracy-arm64.svg)
 
+![Dots of how late each load tool sends a request after its planned instant, with no stall, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/late-arm64.svg)
+
 ![Bars of the cores that each load tool keeps busy, at each rate, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/cpu-arm64.svg)
 
-![Bars of the highest rate each load tool holds, as a share of wrk's rate with a closed loop, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/rate-arm64.svg)
+![Bars of the highest rate each load tool holds on one core, as a share of wrk's rate with a closed loop, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/rate-arm64.svg)
 
 ## Development
 

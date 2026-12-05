@@ -21,7 +21,7 @@ on:
       ceiling_rates:
         description: "The rates of the ceiling, in req/s, from the lowest"
         type: string
-        default: "1000 10000 50000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000"
+        default: "1000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000"
       seconds:
         description: "The seconds of each run"
         type: string
@@ -45,7 +45,7 @@ on:
       ceiling_server_cores:
         description: "The servers' cores in the ceiling runs: one server on each, on one port"
         type: string
-        default: "0,1"
+        default: "0,1,2"
       publish:
         description: "Write both runners' charts to the branch charts, which the README shows"
         type: boolean
@@ -233,7 +233,7 @@ jobs:
         run: |
           git switch --orphan charts
           for machine in x86-64 arm64; do
-            for chart in accuracy cpu rate; do
+            for chart in accuracy late cpu rate; do
               cp "${RUNNER_TEMP}/compare-${machine}/charts/${chart}.svg" "${chart}-${machine}.svg"
             done
           done

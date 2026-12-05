@@ -430,14 +430,15 @@ def standing_section(data):
 def header_section(data):
     setting = {name: data["settings"].get(name, "?") for name in LAYOUT_SETTINGS}
     cores = data["settings"].get("CEILING_SERVER_CORES", setting["SERVER_CORES"])  # a run before CEILING_SERVER_CORES
-    ceiling = (f"In the ceiling runs the server runs on core {cores}." if "," not in cores
-               else f"In the ceiling runs one server runs on each of cores {cores}, all on one port.")
+    tool = data["settings"].get("CEILING_TOOL_CORES", setting["TOOL_CORES"])  # a run before CEILING_TOOL_CORES
+    ceiling = (f"In the ceiling runs the server runs on core {cores}" if "," not in cores
+               else f"In the ceiling runs one server runs on each of cores {cores}, all on one port")
     lines = ["# Load tools compared", "", "## Machine and layout", ""]
     lines += [f"- {line}" for line in data["machine"]]
     lines += [
-        f"- In the accuracy runs the server runs on core {setting['SERVER_CORES']} and tcpdump on core"
-        f" {setting['CAPTURE_CORE']}. {ceiling} Each tool runs on cores"
-        f" {setting['TOOL_CORES']}.",
+        f"- In the accuracy runs the server runs on core {setting['SERVER_CORES']}, tcpdump on core"
+        f" {setting['CAPTURE_CORE']} and each tool on cores {setting['TOOL_CORES']}. {ceiling},"
+        f" and each tool on core{'s' if ',' in tool else ''} {tool}.",
         f"- Each run lasts {setting['RUN_SECONDS']} s on {setting['CONNECTIONS']} connections over h11"
         " in cleartext, one request at a time on each, against `stall_server`'s `GET /ok`.",
         f"- Rounds: {setting['ROUNDS']}. Each round runs the tools in turns.",

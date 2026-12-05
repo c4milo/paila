@@ -22,6 +22,8 @@ import chart_svg  # noqa: E402
 import report  # noqa: E402
 
 STALL = "50/1000"
+# The most characters of a line under a title: a longer line runs past the chart's right edge.
+LINE_MOST = 133
 SOURCE = "version=v0.3.2\ncommit=8c167f9\n"
 
 
@@ -30,46 +32,52 @@ def record(measure, tool, rate, stall="none", round_number=1, **fields):
     return dict(base, **fields)
 
 
-def accuracy_records():
-    """paila reports the wire's wait. oha reports 1/100 of its p99 and half of its p99.9, and at
-    10,000 req/s it sends 90% of its plan."""
+def accuracy_records(plan_key="fromPlan"):
+    """paila reports the wire's wait, and sends 5 µs late. oha reports 1/100 of its p99 and half of
+    its p99.9, sends 1.1 ms late, and at 10,000 req/s sends 90% of its plan. Each tool's worst
+    send is 100 times its p99, in its second round alone."""
     records = []
-    for tool, origin, p99, p999 in (("paila", "plan", 1.0, 1.0), ("oha", "send", 0.01, 0.5)):
+    for tool, origin, p99, p999, late in (("paila", "plan", 1.0, 1.0, 5e-6), ("oha", "send", 0.01, 0.5, 1.1e-3)):
         for rate in (1000, 10000):
             for stall in ("none", STALL):
-                sent = rate * 10 * (0.9 if (tool, rate) == ("oha", 10000) else 1.0)
-                wire = {"requests": sent, "fromPlan": {"p99": 0.04, "p99.9": 0.05}, "fromSend": {"p99": 0.0004, "p99.9": 0.025}}
-                records.append(
-                    record("accuracy", tool, rate, stall, origin=origin, latency={"p99": 0.04 * p99, "p99.9": 0.05 * p999},
-                           wire=wire, wireSameKey="fromPlan" if origin == "plan" else "fromSend", wirePlanKey="fromPlan")
-                )
+                for round_number, worst in ((1, late * 2), (2, late * 100)):
+                    sent = rate * 10 * (0.9 if (tool, rate) == ("oha", 10000) else 1.0)
+                    lateness = {"p99": late, "max": worst}
+                    wire = {"requests": sent, "fromPlan": {"p99": 0.04, "p99.9": 0.05}, "fromSend": {"p99": 0.0004, "p99.9": 0.025},
+                            "lateness": lateness, "connectionLateness": dict(lateness, p99=late * 2)}
+                    records.append(
+                        record("accuracy", tool, rate, stall, round_number, origin=origin, latency={"p99": 0.04 * p99, "p99.9": 0.05 * p999},
+                               wire=wire, wireSameKey="fromPlan" if origin == "plan" else "fromSend", wirePlanKey=plan_key,
+                               toolCores="2,3", serverCores="0")
+                    )
     return records
 
 
-def ceiling_records(server_cores="0", server_busy=0.99):
-    """paila holds each rate with its 2 cores busy. oha holds 10,000 req/s and reaches 30,000 at
+def ceiling_records(server_cores="0", server_busy=0.99, tool_cores="2,3"):
+    """paila holds each rate with its cores busy. oha holds 10,000 req/s and reaches 30,000 at
     50,000. wrk reaches 100,000 with a closed loop."""
-    records = [record("closed", "wrk", 0, reachedRate=100000.0)]
+    records = [record("closed", "wrk", 0, reachedRate=100000.0, serverCores=server_cores, serverCoresBusy=server_busy)]
     for tool, share in (("paila", 0.99), ("oha", 0.25)):
         for rate, held in ((1000, True), (10000, True), (50000, tool == "paila")):
-            records.append(record("ceiling", tool, rate, held=held, toolShare=share, toolCores="2,3", serverCores=server_cores,
+            records.append(record("ceiling", tool, rate, held=held, toolShare=share, toolCores=tool_cores, serverCores=server_cores,
                                   reachedRate=float(rate if held else 30000), serverCoresBusy=server_busy))
     return records
 
 
-def write_run(folder, records, source=SOURCE):
+def write_run(folder, records, source=SOURCE, threads=None):
     for index, item in enumerate(records):
         os.makedirs(os.path.join(folder, "runs", str(index)), exist_ok=True)
         pathlib.Path(folder, "runs", str(index), "result.json").write_text(json.dumps(item))
-    pathlib.Path(folder, "machine.txt").write_text("cpu: Neoverse-N2\nhost: ubuntu-24.04-arm\n")
+    machine = "cpu: Neoverse-N2\nhost: ubuntu-24.04-arm\n" + (f"threads of each core: {threads}\n" if threads else "")
+    pathlib.Path(folder, "machine.txt").write_text(machine)
     pathlib.Path(folder, "settings.env").write_text("ROUNDS=1\nRUN_SECONDS=10\nCONNECTIONS=32\nTOOL_CORES=2,3\n")
     if source is not None:
         pathlib.Path(folder, "source.txt").write_text(source)
 
 
-def drawn(records, source=SOURCE):
+def drawn(records, source=SOURCE, threads=None):
     with tempfile.TemporaryDirectory() as folder:
-        write_run(folder, records, source)
+        write_run(folder, records, source, threads)
         chart.draw_all(folder, os.path.join(folder, "charts"))
         return {name: pathlib.Path(folder, "charts", f"{name}.svg").read_text() for name in chart.CHARTS}
 
@@ -85,9 +93,11 @@ def test_charts():
         lines = texts(svg, "sub")
         assert lines[0] == "paila v0.3.2, commit 8c167f9", (name, lines)
         assert svg.count("8c167f9") == 2, (name, "the line and its description name the commit")
-        assert "read the order of the tools, not a speed" in lines[-1] and "µs" not in svg, name
+        assert lines[-1].endswith(", Neoverse-N2, 1 round. A shared runner: read the order of the tools, not a speed."), (name, lines)
+        assert ("µs" in svg) == (name == "late"), name
         assert lines[-2].startswith("Each run: 10 s over HTTP/1.1 on the loopback, on 32 connections"), (name, lines)
-        assert lines[-2].endswith("The tool has 2 cores."), (name, lines)
+        assert lines[-2].endswith("The tool has 2 cores, the server 1."), (name, lines)
+        assert all(len(line) <= LINE_MOST for line in lines), (name, [line for line in lines if len(line) > LINE_MOST])
         assert texts(svg, "row") == ["paila", "oha"] * (2 if name == "accuracy" else 1), (name, texts(svg, "row"))
     accuracy = charts["accuracy"]
     stall = "with a stall of 50 ms every 1,000 ms"
@@ -96,12 +106,22 @@ def test_charts():
     assert texts(accuracy, "tick")[:5] == ["0.001×", "0.01×", "0.1×", "1×", "10×"], texts(accuracy, "tick")
     assert "from the plan" in texts(accuracy, "tick") and "from the send" in texts(accuracy, "tick")
     assert texts(accuracy, "legend") == ["1,000 req/s", "10,000 req/s"]
+    late = charts["late"]
+    assert texts(late, "panel") == ["The p99 of the time from a request's planned instant to its send"], texts(late, "panel")
+    assert texts(late, "val") == ["5 µs, worst 500 µs", "5 µs, worst 500 µs", "1.1 ms, worst 110 ms", "1.1 ms, worst 110 ms †"], texts(late, "val")
+    assert texts(late, "tick") == ["1 µs", "10 µs", "100 µs", "1 ms", "10 ms", "100 ms", "1 s", "10 s"], texts(late, "tick")
+    assert late.count("<circle") == 4 and "<path" not in late and "each connection's plan" not in late, "a dot for each value, and no bar"
+    assert late.count(f'<line x1="{chart_svg.at(0):.1f}"') == 5, "each of the 4 thin lines starts at the axis's start, as its first tick"
+    apart = drawn(accuracy_records("fromConnectionPlan") + ceiling_records())["late"]
+    assert texts(apart, "val")[0] == "10 µs, worst 500 µs" and texts(apart, "tick").count("each connection's plan") == 2, texts(apart, "val")
     cpu = charts["cpu"]
     assert texts(cpu, "val") == ["1.98", "1.98", "1.98", "0.50", "0.50", "0.50, not held"], texts(cpu, "val")
     assert texts(cpu, "tick") == ["0", "1 core", "2 cores"], texts(cpu, "tick")
     rate = charts["rate"]
     assert texts(rate, "val") == ["≥ 50% · 50,000 req/s", "10% · 10,000 req/s *"], texts(rate, "val")
     assert texts(rate, "tick") == ["0%", "25%", "50%", "75%", "100%"], texts(rate, "tick")
+    assert texts(rate, "title") == ["The highest rate each load tool holds on 2 cores"], texts(rate, "title")
+    assert "wrk has a closed loop, and it filled the servers: their limit." in texts(rate, "sub")[2], texts(rate, "sub")
     assert rate.count("<circle") == 2 and rate.count('opacity="0.35"') == 1, "a dot a round, and oha's light part"
     assert headings_version(drawn(accuracy_records() + ceiling_records(), "version=v0.3.2+4\ncommit=1a2b3c4\n")["cpu"])
 
@@ -116,6 +136,31 @@ def test_no_closed_loop():
     rate = drawn(records)["rate"]
     assert texts(rate, "val") == ["≥ 50,000 req/s", "10,000 req/s *"], texts(rate, "val")
     assert texts(rate, "tick") == [] and "closed loop" not in rate
+
+
+def test_one_core():
+    """A tool on one core against three servers: the charts of the ceiling name the cores of its runs."""
+    charts = drawn(accuracy_records() + ceiling_records("0,1,2", 1.2, "3"))
+    for name in ("cpu", "rate"):
+        assert texts(charts[name], "sub")[-2].endswith("The tool has 1 core, the servers 3."), texts(charts[name], "sub")
+    assert texts(charts["late"], "sub")[-2].endswith("The tool has 2 cores, the server 1."), "the accuracy runs keep their cores"
+    assert texts(charts["rate"], "title") == ["The highest rate each load tool holds on 1 core"]
+    assert "wrk has the same core and a closed loop, so it keeps no plan." in texts(charts["rate"], "sub")[2], texts(charts["rate"], "sub")
+    assert texts(charts["rate"], "val") == ["≥ 50% · 50,000 req/s", "10% · 10,000 req/s"], "the servers have room, so no mark"
+    assert texts(charts["cpu"], "tick") == ["0", "0.25", "0.5", "0.75", "1 core"], texts(charts["cpu"], "tick")
+    assert texts(charts["cpu"], "val") == ["0.99", "0.99", "0.99", "0.25", "0.25", "0.25, not held"], texts(charts["cpu"], "val")
+    assert "how much of its 1 core it keeps busy" in texts(charts["cpu"], "sub")[1], texts(charts["cpu"], "sub")
+
+
+def test_shared_core():
+    """A chart says so when machine.txt puts a CPU of the tool and a CPU of a server on one core."""
+    shared = "A CPU of this runner is one thread of a core, and the tool shares a core with a server, which slows both."
+    records = accuracy_records() + ceiling_records("0,1,2", 1.2, "3")
+    for threads, charts_with in (("0,2 1,3", ["accuracy", "late", "cpu", "rate"]), ("0-1 2-3", ["cpu", "rate"]), ("0 1 2 3", []),
+                                 ("unknown", []), (None, [])):
+        charts = drawn(records, threads=threads)
+        assert [name for name, svg in charts.items() if shared in texts(svg, "sub")] == charts_with, threads
+    assert chart.cpu_list("0-2,5") == {0, 1, 2, 5} and chart.cpu_list("3") == {3} and chart.cpu_list(None) == set()
 
 
 def test_rate_order():
@@ -158,17 +203,18 @@ def oha_held(rates_by_round, reached=None, rates=()):
 
 
 def test_ladder():
-    """The CPU chart keeps the 1-2-5 rates, and a round that held no rate counts as 0 in the median."""
-    ladder = (1000, 10000, 50000, 100000, 125000, 150000, 175000, 200000, 250000, 300000)
-    charts = drawn(accuracy_records() + ladder_records([ladder[:4], ladder, ()]))
-    rates = ["1,000", "10,000", "50,000", "100,000", "200,000"]
+    """The CPU chart keeps the rates that are 1 or 5 times a power of ten, and a round that held no
+    rate counts as 0 in the median."""
+    ladder = (1000, 10000, 20000, 50000, 100000, 125000, 150000, 175000, 200000, 250000, 300000)
+    charts = drawn(accuracy_records() + ladder_records([ladder[:5], ladder, ()]))
+    rates = ["1,000", "10,000", "50,000", "100,000"]
     assert texts(charts["cpu"], "legend") == [f"{rate} req/s" for rate in rates], texts(charts["cpu"], "legend")
     assert texts(charts["rate"], "val") == ["≥ 300,000 req/s", "100,000 req/s"], texts(charts["rate"], "val")
     assert charts["rate"].count("<circle") == 6, "a dot for each of the three rounds of each tool"
-    row = report.ceiling_row("oha", oha_held([ladder[:4], ladder, ()]))
+    row = report.ceiling_row("oha", oha_held([ladder[:5], ladder, ()]))
     assert row[1] == "100,000 (rounds: 100,000, 300,000, none)", row
-    assert report.held_median(oha_held([ladder[:4], ladder])) == 100000
-    assert report.held_median(oha_held([ladder[:4], (), ()])) is None
+    assert report.held_median(oha_held([ladder[:5], ladder])) == 100000
+    assert report.held_median(oha_held([ladder[:5], (), ()])) is None
     assert report.ceiling_row("oha", oha_held([(), ()]))[1] == "none (rounds: none, none)"
     off_series = [30000, 40000, 60000, 70000, 80000, 90000, 300000, 400000]
     assert chart.cpu_rates(off_series) == off_series[: chart_svg.MAX_SERIES] and chart_svg.MAX_SERIES == 5
@@ -185,7 +231,7 @@ def test_median_round():
 
 def test_parts():
     """The logarithmic axis, the marks past its ends, and a ramp of one hue for each count of series."""
-    scale = chart_svg.log_ratio(0.001, 10.0)
+    scale = chart_svg.logarithmic(0.001, 10.0, 1.0)
     assert scale(1.0) == (0.75, 0.75, False) and scale(0.001)[1] == 0.0 and scale(10.0)[1] == 1.0
     assert scale(0.0005) == (0.75, 0.0, True) and scale(20.0) == (0.75, 1.0, True)
     low = chart_svg.bar_parts({"value": 0.0005, "label": "0.0005×"}, 1, 0, 10, scale)
@@ -196,6 +242,15 @@ def test_parts():
     assert "--q3:#0e3d7e;" in chart_svg.style(3) and "--q3:#cce3fd;" in chart_svg.style(3) and "--q4" not in chart_svg.style(3)
     assert chart.sent_short([record("accuracy", "k6", 1000, wire={"requests": 9899})], 1000)
     assert not chart.sent_short([record("accuracy", "k6", 1000, wire={"requests": 9900})], 1000)
+    times = {2.82e-6: "2.8 µs", 21.2e-6: "21 µs", 617e-6: "620 µs", 996e-6: "1 ms", 1.04e-3: "1 ms", 9.94e-3: "9.9 ms", 0.0262: "26 ms",
+             0.999: "1 s", 1.85: "1.9 s", 12.0: "12 s", 0.0: "0 µs"}
+    assert {seconds: chart.time_name(seconds) for seconds in times} == times, {seconds: chart.time_name(seconds) for seconds in times}
+    late = chart_svg.logarithmic(1e-6, 10.0, 1e-6)
+    assert late(1e-6)[:2] == (0.0, 0.0) and late(10.0)[1] == 1.0 and late(1e-7) == (0.0, 0.0, True) and late(0.0)[2]
+    stem = chart_svg.bar_parts({"value": 1e-3, "label": "1 ms", "stem": True}, 2, 0, 10, late)
+    assert len(stem) == 3 and stem[0].startswith("<line ") and stem[1].startswith("<circle ") and "var(--q2)" in stem[1], stem
+    start, end = f"{chart_svg.at(0):.1f}", f"{chart_svg.at(late(1e-3)[1]):.1f}"
+    assert f'x1="{start}"' in stem[0] and f'x2="{end}"' in stem[0] and f'cx="{end}"' in stem[1] and start != end, stem
 
 
 def test_refused():
@@ -216,9 +271,11 @@ def test_refused():
             else:
                 raise AssertionError(f"a run with {name} drew a chart")
             assert not os.path.exists(os.path.join(folder, "charts")), name
-    for name, records in (("no stall", [item for item in accuracy_records() if item["stall"] == "none"]), ("no paila", [])):
+    stalled = [item for item in accuracy_records() if item["stall"] != "none"]
+    runs = (("no stall", [item for item in accuracy_records() if item["stall"] == "none"]), ("no run with no stall", stalled), ("no paila", []))
+    for name, records in runs:
         try:
-            drawn(records + (ceiling_records() if name == "no stall" else []))
+            drawn(records + (ceiling_records() if name != "no paila" else []))
         except SystemExit as error:
             assert "the run holds no" in str(error), (name, error)
         else:
@@ -252,9 +309,22 @@ def test_source():
     assert 'paila_source "$here" >"$out/source.txt"' in compare and 'python3 "$here/chart.py"' in compare
 
 
+def test_published():
+    """The workflow publishes each chart, the README shows each, and each measure runs on its own cores."""
+    root = pathlib.Path(__file__).resolve().parents[2]
+    names = " ".join(chart.CHARTS)
+    assert f"for chart in {names}; do" in (root / ".github/workflows/compare.yml").read_text(), names
+    readme = (root / "README.md").read_text()
+    assert all(f"/charts/{name}-arm64.svg)" in readme for name in chart.CHARTS), names
+    compare = pathlib.Path(__file__).with_name("compare.sh").read_text()
+    for measure, cores in (("accuracy", "TOOL_CORES"), ('"$measure"', "CEILING_TOOL_CORES")):
+        assert f'run_tool "$tool" "$rate" "$dir" "${cores}"\n  write_run_json {measure} ' in compare, cores
+        assert f'_CORES" "${cores}"\n' in compare, cores
+
+
 def run():
-    for test in (test_charts, test_no_closed_loop, test_rate_order, test_two_servers, test_ladder, test_median_round, test_parts,
-                 test_refused, test_source):
+    for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_rate_order, test_two_servers, test_ladder,
+                 test_median_round, test_parts, test_refused, test_source, test_published):
         test()
     print("chart.py: ok")
     return 0

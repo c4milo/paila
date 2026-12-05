@@ -25,6 +25,8 @@ on a connection. `<cores>` is the tool's cores of the measure, and `<t>` their c
 - `compare.sh` runs each measure and calls the scripts below.
 - `run_timed.py` runs one tool and writes its wall time and its CPU time, user and system.
 - `pcap_latency.py` reads a capture of the loopback and gives the wire's latency of each request.
+- `arrivals.py` reads the arrivals that each server kept, and gives how late each request reached
+  the servers. It also holds the rows of the report's section on them.
 - `tool_output.py` reads each tool's own output and writes the record of one run.
 - `report.py` writes the report from the records. `report_frame.py` holds its sections that hold
   no measure: the machine, the layout, the versions and the limits.
@@ -110,6 +112,29 @@ and wrk2 each held 125,000 req/s and not 150,000, with no step between them. The
 and 5,000 are there since k6 on one core reached about 9,500 req/s at 10,000, and the ladder gave
 it 1,000. Above 150,000 the steps are 25,000 or 50,000 req/s apart, for a faster runner (decision
 35 as amended).
+
+### How late each tool sends, at the servers
+
+A rate is held on a count of completions. So a tool that sends late in bursts, and catches up
+before the run ends, holds a rate that it did not keep. The ceiling runs have no capture, since a
+capture takes a core and loses packets at these rates. So each server keeps its own record.
+
+`stall_server --arrivals <file>` keeps the instant and the connection of each request, when its
+route starts, and writes them when `compare.sh` ends it. `arrivals.py` reads the files of a run's
+servers, which share one clock. It gives each request's lateness with the definitions of
+`pcap_latency.py`: from one plan, and from each connection's plan.
+
+- The servers keep their arrivals in each ceiling run, and in each accuracy run with no stall. A
+  stall holds a request before its route, so a stalled server's instants are not the tool's.
+- An arrival is later than the send by the server's own wait. So this lateness reads a little
+  high. The report holds it to the wire's lateness in the accuracy runs with no stall.
+- A server keeps 4,000,000 arrivals. It counts each one past that, and a run with such a count has
+  no lateness.
+- The report gives each tool's p99 and worst lateness at the highest rate that it held. It also
+  gives the highest rate that the tool held with a p99 late of 1 ms, 10 ms and 100 ms at most.
+
+No chart shows this lateness yet, and the rule of a rate held does not read it yet (decision 35
+as amended).
 
 ## The layout
 

@@ -119,7 +119,7 @@ Change this section when a step adds or renames a command.
 
 - Build: `zig build`. `-Drelease` builds ReleaseSafe; assertions stay on.
 - Test: `zig build test` runs the lint, the format check, the hook check, each module's tests,
-  the tools' own tests, and last the five protocol checks. `zig build test-<module>` and `zig
+  the tools' own tests, the charts' and the arrivals' tests, and last the five protocol checks. `zig build test-<module>` and `zig
   build test-tools` run one target alone.
 - Protocol checks: `zig build h11-check`, `h2-check`, `h11-tls-check`, `h2-tls-check` and
   `h3-check` build the program and `tools/stall_server.zig`, a test-only server on colibri's
@@ -133,6 +133,8 @@ Change this section when a step adds or renames a command.
   Over h11 in cleartext it runs against `tools/closing_server.py`, which closes each connection
   after 50 responses (decision 26), and runs the program on a pseudo-terminal through
   `tools/tty_run.py`, whose output must hold color and the live line or not (decision 29).
+  It also runs a server with `--arrivals <file>`, ends it with SIGTERM, and holds the file of
+  arrivals to the run through `tools/run_check_arrivals.py`.
   It needs bash and python3, binds ports that the system chooses, and takes about 30 s for each
   protocol. Each check runs after the one before it, and under `zig build test` after each
   other step, since check 2 holds a run to times. Measure a mutation of `src/worker` or
@@ -163,6 +165,10 @@ Change this section when a step adds or renames a command.
   `paila v0.3.2, commit 8c167f9`, and a chart with none exits. The input `publish` of `Compare`
   writes both runners' charts to the branch `charts`, which the README shows (decision 35).
   `python3 bench/compare/chart.py --test` checks them, and `zig build test-charts` runs it.
+- Comparison arrivals: `stall_server --arrivals <file>` keeps each request's instant and
+  connection, and `python3 bench/compare/arrivals.py <run-dir> --rate <rate>` gives how late each
+  request reached a run's servers. `compare.sh` runs both. `python3 bench/compare/arrivals.py
+  --test` checks the script, and `zig build test-arrivals` runs it.
 - Ceiling: `bench/ceiling_ladder.sh <out-dir>` starts a `stall_server` on each core of
   `SERVER_CORES`, all on one port, and loads them at each rate of `RATES` over each protocol of
   `PROTOCOLS`, from the cores of `TOOL_CORES`. `python3 bench/ceiling_ladder_report.py <out-dir>

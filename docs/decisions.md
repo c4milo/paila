@@ -1368,3 +1368,23 @@ req/s are now 10,000 apart, in place of 25,000. On one core a step of 25,000 is 
 of a tool's limit: paila and wrk2 each held 125,000 req/s on the N2, and four tools held 75,000 on
 the x86-64 runner. The steps at 75,000 and 125,000 leave the ladder. A run takes about 15 minutes
 more.
+
+Amended on 2026-12-05, on the owner's decision to work on two of the three open findings.
+
+1. **Each run records its steal time.** `compare.sh` reads the steal time of `/proc/stat` around
+   each run, and `machine.txt` names what runs the machine. A probe, Compare run 47569017922, made
+   11 runs on each runner. The arm64 runner was a Neoverse V3 under `microsoft`, and the x86-64
+   runner a Xeon 6975P-C under `amazon`. The kernel counted no steal time in any run. That count
+   does not show that the hypervisor kept no time: a hypervisor that reports none reads the same.
+   The record stays, and the report gives the sum of the runs and the run with the most.
+2. **Each server keeps its arrivals.** `stall_server --arrivals <file>` keeps the instant and the
+   connection of each request when its route starts, and writes them at SIGTERM. `arrivals.py`
+   gives each request's lateness from them, with the capture's definitions. The ceiling runs have
+   no capture, since tcpdump takes a core and loses packets at these rates. A server's instant is
+   later than the send by the server's own wait. So the report holds this lateness to the wire's
+   in the accuracy runs with no stall.
+
+The rule of a rate held does not change yet. The report gives the highest rate that each tool held
+with a p99 late of 1 ms, 10 ms and 100 ms at most, and the owner rules the limit from a run's
+numbers. The third finding stays as it is. The text of `cpu.svg` says that paila polls, and a cost
+for each request on one core is the inverse of the rate chart.

@@ -184,18 +184,22 @@ wait_for_line() {
   return 1
 }
 
-# Starts one server on each core of a list, all on one port, with a stall or none.
+# Starts one server on each core of a list, all on one port, with a stall or none. With a folder
+# as the third argument, each server keeps its arrivals in `arrivals-<index>.bin` there, and
+# writes them when servers_stop ends it.
 servers_start() {
-  local stall="$1" cores index stall_arguments=()
+  local stall="$1" folder="${3:-}" cores index stall_arguments=() kept=()
   [ "$stall" = none ] || stall_arguments=("${stall%/*}" "${stall#*/}")
   IFS=, read -r -a cores <<<"$2"
   server_pids=()
-  taskset -c "${cores[0]}" "$STALL_SERVER" "${stall_arguments[@]}" >"$work/server-0.log" 2>&1 &
+  [ -z "$folder" ] || kept=(--arrivals "$folder/arrivals-0.bin")
+  taskset -c "${cores[0]}" "$STALL_SERVER" "${kept[@]}" "${stall_arguments[@]}" >"$work/server-0.log" 2>&1 &
   server_pids+=($!)
   wait_for_line "$work/server-0.log" "listening on port" || return 1
   port="$(sed -n 's/.*listening on port \([0-9]*\).*/\1/p' "$work/server-0.log" | head -1)"
   for ((index = 1; index < ${#cores[@]}; index++)); do
-    taskset -c "${cores[index]}" "$STALL_SERVER" --port "$port" "${stall_arguments[@]}" \
+    [ -z "$folder" ] || kept=(--arrivals "$folder/arrivals-$index.bin")
+    taskset -c "${cores[index]}" "$STALL_SERVER" --port "$port" "${kept[@]}" "${stall_arguments[@]}" \
       >"$work/server-$index.log" 2>&1 &
     server_pids+=($!)
     wait_for_line "$work/server-$index.log" "listening on port" || return 1
@@ -307,14 +311,16 @@ write_run_json() {
 # Removes the files of requests that the record no longer needs.
 drop_raw() {
   [ "$KEEP_RAW" = 1 ] && return 0
-  rm -f "$1/wire.pcap" "$1/results.csv" "$1/h2load.tsv"
+  rm -f "$1/wire.pcap" "$1/results.csv" "$1/h2load.tsv" "$1"/arrivals-*.bin
 }
 
 run_accuracy() {
-  local tool="$1" rate="$2" stall="$3" round="$4" dir before steal skip
+  local tool="$1" rate="$2" stall="$3" round="$4" dir before steal skip kept=""
   dir="$out/runs/accuracy-$tool-$rate-${stall//\//-}-r$round"
   mkdir -p "$dir"
-  servers_start "$stall" "$SERVER_CORES" || { servers_stop; return 1; }
+  # A stall holds each request before its route, so the server's instants are right with none alone.
+  [ "$stall" = none ] && kept="$dir"
+  servers_start "$stall" "$SERVER_CORES" "$kept" || { servers_stop; return 1; }
   if ! capture_start "$dir/wire.pcap" "$dir/capture.err"; then
     capture_stop
     servers_stop
@@ -330,23 +336,28 @@ run_accuracy() {
   skip="$(python3 "$here/tool_output.py" skip "$dir")"
   python3 "$here/pcap_latency.py" "$dir/wire.pcap" --port "$port" --rate "$rate" --skip "$skip" \
     --output "$dir/wire.json" 2>"$dir/wire.err"
+  [ -z "$kept" ] || python3 "$here/arrivals.py" "$dir" --rate "$rate" --skip "$skip" 2>"$dir/arrivals.err"
   python3 "$here/tool_output.py" result "$dir"
   drop_raw "$dir"
 }
 
 # Runs a tool at one rate with no capture, and sets `verdict` to `held` or `not-held`.
 run_ceiling() {
-  local tool="$1" rate="$2" round="$3" measure="${4:-ceiling}" dir before steal
+  local tool="$1" rate="$2" round="$3" measure="${4:-ceiling}" dir before steal kept=""
   verdict=not-held
   dir="$out/runs/$measure-$tool-$rate-none-r$round"
   mkdir -p "$dir"
-  servers_start none "$CEILING_SERVER_CORES" || { servers_stop; return 1; }
+  # A closed loop has no plan, so its run keeps no arrivals.
+  [ "$measure" = ceiling ] && kept="$dir"
+  servers_start none "$CEILING_SERVER_CORES" "$kept" || { servers_stop; return 1; }
   before="$(server_ticks)"
   steal="$(steal_ticks)"
   run_tool "$tool" "$rate" "$dir" "$CEILING_TOOL_CORES"
   write_run_json "$measure" "$tool" "$rate" none "$round" "$dir" $(($(server_ticks) - before)) \
     "$CEILING_SERVER_CORES" "$CEILING_TOOL_CORES" $(($(steal_ticks) - steal))
   servers_stop
+  [ -z "$kept" ] || python3 "$here/arrivals.py" "$dir" --rate "$rate" \
+    --skip "$(python3 "$here/tool_output.py" skip "$dir")" 2>"$dir/arrivals.err"
   python3 "$here/tool_output.py" result "$dir"
   drop_raw "$dir"
   verdict="$(python3 "$here/tool_output.py" verdict "$dir")"

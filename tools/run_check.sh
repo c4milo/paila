@@ -25,6 +25,9 @@ source "$here/run_check_ladder.sh"
 # The runs that fill a connection's window, and the limits of `-s`.
 # shellcheck source=run_check_streams.sh
 source "$here/run_check_streams.sh"
+# The run that holds the server's own record of arrivals.
+# shellcheck source=run_check_arrivals.sh
+source "$here/run_check_arrivals.sh"
 readonly identity="$here/testdata/tls/identity"
 # The requests the script waits for, 0.1 s apart, before it gives up on a server.
 readonly ready_tries=100
@@ -481,7 +484,7 @@ run -r 2000 -d 3s "${shape[@]}" --format json "$origin:$port/ok" >"$scratch/stal
 python3 "$check" stall "$scratch/stall.json" 6000 "$connections"
 stop_server
 
-if [ "$spoken" = h11 ] && [ "$over_tls" = 0 ]; then connecting_runs; fi
+if [ "$spoken" = h11 ] && [ "$over_tls" = 0 ]; then connecting_runs; arrivals_run; fi
 
 # A timeout of 100 ms against a server that stops for 300 ms each second (decision 26).
 start_server 300 1000

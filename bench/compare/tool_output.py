@@ -3,6 +3,7 @@
 
 A run's folder holds `run.json`, which compare.sh writes, the tool's own output, `cpu.json` from
 run_timed.py, and with a capture `wire.json` from pcap_latency.py and `capture.err` from tcpdump.
+A run whose servers kept their arrivals holds `arrivals.json` from arrivals.py.
 Each tool reports its latency from its own origin:
 
 - paila and oha with `--latency-correction` count from the plan, one plan for all connections.
@@ -232,6 +233,8 @@ def build_record(run_dir):
     wire_path = os.path.join(run_dir, "wire.json")
     record["wire"] = read_json(wire_path) if os.path.exists(wire_path) else None
     record["captureDropped"] = capture_dropped(run_dir)
+    arrivals_path = os.path.join(run_dir, "arrivals.json")
+    record["arrivals"] = read_json(arrivals_path) if os.path.exists(arrivals_path) else None
     return record
 
 

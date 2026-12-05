@@ -22,10 +22,10 @@ const lint_rule_directories = [_][]const u8{ "build", "src", "tools", "docs" };
 const lint_rule_files = [_][]const u8{ "README.md", "CLAUDE.md" };
 
 /// Every tool whose own tests `zig build test` runs.
-const tool_test_roots = [_][]const u8{ "tools/lint.zig", "tools/commit_lint.zig" };
+const tool_test_roots = [_][]const u8{ "tools/lint.zig", "tools/commit_lint.zig", "tools/stall_server_arrivals.zig" };
 
 /// The most steps of `zig build test` beside the protocol checks: the lint, each module's tests,
-/// each tool's tests, the hook check, the charts' test and the format check.
+/// each tool's tests, the hook check, the charts' test, the arrivals' test and the format check.
 const others_max = 16;
 
 /// The git revision range `zig build lint-commits` checks.
@@ -91,6 +91,8 @@ pub fn build(b: *std.Build) void {
     others_count += 1;
     others[others_count] = add_charts_check_step(b);
     others_count += 1;
+    others[others_count] = add_arrivals_check_step(b);
+    others_count += 1;
     add_commit_lint_step(b, pepegrillo);
     add_hooks_step(b);
 
@@ -110,6 +112,16 @@ fn add_charts_check_step(b: *std.Build) *std.Build.Step {
     run.setEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
     run.has_side_effects = true;
     narrow_test_step(b, "charts").dependOn(&run.step);
+    return &run.step;
+}
+
+/// `zig build test-arrivals`: bench/compare/arrivals.py's own test, which reads servers' files of
+/// arrivals that it writes, and holds the lateness and the report's rows to known answers.
+fn add_arrivals_check_step(b: *std.Build) *std.Build.Step {
+    const run = b.addSystemCommand(&.{ "python3", "bench/compare/arrivals.py", "--test" });
+    run.setEnvironmentVariable("PYTHONDONTWRITEBYTECODE", "1");
+    run.has_side_effects = true;
+    narrow_test_step(b, "arrivals").dependOn(&run.step);
     return &run.step;
 }
 

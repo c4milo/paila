@@ -8,22 +8,28 @@
 //! and `tools/readme_check.py` runs each one. It serves h11 and h2 in cleartext on colibri's own
 //! loop, and prints `listening on port <port>`.
 //!
-//!   stall_server [--tls] [--port <port>] [<stall ms> [<period ms>]]
+//!   stall_server [--tls] [--port <port>] [--arrivals <file>] [<stall ms> [<period ms>]]
 //!
 //! - With `--tls` it serves h11 and h2 over TLS, as ALPN selects, and h3 on the UDP socket of the
 //!   same port, under the test-only identity of `tools/testdata/tls/`.
 //! - With `--port` it binds that port, and else one that the system chooses. colibri's listener
 //!   shares its port, so several servers on one port serve one load on a core each
 //!   (docs/performance.md).
+//! - With `--arrivals` it keeps the instant and the connection of each request that `ok` answers,
+//!   and writes them to the file when SIGTERM or SIGINT ends it (`stall_server_arrivals.zig`).
+//!   bench/compare reads them for how late a tool sends, with no capture.
 //! - With a stall of 0, the default, it never stops. A stall is a sleep of the loop's own thread
 //!   inside a route, so no connection is read or answered while it lasts.
 //!
 //! This program is developer tooling: paila never links it, so it may read a clock.
 const std = @import("std");
+const builtin = @import("builtin");
 const colibri = @import("colibri");
 const stdx = @import("stdx");
 
 const server = colibri.server;
+const kept_arrivals = @import("stall_server_arrivals.zig");
+const Arrivals = kept_arrivals.Arrivals;
 
 comptime {
     // The program owns the `memset` symbol, and exports stdx's, as paila does (`src/main.zig`).
@@ -41,6 +47,13 @@ const ns_per_ms = 1_000_000;
 const period_ms_default = 1_000;
 /// The time `/slow` holds the loop's thread for each request.
 const slow_ns = 200_000;
+
+/// Ends the server at SIGTERM or SIGINT with its arrivals written. `_exit` runs no handler of the
+/// program's end, so it is safe here too.
+fn on_end_signal(_: std.posix.SIG) callconv(.c) void {
+    arrivals.write_out(&arrivals_kept);
+    if (builtin.link_libc) std.c._exit(0) else std.os.linux.exit_group(0);
+}
 
 const App = struct {
     io: std.Io,
@@ -91,17 +104,23 @@ var tls_buffer: [server.Config.tls_buffer_len(connections)]u8 = undefined;
 var router: Router align(@alignOf(Router)) = undefined;
 var http_server: Server align(@alignOf(Server)) = undefined;
 var app: App align(@alignOf(App)) = undefined;
+var arrivals: Arrivals align(@alignOf(Arrivals)) = .{ .fd = -1, .len = 0, .lost = 0 };
+/// The arrivals of `--arrivals`. All zero, so the program's file holds none of it, and a page
+/// costs memory when an arrival first lands in it.
+var arrivals_kept: [kept_arrivals.arrivals_max]kept_arrivals.Arrival align(@alignOf(kept_arrivals.Arrival)) = @splat(.{ .time_ns = 0, .connection = 0 });
 
 /// What the command line asks for.
 const Asked = struct {
     with_tls: bool,
     port: u16,
+    /// The file of `--arrivals`, or null.
+    arrivals_path: ?[]const u8,
     stall_ms: u32,
     period_ms: u32,
 
-    /// Reads `[--tls] [--port <port>] [<stall ms> [<period ms>]]`.
+    /// Reads `[--tls] [--port <port>] [--arrivals <file>] [<stall ms> [<period ms>]]`.
     fn read(arguments: *std.process.Args.Iterator) !Asked {
-        var asked: Asked = .{ .with_tls = false, .port = 0, .stall_ms = 0, .period_ms = period_ms_default };
+        var asked: Asked = .{ .with_tls = false, .port = 0, .arrivals_path = null, .stall_ms = 0, .period_ms = period_ms_default };
         var next = arguments.next();
         if (next != null and std.mem.eql(u8, next.?, "--tls")) {
             asked.with_tls = true;
@@ -109,6 +128,10 @@ const Asked = struct {
         }
         if (next != null and std.mem.eql(u8, next.?, "--port")) {
             asked.port = try std.fmt.parseInt(u16, arguments.next() orelse return error.PortMissing, 10);
+            next = arguments.next();
+        }
+        if (next != null and std.mem.eql(u8, next.?, "--arrivals")) {
+            asked.arrivals_path = arguments.next() orelse return error.ArrivalsFileMissing;
             next = arguments.next();
         }
         if (next) |text| asked.stall_ms = try std.fmt.parseInt(u32, text, 10);
@@ -144,6 +167,7 @@ pub fn main(init: std.process.Init) !void {
         .engine = .{ .tls_buffer = if (with_tls) &tls_buffer else &.{}, .cpu_features = cpu_features },
     }, &router, &app);
     defer http_server.deinit();
+    if (asked.arrivals_path) |path| try arrivals_start(init.io, path);
 
     var buffer: [64]u8 = undefined;
     var out = std.Io.File.stdout().writerStreaming(init.io, &buffer);
@@ -153,7 +177,17 @@ pub fn main(init: std.process.Init) !void {
     try http_server.run();
 }
 
-fn ok(state: *App, _: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+/// Opens the file of `--arrivals`, and ends the server through `on_end_signal` from here on.
+fn arrivals_start(io: std.Io, path: []const u8) !void {
+    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
+    arrivals.fd = file.handle;
+    const action: std.posix.Sigaction = .{ .handler = .{ .handler = on_end_signal }, .mask = std.posix.sigemptyset(), .flags = 0 };
+    std.posix.sigaction(.TERM, &action, null);
+    std.posix.sigaction(.INT, &action, null);
+}
+
+fn ok(state: *App, context: *server.RequestContext, _: *const server.Request, response: *server.Response) !void {
+    if (arrivals.fd >= 0) arrivals.keep(&arrivals_kept, std.Io.Clock.awake.now(state.io).toNanoseconds(), @bitCast(context.id().connection));
     state.stall();
     try response.header("content-type", "text/plain");
     try response.body().writeAll(body);

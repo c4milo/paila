@@ -17,6 +17,7 @@ import os
 import statistics
 import sys
 
+import arrivals
 import report_frame
 
 MICROSECOND = 1e-6
@@ -322,6 +323,46 @@ def ceiling_section(data):
     return lines + table(header, [ceiling_row(tool, records) for tool, records in by_tool.items()]) + [""]
 
 
+def arrivals_section(data):
+    """How late each tool's requests reached the servers: against the wire where a capture ran,
+    and in the ceiling runs, which have none."""
+    lines = [
+        "## How late each tool sends, at the servers",
+        "",
+        "Each server keeps the instant at which it starts to answer each request. A request's lateness",
+        "is the time from its planned instant to that instant, by the tool's own kind of plan, as the",
+        "wire's lateness is. It adds the server's own wait to the wire's, so it reads a little high.",
+        "",
+    ]
+    calibration = arrivals.calibration_rows(data["records"])
+    by_tool = {}
+    for (tool, _, _), records in group(data["records"], "ceiling").items():
+        if any(record.get("arrivals") for record in records):
+            by_tool.setdefault(tool, []).extend(records)
+    if not calibration and not by_tool:
+        return []
+    if calibration:
+        lines += ["The accuracy runs with no stall hold it to the wire's:", ""]
+        rows = [[tool, format_count(rate), format_time(wire), format_time(servers)] for tool, rate, wire, servers in calibration]
+        lines += table(["Tool", "Rate", "p99 late at the wire", "p99 late at the servers"], rows) + [""]
+    if by_tool:
+        limits = [format_time(limit) for limit in arrivals.LIMITS]
+        lines += [
+            "The ceiling runs have no capture. The last columns give the highest rate that a tool held",
+            f"with a p99 late of {', '.join(limits[:-1])} and {limits[-1]} at most, as the median of the rounds.",
+            "",
+        ]
+        rows = []
+        for tool, records in by_tool.items():
+            held = held_median(records)
+            p99, worst = arrivals.late_at(records, held)
+            under = [format_count(rate) if (rate := arrivals.held_under(records, limit)) else "none" for limit in arrivals.LIMITS]
+            rows.append([tool, format_count(held or 0), format_time(p99), format_time(worst)] + under)
+        header = ["Tool", "Highest rate held", "p99 late there", "Worst late there"] + [f"Held, late {limit} at most" for limit in limits]
+        lines += table(header, rows) + [""]
+    return lines
+
+
 def compare_to_paila(values, lower_is_better, show):
     """The tools ahead of paila, level with it and behind it, by the value each one shows."""
     own = values.get("paila")
@@ -434,7 +475,7 @@ def main():
         return 2
     data = load(sys.argv[1])
     lines = report_frame.header_section(data) + accuracy_section(data) + cost_section(data)
-    lines += ceiling_section(data) + standing_section(data) + report_frame.limits_section()
+    lines += ceiling_section(data) + arrivals_section(data) + standing_section(data) + report_frame.limits_section()
     with open(sys.argv[2], "w") as file:
         file.write("\n".join(lines).rstrip("\n") + "\n")
     return 0

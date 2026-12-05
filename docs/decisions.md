@@ -1362,3 +1362,9 @@ That x86-64 runner had two threads a core, and the tool shared a core with a ser
 wrk2, h2load and oha each held 75,000 req/s there, and none held 100,000, which was wrk's own
 rate. The light parts tell them apart: wrk2 reached 96,000 req/s, paila 93,000, h2load 83,000 and
 oha 79,000.
+
+Amended on 2026-12-05, on the owner's decision after that run. The steps from 50,000 to 150,000
+req/s are now 10,000 apart, in place of 25,000. On one core a step of 25,000 is a fifth to a third
+of a tool's limit: paila and wrk2 each held 125,000 req/s on the N2, and four tools held 75,000 on
+the x86-64 runner. The steps at 75,000 and 125,000 leave the ladder. A run takes about 15 minutes
+more.

@@ -46,11 +46,12 @@ RATES="${RATES:-1000 10000 50000}"
 # Each stall is `none`, or `<stall ms>/<period ms>` as stall_server takes them.
 STALLS="${STALLS:-none 50/1000}"
 # Close steps above 100,000 req/s: in Compare run 47449763088, paila, oha and h2load each held
-# 100,000 and not 200,000. Steps of 10,000 req/s from 10,000 to 50,000, and one at 75,000: in run
-# 47541681150, k6 and vegeta reached 40,000 req/s at 50,000, and the ladder gave each 10,000.
+# 100,000 and not 200,000. Steps of 10,000 req/s from 10,000 to 50,000: in run 47541681150, k6
+# and vegeta reached 40,000 req/s at 50,000, and the ladder gave each 10,000.
 # Steps at 2,000 and 5,000: in run 47553757233, k6 on one core reached 9,500 req/s at 10,000, and
-# the ladder gave it 1,000.
-CEILING_RATES="${CEILING_RATES:-1000 2000 5000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000}"
+# the ladder gave it 1,000. Steps of 10,000 req/s from 50,000 to 150,000: in that run paila and
+# wrk2 on one core each held 125,000 and not 150,000, and four tools on x86-64 each held 75,000.
+CEILING_RATES="${CEILING_RATES:-1000 2000 5000 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000 120000 130000 140000 150000 175000 200000 250000 275000 300000 325000 350000 400000}"
 RUN_SECONDS="${RUN_SECONDS:-10}"
 CONNECTIONS="${CONNECTIONS:-32}"
 ROUNDS="${ROUNDS:-1}"

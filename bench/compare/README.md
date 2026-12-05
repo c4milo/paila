@@ -103,11 +103,12 @@ does not complete 99% against servers that busy. Three servers hold about three 
 rate on one core, so the ladder finds the tool's limit, as a rate for one core. Past what the
 servers hold, the limit is theirs, and the column of the servers' cores says so.
 
-The steps of `CEILING_RATES` are 10,000 req/s apart from 10,000 to 50,000, since k6 and vegeta
-reached about 40,000 req/s at 50,000 and the ladder gave each 10,000. The steps at 2,000 and
-5,000 are there since k6 on one core reached about 9,500 req/s at 10,000, and the ladder gave it
-1,000. The steps are 25,000 req/s apart from 50,000 to 200,000 and from 250,000 to 350,000, since
-several tools held the same rate there (decision 35 as amended).
+The steps of `CEILING_RATES` are 10,000 req/s apart from 10,000 to 150,000. On two cores, k6 and
+vegeta reached about 40,000 req/s at 50,000, and the ladder gave each 10,000. On one core, paila
+and wrk2 each held 125,000 req/s and not 150,000, with no step between them. The steps at 2,000
+and 5,000 are there since k6 on one core reached about 9,500 req/s at 10,000, and the ladder gave
+it 1,000. Above 150,000 the steps are 25,000 or 50,000 req/s apart, for a faster runner (decision
+35 as amended).
 
 ## The layout
 
@@ -201,7 +202,7 @@ names a program or a setting, with its default:
 | `MEASURES` | `accuracy ceiling` |
 | `RATES` | `1000 10000 50000` |
 | `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
-| `CEILING_RATES` | `1000 2000 5000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
+| `CEILING_RATES` | `1000 2000 5000 10000 20000 30000 40000 50000 60000 70000 80000 90000 100000 110000 120000 130000 140000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
 | `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
 | `SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `1`, `2,3` |
 | `CEILING_SERVER_CORES`, `CEILING_TOOL_CORES` | `0,1,2`, `3` |

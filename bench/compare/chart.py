@@ -178,13 +178,14 @@ def accuracy_chart(data, version):
 
 def cpu_chart(data, version):
     groups = report.group(data["records"], "ceiling")
-    rates = sorted({key[1] for key in groups if key[0] == "paila"})
+    rates = cpu_rates(sorted({key[1] for key in groups if key[0] == "paila"}))
     if not rates:
         sys.exit("chart.py: the run holds no ceiling run of paila")
     title = "The CPU time a request of each load tool, as a multiple of paila's"
     lines = [
         version,
         "Each bar is a tool's user and system time over the requests it completed, over paila's at the same rate.",
+        "The rates are those of the ceiling that are 1, 2 or 5 times a power of ten.",
         f"Lower is better. paila polls before each send (decision 28), so its time falls as the rate rises. A bar past {RATIO_MAX:g}× stops with ▸.",
         run_line(data),
     ]
@@ -200,6 +201,12 @@ def cpu_chart(data, version):
     return draw(title, lines, [f"{rate:,} req/s" for rate in rates], [("CPU time a request", rows)], linear(RATIO_MAX), extra)
 
 
+def cpu_rates(rates):
+    """The ceiling's rates on the 1-2-5 series, or each rate if none is on it, at most one for each color."""
+    on_series = [rate for rate in rates if str(rate).rstrip("0") in ("1", "2", "5")]
+    return (on_series or rates)[: len(SERIES)]
+
+
 def rate_chart(data, version):
     groups = report.group(data["records"], "ceiling")
     by_tool = {}
@@ -207,7 +214,7 @@ def rate_chart(data, version):
         by_tool.setdefault(tool, []).extend(records)
     if "paila" not in by_tool:
         sys.exit("chart.py: the run holds no ceiling run of paila")
-    rates = [report.median([ladder[0] for ladder in report.ladders(by_tool[tool])]) for tool in by_tool]
+    rates = [report.held_median(by_tool[tool]) for tool in by_tool]
     top = max([rate for rate in rates if rate] + [1])
     title = "The highest rate each load tool holds"
     lines = [
@@ -218,7 +225,7 @@ def rate_chart(data, version):
     ]
     rows = []
     for tool in tools_in_order(groups):
-        held = report.median([ladder[0] for ladder in report.ladders(by_tool[tool])])
+        held = report.held_median(by_tool[tool])
         failed = [ladder[1] for ladder in report.ladders(by_tool[tool]) if ladder[1] is not None]
         mark = " *" if failed and report.server_full(failed[0]) else ""
         rows.append((tool, [None if held is None else (held, f"{report.format_count(held)} req/s{mark}")]))
@@ -332,6 +339,48 @@ def test_two_servers():
     assert report.ceiling_row("oha", one)[-1] == "the server's core was full", report.ceiling_row("oha", one)
 
 
+def ladder_records(rates_by_round):
+    """A ceiling in which paila holds each rate, and oha holds the rates of each round's tuple."""
+    rates = sorted({rate for held in rates_by_round for rate in held} | {1000, 10000})
+    return [
+        record("ceiling", tool, rate, round_number=round_number, cpuPerRequest=20e-6,
+               held=rate in (rates if tool == "paila" else held), serverCores="0,1", serverCoresBusy=1.0)
+        for round_number, held in enumerate(rates_by_round, 1)
+        for tool in ("paila", "oha")
+        for rate in rates
+    ]
+
+
+def oha_held(rates_by_round):
+    return [item for item in ladder_records(rates_by_round) if item["tool"] == "oha"]
+
+
+def legend_names(svg):
+    return re.findall(r'<text class="legend" [^>]*>([^<]*)</text>', svg)
+
+
+def test_ladder():
+    """The CPU chart keeps the 1-2-5 rates, and a round that held no rate counts as 0 in the median."""
+    ladder = (1000, 10000, 50000, 100000, 125000, 150000, 175000, 200000, 250000, 300000)
+    with tempfile.TemporaryDirectory() as folder:
+        accuracy = [item for item in test_records() if item["measure"] == "accuracy"]
+        for index, item in enumerate(accuracy + ladder_records([ladder[:4], ladder, ()])):
+            os.makedirs(os.path.join(folder, "runs", str(index)))
+            pathlib.Path(folder, "runs", str(index), "result.json").write_text(json.dumps(item))
+        pathlib.Path(folder, "source.txt").write_text("version=v0.3.2\ncommit=8c167f9\n")
+        charts = drawn(folder)
+    rates = ["1,000", "10,000", "50,000", "100,000", "200,000"]
+    assert legend_names(charts["cpu"]) == [f"{rate} req/s" for rate in rates], legend_names(charts["cpu"])
+    assert ">100,000 req/s<" in charts["rate"], charts["rate"]
+    row = report.ceiling_row("oha", oha_held([ladder[:4], ladder, ()]))
+    assert row[1] == "100,000 (rounds: 100,000, 300,000, none)", row
+    assert report.held_median(oha_held([ladder[:4], ladder])) == 100000
+    assert report.held_median(oha_held([ladder[:4], (), ()])) is None
+    assert report.ceiling_row("oha", oha_held([(), ()]))[1] == "none (rounds: none, none)"
+    off_series = [30000, 40000, 60000, 70000, 80000, 90000, 300000, 400000]
+    assert cpu_rates(off_series) == off_series[: len(SERIES)]
+
+
 def test_refused():
     sources = {
         "no source.txt": None,
@@ -383,6 +432,7 @@ def main(argv):
     if argv[1:] == ["--test"]:
         test_charts()
         test_two_servers()
+        test_ladder()
         test_refused()
         test_source()
         print("chart.py: ok")

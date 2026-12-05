@@ -264,11 +264,17 @@ def ladders(records):
     return [ladder_of_round(round_records) for _, round_records in sorted(by_round.items())]
 
 
+def held_median(records):
+    """The low median of the rounds' highest rates held, with 0 for a round that held no rate."""
+    rate = statistics.median_low([ladder[0] or 0 for ladder in ladders(records)] or [0])
+    return rate or None
+
+
 def ceiling_row(tool, records):
     ladders_of_tool = ladders(records)
     held = [ladder[0] for ladder in ladders_of_tool]
     failed = [ladder[1] for ladder in ladders_of_tool if ladder[1] is not None]
-    held_cell = format_count(median(held)) if any(value is not None for value in held) else "none"
+    held_cell = format_count(rate) if (rate := held_median(records)) else "none"
     if len(held) > 1:
         held_cell += " (rounds: " + ", ".join(format_count(value) if value else "none" for value in held) + ")"
     if not failed:
@@ -310,15 +316,8 @@ def ceiling_section(data):
     by_tool = {}
     for (tool, _, _), records in groups.items():
         by_tool.setdefault(tool, []).extend(records)
-    header = [
-        "Tool",
-        "Highest rate held",
-        "First rate not held",
-        "Reached there",
-        "Tool's cores busy",
-        "Servers' cores busy",
-        "Notes",
-    ]
+    header = ["Tool", "Highest rate held", "First rate not held", "Reached there", "Tool's cores busy",
+              "Servers' cores busy", "Notes"]
     return lines + table(header, [ceiling_row(tool, records) for tool, records in by_tool.items()]) + [""]
 
 
@@ -418,7 +417,7 @@ def standing_section(data):
     held = {}
     for (tool, _, _), records in ceiling.items():
         held.setdefault(tool, []).extend(records)
-    values = {tool: median([ladder[0] for ladder in ladders(records)]) for tool, records in held.items()}
+    values = {tool: held_median(records) for tool, records in held.items()}
     line = standing_line("Highest rate held, the median of the rounds", values, False, format_count)
     if line:
         lines.append(line)

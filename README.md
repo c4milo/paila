@@ -100,11 +100,11 @@ latest published run of the `Compare` workflow, on GitHub's arm64 runner. A runn
 machine, so read the order of the tools and not a speed. The x86-64 charts are on the branch
 [`charts`](https://github.com/c4milo/paila/tree/charts).
 
-![Bars of each load tool's p99.9 error against the wire's, at each rate, with no stall and with a stall of the server, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/accuracy-arm64.svg)
+![Bars of the p99 and the p99.9 that each load tool reports, divided by the wire's, with a stall of the server, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/accuracy-arm64.svg)
 
-![Bars of each load tool's CPU time a request as a multiple of paila's, at each rate, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/cpu-arm64.svg)
+![Bars of the cores that each load tool keeps busy, at each rate, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/cpu-arm64.svg)
 
-![Bars of the highest rate each load tool holds, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/rate-arm64.svg)
+![Bars of the highest rate each load tool holds, as a share of wrk's rate with a closed loop, on the arm64 runner](https://raw.githubusercontent.com/c4milo/paila/charts/rate-arm64.svg)
 
 ## Development
 

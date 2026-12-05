@@ -26,7 +26,8 @@ on a connection. `stall_server` holds 128 connections at most.
 - `pcap_latency.py` reads a capture of the loopback and gives the wire's latency of each request.
 - `tool_output.py` reads each tool's own output and writes the record of one run.
 - `report.py` writes the report from the records.
-- `chart.py` draws the charts of the run from the same records (see "The charts").
+- `chart.py` draws the charts of the run from the same records (see "The charts"). `chart_svg.py`
+  draws their parts, and `chart_test.py` holds their test.
 - `source.sh` names the version and the commit of the paila checkout, for `source.txt`.
 - `k6_constant_rate.js` is k6's script.
 
@@ -108,20 +109,42 @@ wrk2 held the same rate there (decision 35 as amended).
   that `taskset` gives them.
 - Each run starts a new server, so each run's stall starts with it.
 - Each round runs the tools in turns, and starts from the next tool each round.
+- `machine.txt` names the CPUs that share each core, as `threads of each core: 0,2 1,3`. Where two
+  CPUs share a core, give the servers and the tool no CPUs of one core, with `SERVER_CORES`,
+  `CEILING_SERVER_CORES` and `TOOL_CORES`.
+- Each tool runs on the same 32 connections, with one request at a time, so that each tool loads
+  the server in one way. k6 and vegeta can open more connections, and this folder does not
+  measure that.
+- Each run lasts 10 s. wrk2 calibrates 10 s after its start, and 5 ms later for each connection of
+  a thread, and then empties its latency histogram. So a run of 10 s keeps each latency of wrk2,
+  and a longer run keeps only those after the calibration.
 
 ## The charts
 
 `chart.py <out-dir> [<charts-dir>]` draws three charts into `<out-dir>/charts`, and `compare.sh`
 runs it last:
 
-- `accuracy.svg`: each open-loop tool's p99.9 error against the wire from its plan, as a share of
-  the wire's, at each rate, with no stall and with each stall.
-- `cpu.svg`: each open-loop tool's CPU time a request at the rates of the ceiling that are 1, 2 or
-  5 times a power of ten, as a multiple of paila's at that rate. paila is the dashed line at 1×,
-  and has no bars. The chart has 7 colors, so it shows 7 rates at most.
-- `rate.svg`: each open-loop tool's highest rate held, the low median of the rounds. A round that
-  held no rate counts as 0, so the median is a rate that a round held. A `*` marks a tool whose
-  first rate not held filled the servers' cores.
+- `accuracy.svg`: with each stall of the server, each open-loop tool's reported p99 and p99.9,
+  divided by the wire's from the tool's plan. The axis is logarithmic, from 0.001× to 10×. At 1×
+  the tool reports the wait of a request from its planned instant, and left of 1× it leaves a
+  wait out. Each row names what the tool's latency counts from. A `†` marks a run in which the
+  tool sent under 99% of its plan, so the wire's latency from the plan reads too high. The chart
+  leaves out the runs with no stall, whose waits are under a millisecond: the report holds them.
+- `cpu.svg`: the cores that each open-loop tool keeps busy, its user and system time over its wall
+  time, at the rates of the ceiling that are 1, 2 or 5 times a power of ten. paila's row reads
+  near its 2 cores from 10,000 req/s, since its workers poll. A bar reads `not held` at a rate
+  past the tool's highest rate held.
+- `rate.svg`: each open-loop tool's highest rate held, the highest first. Each bar is the median
+  round, and each dot is one round. A round that held no rate counts as 0. The light part of a bar
+  runs to the rate that the tool reached at its first rate not held, since the ladder's step hides
+  what lies between. Each rate reads also as a share of the rate that wrk reached with a closed
+  loop in the same run, which takes the runner's speed out of the comparison. A `≥` marks a tool
+  that held the ladder's top, and a `*` a tool whose first rate not held filled the servers'
+  cores.
+
+The series of a chart are rates. A rate has an order, so the series take one hue from light to
+dark, 5 at most. Each chart names what each run holds: its seconds, its connections and the tool's
+cores.
 
 No chart gives a time, and each says to read the order of the tools, since a runner is no named
 machine. The first line under each title names paila's version and commit, as

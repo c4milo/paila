@@ -105,6 +105,13 @@ version_of() {
   esac
 }
 
+# The CPUs that share each physical core: "0,2 1,3" with two threads a core, "0 1 2 3" with one.
+core_threads() {
+  local threads
+  threads="$(cat /sys/devices/system/cpu/cpu[0-9]*/topology/thread_siblings_list 2>/dev/null | sort -u | tr '\n' ' ' || true)"
+  echo "${threads:-unknown}"
+}
+
 record_machine() {
   local model
   model="$(sed -n 's/^model name[[:space:]]*:[[:space:]]*//p' /proc/cpuinfo | head -1)"
@@ -114,6 +121,7 @@ record_machine() {
     echo "kernel: $(uname -v)"
     echo "cpu: ${model:-unknown}"
     echo "cores: $(nproc)"
+    echo "threads of each core: $(core_threads)"
     echo "host: ${RUNNER_LABEL:-$(uname -n)}"
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   } >"$out/machine.txt"

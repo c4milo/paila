@@ -1279,3 +1279,37 @@ the steps are 25,000 req/s apart from 250,000 to 350,000.
 Amended on 2026-12-05, on the owner's question. `cpu.svg` drew a row for paila, with each bar at
 1.00×, and a reader took it for a CPU load of 100%. The chart now draws no row for paila. The
 dashed line at 1× stands for paila, and the lines under the title say so.
+
+
+Amended on 2026-12-05, after a review of the three charts. The owner asked for a fix of each
+finding. Each figure below is from Compare run 47541681150, on the Neoverse N2.
+
+1. **The accuracy chart gives a ratio, with a stall alone.** It gave the distance of a tool's
+   p99.9 from the wire's, as a share of the wire's. That share ends at 100% for a tool that
+   reports too little, so 1/10 and 1/1,000 of the wire's read alike. With no stall each wait is
+   under a millisecond, and those runs had the longest bars. The chart now gives the reported p99
+   and p99.9, each divided by the wire's from the tool's plan, on a logarithmic axis.
+2. **Two percentiles, not one.** A stall holds one request on each of the 32 connections. That is
+   0.32% of the requests at 10,000 req/s, so the p99.9 holds the stall and the p99 does not.
+   h2load's p99 was 376 µs where paila's was 41 ms, and the p99.9 alone showed an error of 15%.
+3. **A mark for a short plan.** `†` marks a run in which the tool sent under 99% of its plan, as
+   k6 does when each of its users is busy. The wire's latency from the plan then reads too high.
+4. **The CPU chart gives cores busy.** paila's workers poll, so paila keeps its 2 cores busy from
+   10,000 req/s, and its CPU time a request was 2 cores over the rate. Each bar then gave another
+   tool's share of its cores, under another name. A tool that did not hold a rate read past 1×,
+   since it completed fewer requests. The chart now gives each tool's cores busy, paila's too,
+   and names a rate not held. This replaces the two amendments above on `cpu.svg`'s rows.
+5. **The rate chart gives the rounds and a share.** A bar is the median round, a dot marks each
+   round, and `≥` marks the ladder's top. A light part runs to the rate reached at the first rate
+   not held: oha held 150,000 req/s and reached 172,862 at 175,000. Each rate reads as a share of
+   wrk's rate with a closed loop in the same run. The arm64 runner was a Neoverse N2 in one run
+   and a V3 in the next, and paila held 250,000 and 350,000 req/s.
+6. **One hue for the rates.** A rate has an order, so the series take one blue from light to
+   dark. No ramp of 6 steps passed the checks of a palette validator on the light surface, so a
+   chart has 5 series at most, in place of 7.
+7. **The run's conditions.** Each chart names the run's seconds, its connections and the tool's
+   cores, and `machine.txt` names the CPUs that share a core.
+
+The runs stay at 10 s. wrk2 calibrates 10 s after its start and then empties its latency
+histogram (`CALIBRATE_DELAY_MS` in its `wrk.h`). So a longer run would keep only a part of wrk2's
+latencies, and the wire's capture would not match them.

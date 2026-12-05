@@ -1267,3 +1267,10 @@ Amended on 2026-12-05, after Compare run 47534986601. Its arm64 job ran on a Neo
 paila held 350,000 req/s, the ladder's top, in each round. The two servers were 1.79 to 1.81 of
 their 2 cores busy, so they were not full. `CEILING_RATES` now ends with 400,000 req/s. A round
 stops at a tool's first rate not held, so the step adds time only where a tool holds 350,000.
+
+
+Amended on 2026-12-05, after Compare run 47541681150. paila and wrk2 held the same rate on each
+runner: 250,000 req/s on the Neoverse N2, and 300,000 req/s on the x86-64 runner. The steps past
+200,000 were 50,000 req/s apart, and the servers were not full at the first rate not held. So the
+step was too coarse to order the two tools. `CEILING_RATES` gains 275,000 and 325,000 req/s, and
+the steps are 25,000 req/s apart from 250,000 to 350,000.

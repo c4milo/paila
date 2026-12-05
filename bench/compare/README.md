@@ -95,7 +95,8 @@ One `stall_server` fills its core near 160,000 req/s over h11 (docs/performance.
 port, as `bench/ceiling.sh` does. The default is cores 0 and 1, which hold about twice that rate.
 Past what they hold, the limit is the servers', and the column of the servers' cores says so. The
 steps of `CEILING_RATES` are 25,000 req/s apart from 100,000 to 200,000, since several tools held
-100,000 and not 200,000 (decision 35 as amended).
+100,000 and not 200,000. They are 25,000 req/s apart from 250,000 to 350,000 too, since paila and
+wrk2 held the same rate there (decision 35 as amended).
 
 ## The layout
 
@@ -154,7 +155,7 @@ names a program or a setting, with its default:
 | `MEASURES` | `accuracy ceiling` |
 | `RATES` | `1000 10000 50000` |
 | `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
-| `CEILING_RATES` | `1000 10000 50000 100000 125000 150000 175000 200000 250000 300000 350000 400000` |
+| `CEILING_RATES` | `1000 10000 50000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
 | `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
 | `SERVER_CORES`, `CEILING_SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `0,1`, `1`, `2,3` |
 | `KEEP_RAW` | `0`; `1` keeps each capture and each tool's file of requests |

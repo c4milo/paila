@@ -284,9 +284,10 @@ def ceiling_row(tool, records):
     first = failed[0]
     reached = f"{format_count(first.get('reachedRate'))} ({(first.get('reachedRate') or 0) / first['rate']:.1%})"
     full = "the server's core was full" if server_cores(first) == 1 else "the servers' cores were full"
-    note = full if server_full(first) else ""
-    if first.get("error"):
-        note = first["error"]
+    notes = [full] if server_full(first) else []
+    if first.get("complete"):
+        notes.append(arrivals.late_note(first, format_time))
+    note = first.get("error") or "; ".join(notes)
     tool_busy = first.get("toolShare")
     server_busy = first.get("serverCoresBusy")
     return [
@@ -308,7 +309,8 @@ def ceiling_section(data):
         "",
         f"Each tool runs the rates {rate_list(settings.get('CEILING_RATES', ''))} req/s, from the lowest.",
         "A rate is held when the tool completes 99% of the requests it offers, in the run's seconds or in its own",
-        "time if that is longer. A round stops raising a tool's rate at the first rate it does not hold.",
+        f"time if that is longer. The p99 of its requests must also reach the servers {format_time(arrivals.LATE_MOST)} late at most.",
+        "A round stops raising a tool's rate at the first rate it does not hold.",
         "The columns after the second describe that first rate. Each tool's cores busy is its CPU time",
         "over its wall time and its cores, and the servers' is their CPU time over the tool's wall time.",
         "",
@@ -348,8 +350,9 @@ def arrivals_section(data):
     if by_tool:
         limits = [format_time(limit) for limit in arrivals.LIMITS]
         lines += [
-            "The ceiling runs have no capture. The last columns give the highest rate that a tool held",
-            f"with a p99 late of {', '.join(limits[:-1])} and {limits[-1]} at most, as the median of the rounds.",
+            f"The ceiling runs have no capture. A rate is held there with a p99 late of {format_time(arrivals.LATE_MOST)} at most.",
+            f"The last columns give the highest rate that a tool holds with a limit of {' and of '.join(limits)}, as the",
+            "median of the rounds.",
             "",
         ]
         rows = []

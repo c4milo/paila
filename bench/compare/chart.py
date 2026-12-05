@@ -34,6 +34,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import arrivals  # noqa: E402
 import report  # noqa: E402
 from chart_svg import LINE_MOST, MAX_SERIES, draw, linear, logarithmic  # noqa: E402
 
@@ -280,11 +281,13 @@ def rate_chart(data, version):
     unit = closed or 1.0
     cores = len(tool_cores(data, "ceiling")[0]) or 1
     title = f"The highest rate each load tool holds on {cores_name(cores)}"
+    late_most = report.format_time(arrivals.LATE_MOST)
     lines = [
         version,
-        "A rate is held when the tool completes 99% of what it offers. Each bar is the median round, and each dot one round.",
-        "The light part runs to the rate that the tool reached at its first rate not held. Higher is better.",
-        "≥ The tool held the ladder's top. * Its first rate not held filled the servers' cores, so the servers set the limit.",
+        f"A rate is held when the tool completes 99% of what it offers, and 99% of its requests reach the servers {late_most} late at most.",
+        "Each bar is the median round, and each dot one round. The light part runs to the rate reached at the first rate not held.",
+        f"Higher is better. ≥ The tool held the ladder's top. ‡ Its first rate not held was complete, and more than {late_most} late.",
+        "* Its first rate not held filled the servers' cores, so the servers set the limit.",
     ]
     if closed:
         # wrk's rate is the servers' limit when most of its runs filled the servers' cores, and wrk's own otherwise.
@@ -302,6 +305,8 @@ def rate_chart(data, version):
             name = f"≥ {name}"
         if failed and report.server_full(failed):
             name += " *"
+        if failed and failed.get("complete") and arrivals.late(failed, "p99") is not None:
+            name += " ‡"
         reached = (failed or {}).get("reachedRate") or 0
         dots = [(ladder[0] or 0) / unit for ladder in report.ladders(by_tool[tool])]
         bar = {"value": held / unit, "label": name, "dots": dots, "extent": reached / unit if reached > held else None}

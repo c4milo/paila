@@ -167,8 +167,10 @@ Change this section when a step adds or renames a command.
   `python3 bench/compare/chart.py --test` checks them, and `zig build test-charts` runs it.
 - Comparison arrivals: `stall_server --arrivals <file>` keeps each request's instant and
   connection, and `python3 bench/compare/arrivals.py <run-dir> --rate <rate>` gives how late each
-  request reached a run's servers. `compare.sh` runs both. `python3 bench/compare/arrivals.py
-  --test` checks the script, and `zig build test-arrivals` runs it.
+  request reached a run's servers. `compare.sh` runs both. A ceiling run holds its rate only
+  when it is complete and its p99 lateness there is `LATE_MOST` at most, 20 ms by decision 35.
+  `python3 bench/compare/arrivals.py --test` checks the script and the rule, and `zig build
+  test-arrivals` runs it.
 - Ceiling: `bench/ceiling_ladder.sh <out-dir>` starts a `stall_server` on each core of
   `SERVER_CORES`, all on one port, and loads them at each rate of `RATES` over each protocol of
   `PROTOCOLS`, from the cores of `TOOL_CORES`. `python3 bench/ceiling_ladder_report.py <out-dir>

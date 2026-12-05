@@ -98,8 +98,11 @@ def summarize(arrivals, lost, servers, rate, skip):
 
 # The lateness from a tool's own kind of plan, by the record's `wirePlanKey`.
 LATE_KEYS = {"fromPlan": "lateness", "fromConnectionPlan": "connectionLateness"}
-# The limits of the p99 that the ceiling's table tries, in seconds.
-LIMITS = (1e-3, 10e-3, 100e-3)
+# A ceiling run holds its rate only when the p99 of its requests reaches the servers this many
+# seconds late at most, by the tool's own kind of plan (decision 35 as amended).
+LATE_MOST = 20e-3
+# The lower limits that the ceiling's table tries in its place, in seconds.
+LIMITS = (1e-3, 10e-3)
 
 
 def late(record, name, source="arrivals"):
@@ -107,6 +110,23 @@ def late(record, name, source="arrivals"):
     servers, or at the capture with the source `wire`. None when the run has no such count."""
     section = (record.get(source) or {}).get(LATE_KEYS[record["wirePlanKey"]]) or {}
     return section.get(name)
+
+
+def on_time(record):
+    """Whether a ceiling run's requests reached the servers on time. A run of another measure has
+    no such rule, and a ceiling run with no count of its lateness is not on time."""
+    if record["measure"] != "ceiling":
+        return True
+    p99 = late(record, "p99")
+    return p99 is not None and p99 <= LATE_MOST
+
+
+def late_note(record, format_time):
+    """Why a run that completed its rate did not hold it, for the report's notes."""
+    p99 = late(record, "p99")
+    if p99 is None:
+        return "complete, with no count of its lateness"
+    return f"complete, and its p99 was {format_time(p99)} late"
 
 
 def median(values):
@@ -208,6 +228,8 @@ def test():
         else:
             raise AssertionError("a file with half an arrival was read")
     test_rows()
+    test_rule()
+    test_verdict()
     test_wired()
     print("arrivals.py: ok")
     return 0
@@ -249,6 +271,46 @@ def test_rows():
     assert late_at(ladder, 4000) == (None, None)
 
 
+def test_rule():
+    """A ceiling run is on time with a p99 late of LATE_MOST at most, by the tool's own kind of plan."""
+    assert LATE_MOST == 20e-3, "the owner's ruling: decision 35 as amended"
+    assert on_time(run_record("ceiling", 1000, 1, LATE_MOST, worst=1.0)), "the limit itself is on time, and the worst does not count"
+    assert not on_time(run_record("ceiling", 1000, 1, LATE_MOST * 1.01))
+    assert on_time(run_record("ceiling", 1000, 1, 5e-3, key="fromConnectionPlan")), "the other plan's 9 s does not count"
+    assert not on_time(run_record("ceiling", 1000, 1, None)), "a ceiling run with no count is not on time"
+    assert on_time(run_record("accuracy", 1000, 1, None)) and on_time(run_record("accuracy", 1000, 1, 7.0)), "the rule is the ceiling's"
+
+    def show(seconds):
+        return f"{seconds * 1e3:g} ms"
+
+    assert late_note(run_record("ceiling", 1000, 1, 0.03), show) == "complete, and its p99 was 30 ms late"
+    assert late_note(run_record("ceiling", 1000, 1, None), show) == "complete, with no count of its lateness"
+
+
+def test_verdict():
+    """tool_output.py holds a run's rate when the run is complete and, in the ceiling, on time."""
+    import tool_output
+
+    def verdict(measure, completed, p99, rate=1000):
+        with tempfile.TemporaryDirectory() as folder:
+            run = {"measure": measure, "tool": "paila", "rate": rate, "stall": "none", "round": 1, "seconds": 10}
+            numbers = {"latency": {}, "completed": completed, "errors": 0, "duration": 10.0, "notes": []}
+            kept = {"lateness": {"p99": p99, "max": p99}, "connectionLateness": {"p99": 9.0, "max": 9.0}}
+            for name, values in (("run.json", run), ("tool.json", numbers), ("arrivals.json", kept)):
+                if name != "arrivals.json" or p99 is not None:
+                    with open(os.path.join(folder, name), "w") as file:
+                        json.dump(values, file)
+            record = tool_output.build_record(folder)
+            return record["complete"], record["held"]
+
+    assert verdict("ceiling", 9900, 20e-3) == (True, True), "99% of the plan, and the limit itself"
+    assert verdict("ceiling", 10000, 21e-3) == (True, False), "complete and late"
+    assert verdict("ceiling", 9899, 1e-3) == (False, False), "on time and not complete"
+    assert verdict("ceiling", 10000, None) == (True, False), "a ceiling run with no count of its lateness"
+    assert verdict("accuracy", 10000, None) == (True, True) and verdict("accuracy", 9899, None) == (False, False)
+    assert verdict("closed", 10000, None, rate=0) == (False, False), "a closed loop has no rate to hold"
+
+
 def test_wired():
     """compare.sh keeps the arrivals of each run with a plan and no stall, and a record holds them."""
     here = os.path.dirname(os.path.abspath(__file__))
@@ -262,6 +324,9 @@ def test_wired():
     assert '[ -z "$kept" ] || python3 "$here/arrivals.py" "$dir" --rate "$rate" --skip "$skip" 2>' in compare, "accuracy's lateness"
     assert ('[ -z "$kept" ] || python3 "$here/arrivals.py" "$dir" --rate "$rate" \\\n'
             '    --skip "$(python3 "$here/tool_output.py" skip "$dir")" 2>') in compare, "ceiling's lateness"
+    ceiling = compare[compare.index("run_ceiling() {") :]
+    steps = ['python3 "$here/arrivals.py"', 'python3 "$here/tool_output.py" result "$dir"', 'verdict="$(python3 "$here/tool_output.py" verdict "$dir")"']
+    assert [ceiling.index(step) for step in steps] == sorted(ceiling.index(step) for step in steps), "the verdict reads the lateness"
     with open(os.path.join(here, "tool_output.py")) as file:
         assert 'record["arrivals"] = read_json(arrivals_path) if os.path.exists(arrivals_path) else None' in file.read()
 

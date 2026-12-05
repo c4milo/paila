@@ -87,10 +87,11 @@ the least CPU time a request of a tool in C on epoll.
 
 ### The highest rate held
 
-Each open-loop tool runs each rate of `CEILING_RATES`, from the lowest. A rate is held when the
-tool completes 99% of the requests that it offers, in the run's seconds or in its own time if that
-is longer. A tool that sends late and ends late so reaches a lower rate. A round stops raising a
-tool's rate at the first rate that it does not hold.
+Each open-loop tool runs each rate of `CEILING_RATES`, from the lowest. A rate is held on two
+conditions. The tool completes 99% of the requests that it offers, in the run's seconds or in its
+own time if that is longer. Also, the p99 of its requests reaches the servers 20 ms late at most
+("How late each tool sends, at the servers"). A tool that sends late and ends late so reaches a
+lower rate. A round stops raising a tool's rate at the first rate that it does not hold.
 
 The ladder does not stop when a tool's cores read full. A paila worker reads busy from 5,000
 req/s, by decision 28, while it keeps its rate far above that
@@ -115,9 +116,10 @@ it 1,000. Above 150,000 the steps are 25,000 or 50,000 req/s apart, for a faster
 
 ### How late each tool sends, at the servers
 
-A rate is held on a count of completions. So a tool that sends late in bursts, and catches up
-before the run ends, holds a rate that it did not keep. The ceiling runs have no capture, since a
-capture takes a core and loses packets at these rates. So each server keeps its own record.
+A count of completions does not show a tool that sends late in bursts and catches up before the
+run ends. Such a tool completes a rate that it did not keep. The ceiling runs have no capture,
+since a capture takes a core and loses packets at these rates. So each server keeps its own
+record, and a rate is held only when the requests reach the servers on time.
 
 `stall_server --arrivals <file>` keeps the instant and the connection of each request, when its
 route starts, and writes them when `compare.sh` ends it. `arrivals.py` reads the files of a run's
@@ -130,11 +132,18 @@ servers, which share one clock. It gives each request's lateness with the defini
   high. The report holds it to the wire's lateness in the accuracy runs with no stall.
 - A server keeps 4,000,000 arrivals. It counts each one past that, and a run with such a count has
   no lateness.
+- A ceiling run is on time when its p99 lateness is 20 ms at most, by the tool's own kind of
+  plan (`LATE_MOST` in `arrivals.py`). A ceiling run with no count of its lateness is not on time.
 - The report gives each tool's p99 and worst lateness at the highest rate that it held. It also
-  gives the highest rate that the tool held with a p99 late of 1 ms, 10 ms and 100 ms at most.
+  gives the highest rate that the tool holds with a limit of 1 ms and of 10 ms. Its notes name a
+  first rate not held that was complete and late.
 
-No chart shows this lateness yet, and the rule of a rate held does not read it yet (decision 35
-as amended).
+The limit is twice the coarsest timer of the tools (decision 35 as amended). h2load's p99 is near
+10 ms late at each rate from 5,000 req/s, which reads as a send in ticks of 10 ms. So a limit of
+10 ms gives h2load 2,000 req/s on its timer alone. The p99 of each other tool but paila is 1 to 2
+ms late at a low rate, so a limit of 1 ms holds no tool but paila. In Compare run 47572465154, oha
+completed 130,000 req/s on the x86-64 runner with a p99 of 49.5 ms late, and the limit gives it
+100,000.
 
 ## The layout
 
@@ -187,12 +196,14 @@ runs it last:
 - `rate.svg`: each open-loop tool's highest rate held, the highest first. Each bar is the median
   round, and each dot is one round. A round that held no rate counts as 0. The light part of a bar
   runs to the rate that the tool reached at its first rate not held, since the ladder's step hides
-  what lies between. A dot past a bar's end stays on a thin line from it. Each rate reads also as a share of the rate that wrk reached with a closed
-  loop in the same run, on the same cores, which takes the runner's speed out of the comparison.
-  wrk keeps no plan, so its rate is what a tool reaches there with no plan to keep. The chart
-  says so, or that wrk filled the servers' cores, and then its rate is the servers' limit. A `≥`
-  marks a tool that held the ladder's top, and a `*` a tool whose first rate not held filled the
-  servers' cores. The title names the tool's cores.
+  what lies between. A dot past a bar's end stays on a thin line from it. Each rate reads also as
+  a share of the rate that wrk reached with a closed loop in the same run, on the same cores,
+  which takes the runner's speed out of the comparison. wrk keeps no plan, so its rate is what a
+  tool reaches there with no plan to keep. The chart says so, or that wrk filled the servers'
+  cores, and then its rate is the servers' limit. A `≥` marks a tool that held the ladder's top,
+  and a `*` a tool whose first rate not held filled the servers' cores. A `‡` marks a tool whose
+  first rate not held was complete, and more than 20 ms late at the servers. The title names the
+  tool's cores.
 
 The series of a chart are rates. A rate has an order, so the series take one hue from light to
 dark, 5 at most. Each chart names what each run holds: its seconds, its connections, and the

@@ -6,7 +6,8 @@
 # - accuracy: each open-loop tool at each rate of RATES, with each server stall of STALLS, while
 #   tcpdump captures the loopback. pcap_latency.py gives the wire's latency of each request.
 # - ceiling: each open-loop tool at each rate of CEILING_RATES with no capture, from the lowest,
-#   until it completes under 99% of what it offers. The CPU time a request comes from these runs.
+#   until it does not hold a rate: it completes under 99% of what it offers, or its requests reach
+#   the servers late (arrivals.py). The CPU time a request comes from these runs.
 #   wrk, a closed loop, runs once a round at full speed beside them.
 #
 #   bench/compare/compare.sh <out-dir>

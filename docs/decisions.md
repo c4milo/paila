@@ -1388,3 +1388,40 @@ The rule of a rate held does not change yet. The report gives the highest rate t
 with a p99 late of 1 ms, 10 ms and 100 ms at most, and the owner rules the limit from a run's
 numbers. The third finding stays as it is. The text of `cpu.svg` says that paila polls, and a cost
 for each request on one core is the inverse of the rate chart.
+
+Amended on 2026-12-05, on the owner's ruling after Compare run 47572465154. A ceiling run now
+holds its rate on two conditions. It completes 99% of what it offers, as before. Also, the p99 of
+its requests reaches the servers 20 ms late at most, by the tool's own kind of plan. A ceiling run
+with no count of its lateness does not hold its rate, and the ladder stops there as at each rate
+not held.
+
+That run showed what the count of completions hides. On the Xeon 6975P-C, oha completed 130,000
+req/s with a p99 of 49.5 ms late. Its p99 was 5 to 7 ms late at 100,000 req/s, and 28 to 30 ms
+at 110,000. On the Neoverse N2, wrk2 completed 130,000 req/s with a p99 of 57 ms late, and k6
+completed 5,000 with 41 ms. paila's p99 was 0.5 ms late at most on the Xeon, and on the N2 up to
+110,000 req/s. At 120,000 on the N2, its last rate held, it was 1 to 12 ms.
+
+The limit is twice the coarsest timer of the six tools:
+
+- **10 ms**, colibri's bar for a p99, gives h2load 2,000 req/s on both runners. h2load's p99 is
+  9.1 to 10.6 ms late at each rate from 5,000 req/s, which reads as a send in ticks of 10 ms. That
+  limit refuses a timer, and not a tool that falls behind.
+- **1 ms** holds no tool but paila. The p99 of each other tool is 1 to 2 ms late at 1,000 req/s.
+- **50 ms** leaves oha's 130,000 req/s on the limit itself, at 48.7 to 51.1 ms in the three
+  rounds. 100 ms changes no rate.
+- **No limit, and the lateness in the chart's label.** The chart's order then ranks a tool by a
+  rate that it did not keep.
+
+With 20 ms, oha's rate on the Xeon falls from 130,000 to 100,000 req/s. On the N2, wrk2's falls
+from 130,000 to 120,000, and k6's from 5,000 to 2,000. paila, h2load and vegeta keep their rates
+on both runners. The rate chart marks with `‡` a tool whose first rate not held was complete and
+late, and the report's notes give that p99. The report still gives each tool's rate with a limit
+of 1 ms and of 10 ms.
+
+That run counted 0.07 s of steal time on the Xeon, in 7 of its 371 runs, and none on the N2. So
+the `amazon` hypervisor reports its steal time, and it kept almost none.
+
+The run also gave a first fact on wrk2's uneven rounds. One round of wrk2 stopped at 150,000 req/s
+on the Xeon, and one at 80,000 on the N2, where its other rounds held more. In each, wrk2
+completed 90.0% of its plan, and each connection was on time by its own plan. So wrk2 sent for 9 s
+of its 10 s. The cause is not known.

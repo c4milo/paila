@@ -27,9 +27,11 @@ import os
 import re
 import sys
 
+import arrivals
 import pcap_latency
 
-# A rate is held when the tool completes this share of what it offers, in the time of the run.
+# A run is complete when the tool completes this share of what it offers, in the time of the run.
+# A rate is held when its run is complete and, in the ceiling, on time by arrivals.py's rule.
 HELD_SHARE = 0.99
 NANOSECONDS = 1_000_000_000
 MICROSECOND_NS = 1_000
@@ -189,14 +191,15 @@ def add_cost(record, cpu, run):
 
 
 def add_rate(record, run):
-    """The rate the tool reached, over the run's seconds or the tool's own time if longer."""
+    """The rate the tool reached, over the run's seconds or the tool's own time if longer, and
+    whether the run is complete."""
     completed = record.get("completed")
     duration = record.get("duration")
     if completed is None or duration is None:
-        record["reachedRate"], record["held"] = None, False
+        record["reachedRate"], record["complete"] = None, False
         return
     record["reachedRate"] = completed / max(run["seconds"], duration)
-    record["held"] = run["rate"] > 0 and record["reachedRate"] >= HELD_SHARE * run["rate"]
+    record["complete"] = run["rate"] > 0 and record["reachedRate"] >= HELD_SHARE * run["rate"]
 
 
 def parsed_numbers(tool, run_dir):
@@ -235,6 +238,7 @@ def build_record(run_dir):
     record["captureDropped"] = capture_dropped(run_dir)
     arrivals_path = os.path.join(run_dir, "arrivals.json")
     record["arrivals"] = read_json(arrivals_path) if os.path.exists(arrivals_path) else None
+    record["held"] = record["complete"] and arrivals.on_time(record)
     return record
 
 

@@ -190,6 +190,31 @@ def test_two_servers():
     assert report.ceiling_row("oha", one)[-1] == "the server's core was full", report.ceiling_row("oha", one)
 
 
+def test_late_rate():
+    """A tool whose first rate not held was complete and late has a mark in the rate chart, and a
+    note in the report. A run with no count of its lateness has the note alone."""
+    for cores, busy, mark, full in (("0,1,2", 1.2, "", ""), ("0", 0.99, " *", "the server's core was full; ")):
+        records = ceiling_records(cores, busy, "3")
+        oha = [item for item in records if item["tool"] == "oha"]
+        oha[-1].update(complete=True, reachedRate=49990.0, wirePlanKey="fromPlan",
+                       arrivals={"lateness": {"p99": 0.0298, "max": 0.05}, "connectionLateness": {"p99": 9.0, "max": 9.0}})
+        rate = drawn(accuracy_records() + records)["rate"]
+        assert texts(rate, "val")[1] == f"10% · 10,000 req/s{mark} ‡", texts(rate, "val")
+        assert rate.count('opacity="0.35"') == 1, "the light part runs to the rate that oha reached, late"
+        assert report.ceiling_row("oha", oha)[-1] == f"{full}complete, and its p99 was 29.8 ms late", report.ceiling_row("oha", oha)
+        kept, oha[-1]["arrivals"] = oha[-1]["arrivals"], None
+        assert texts(drawn(accuracy_records() + records)["rate"], "val")[1] == f"10% · 10,000 req/s{mark}", "no count, so no mark"
+        assert report.ceiling_row("oha", oha)[-1] == f"{full}complete, with no count of its lateness", report.ceiling_row("oha", oha)
+        oha[-1].update(complete=False, arrivals=kept)
+        assert texts(drawn(accuracy_records() + records)["rate"], "val")[1] == f"10% · 10,000 req/s{mark}", "not complete, so no mark"
+        assert report.ceiling_row("oha", oha)[-1] == full.removesuffix("; "), report.ceiling_row("oha", oha)
+        oha[-1].update(complete=True, error="ValueError: no output")
+        assert report.ceiling_row("oha", oha)[-1] == "ValueError: no output", "an error takes the place of each note"
+    lines = texts(drawn(accuracy_records() + ceiling_records())["rate"], "sub")
+    assert lines[1].endswith("and 99% of its requests reach the servers 20 ms late at most."), lines[1]
+    assert "‡ Its first rate not held was complete, and more than 20 ms late." in lines[4], lines[4]
+
+
 def ladder_records(rates_by_round, reached=None, rates=()):
     """A ceiling in which paila holds each rate, and oha holds the rates of each round's tuple.
     `reached` gives the rate that oha reaches at its first rate not held, for each round."""
@@ -331,8 +356,8 @@ def test_published():
 
 
 def run():
-    for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_long_runner, test_rate_order, test_two_servers, test_ladder,
-                 test_median_round, test_parts, test_refused, test_source, test_published):
+    for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_long_runner, test_rate_order, test_two_servers,
+                 test_late_rate, test_ladder, test_median_round, test_parts, test_refused, test_source, test_published):
         test()
     print("chart.py: ok")
     return 0

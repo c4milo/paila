@@ -1248,3 +1248,16 @@ The alternatives refused:
   rate would show the same server's limit.
 - **The rate reached at the first step not held, in place of the highest rate held.** Where the
   server is full, that rate is the server's too.
+
+
+Amended on 2026-12-05. Compare run 47458088023 ran the ladder above. On the x86-64 runner, paila
+and wrk2 held 300,000 req/s, the ladder's top. The two servers were 1.79 to 1.85 of their 2 cores
+busy there. So the ladder set the limit, and not the servers.
+
+1. **A step at 350,000.** `CEILING_RATES` ends with 350,000 req/s. A tool that reaches it fills
+   the two servers, and the rate chart marks that tool with `*`.
+2. **The CPU chart's rates.** `cpu.svg` gives each rate one of 7 colors, and the ladder has 11
+   rates. The chart shows the rates that are 1, 2 or 5 times a power of ten, 7 at most.
+3. **The median of the highest rate held.** A round that held no rate counts as 0, and the median
+   is the low median, so it is a rate that a round held. In the same run, wrk2 on arm64 held
+   100,000, 300,000 and no rate. The median of the two rounds with a rate gave 200,000.

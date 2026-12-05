@@ -176,6 +176,10 @@ jobs:
           # hdr_histogram.c includes x86intrin.h, which no arm64 compiler has, and the arm64 build
           # stopped there. A build that still fails leaves wrk2 out, and the report names it.
           sed -i 's|^#include <x86intrin.h>$||' wrk2/src/hdr_histogram.c
+          # wrk.c keeps getopt_long's result in a char. A char is unsigned on arm64, so it never
+          # equals -1, and wrk2 printed its usage for each command line. An int holds the result.
+          sed -i 's/^    char c, \*\*header = headers;$/    int c; char **header = headers;/' wrk2/src/wrk.c
+          grep -q '^    int c; char \*\*header = headers;$' wrk2/src/wrk.c
           make -C wrk2 -j "$(nproc)"
           install -m 755 wrk2/wrk "${TOOL_DIR}/bin/wrk2"
       # compare.sh runs as root, so tcpdump starts and stops with no sudo between them. The tools

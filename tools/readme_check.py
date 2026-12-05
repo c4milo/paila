@@ -1,11 +1,12 @@
-"""Runs each command that README.md asks a reader to run, as the reader runs it.
+"""Runs each command that README.md and docs/guide.md ask a reader to run, as the reader runs it.
 
     python3 tools/readme_check.py
 
-Run it from the root of a clone. It reads each `sh` block of README.md. A line that ends in a
-backslash joins the next one, and a comment or a blank line is skipped. Each command must be a key
-of COMMANDS, which says how the check runs it, or which other check runs it. A command of the
-README that COMMANDS lacks fails the check, and so does a key of COMMANDS that the README lost.
+Run it from the root of a clone. It reads each `sh` block of the README, then of the guide, as one
+text, so the README's builds and quick start come first. A line that ends in a backslash joins the
+next one, and a comment or a blank line is skipped. Each command must be a key of COMMANDS, which
+says how the check runs it, or which other check runs it. A command of the two files that COMMANDS
+lacks fails the check, and so does a key of COMMANDS that both files lost.
 
 The check runs the README's builds, puts zig-out/bin on the PATH as the README asks, and starts
 the test servers that the README starts. It then runs each command with these changes alone:
@@ -16,7 +17,7 @@ the test servers that the README starts. It then runs each command with these ch
 - `request.bin`, `ca.pem` and `urls.txt` are files the check writes, and the gRPC call of an
   outside server goes to the test server's `/grpc`.
 
-Last, it holds the README's sample report and its JSON example to a run of the quick start, and
+Last, it holds the guide's sample report and its JSON example to a run of the quick start, and
 each exit status of its table to a run that ends that way. The job `readme (x86-64 Linux)` of
 .github/workflows/ci.yml runs it on a runner with no cache, after a checkout, as after a clone.
 """
@@ -33,6 +34,8 @@ import tempfile
 import threading
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+# The guide holds the README's reference: its examples, its sample report and its exit statuses.
+DOCUMENTS = ("README.md", "docs/guide.md")
 BIN = ROOT / "zig-out" / "bin"
 # The longest plan and warm-up of a command the check shortens, in seconds.
 SECONDS_MAX = 2
@@ -253,7 +256,7 @@ def json_paths(value, prefix=""):
 
 def claims(ports, work, environment, quick_output):
     """The sample report, the JSON example and the exit statuses."""
-    readme = (ROOT / "README.md").read_text()
+    readme = documents()
     shown = labels(readme.split("## The report", 1)[1].split("```text", 1)[1].split("```", 1)[0])
     run = labels(quick_output)
     if shown != run:
@@ -305,13 +308,18 @@ def exits(ports, work, environment):
             fail(f"`{command}` ended with {status}, and the README says {expected}:\n{output}{error}")
 
 
+def documents():
+    """The README and the guide, as one text."""
+    return "\n".join((ROOT / name).read_text() for name in DOCUMENTS)
+
+
 def main():
-    readme = (ROOT / "README.md").read_text()
+    readme = documents()
     found = commands(readme)
     unknown = [command for command in found if command not in COMMANDS]
     lost = [command for command in COMMANDS if command not in found]
     if unknown or lost:
-        fail(f"README commands with no entry: {unknown}; entries the README lost: {lost}")
+        fail(f"commands of the README and the guide with no entry: {unknown}; entries both lost: {lost}")
     # A reader's shell: zig-out/bin on the PATH, as the README asks, and the system's trust store
     # until the README sets SSL_CERT_FILE. The output goes to a pipe, so the report is plain text.
     environment = dict(os.environ, PATH=f"{BIN}{os.pathsep}{os.environ['PATH']}")

@@ -90,8 +90,10 @@ test-<module>`.
 - `tools/` holds paila's configuration of pepegrillo's lint, complexity score and commit linter,
   and the protocol checks with their test-only server and its TLS identity. The program never
   links it.
-- `docs/` is the design set. `docs/media/` holds the walkthrough's GIFs and MP4, which the README
-  shows and `tools/walkthrough/` writes. The lint skips it.
+- `docs/` is the design set, and `docs/guide.md` the reference that the README links: how paila
+  measures, the examples, the report, the flags and the limits. `docs/media/` holds the
+  walkthrough's GIFs and MP4, which the README and the guide show and `tools/walkthrough/` writes.
+  The lint skips it.
 - `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
   several test servers on one port, `h3_full.sh`, which loads h3 with requests that fill a
   datagram, and `no_uring.c`, which runs the program on epoll for callgrind. No check runs them.
@@ -174,10 +176,11 @@ Change this section when a step adds or renames a command.
   `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
   pepegrillo's hook, and `zig build test` fails when the two differ.
 - README: `python3 tools/readme_check.py` builds the program as the README's Install does,
-  starts the servers that the README starts, and runs each command of each `sh` block of
-  README.md, with the test servers' ports and shorter times. Each command must be in its table,
-  which says how the check runs it, so a command the README gains runs before it lands. It then
-  holds the README's sample report and JSON example to a run, and each exit status of its table.
+  starts the servers that the guide starts, and runs each command of each `sh` block of README.md
+  and docs/guide.md, with the test servers' ports and shorter times. Each command must be in its
+  table, which says how the check runs it, so a command either file gains runs before it lands. It
+  then holds the guide's sample report and JSON example to a run, and each exit status of its
+  table. Keep the README short: a detail goes in the guide.
   It needs python3 and jq, and takes a few minutes past the build.
 - CI: `.github/workflows/ci.yml` runs `zig build test` and `zig build h11-check -Drelease` on
   GitHub's x86-64 and arm64 Linux runners, on each push to main and each pull request to main,

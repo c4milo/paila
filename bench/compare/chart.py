@@ -184,13 +184,16 @@ def cpu_chart(data, version):
     title = "The CPU time a request of each load tool, as a multiple of paila's"
     lines = [
         version,
-        "Each bar is a tool's user and system time over the requests it completed, over paila's at the same rate.",
-        "The rates are those of the ceiling that are 1, 2 or 5 times a power of ten.",
+        "Each bar is a tool's user and system time over the requests it completed, divided by paila's at the same rate.",
+        "paila is the dashed line at 1×, so it has no bars. Left of the line, a tool uses less CPU time a request than paila.",
         f"Lower is better. paila polls before each send (decision 28), so its time falls as the rate rises. A bar past {RATIO_MAX:g}× stops with ▸.",
+        "The rates are those of the ceiling that are 1, 2 or 5 times a power of ten.",
         run_line(data),
     ]
     rows = []
     for tool in tools_in_order(groups):
+        if tool == "paila":
+            continue  # Each of paila's bars would be 1.00×, which a reader can take for a CPU load of 100%.
         bars = []
         for rate in rates:
             own = report.median([r.get("cpuPerRequest") for r in groups.get(("paila", rate, "none"), [])])
@@ -317,10 +320,12 @@ def test_charts():
             assert headings(svg)[1] == "paila v0.3.2, commit 8c167f9", (name, headings(svg))
             assert svg.count("8c167f9") == 2, (name, "the line and its description name the commit")
             assert "read the order of the tools, not a speed" in svg and "µs" not in svg, name
-            assert svg.index(">paila<") < svg.index(">oha<"), (name, "paila's row comes first")
+            if name != "cpu":
+                assert svg.index(">paila<") < svg.index(">oha<"), (name, "paila's row comes first")
         assert ">10%<" in charts["accuracy"] and ">64%<" in charts["accuracy"], charts["accuracy"]
         assert "Server with a stall of 50 ms every 1,000 ms" in charts["accuracy"]
-        assert ">1.00×<" in charts["cpu"] and ">2.50×<" in charts["cpu"], charts["cpu"]
+        assert ">2.50×<" in charts["cpu"] and ">paila, 1×<" in charts["cpu"], charts["cpu"]
+        assert ">paila<" not in charts["cpu"] and ">1.00×<" not in charts["cpu"], "paila is the line, with no row"
         assert ">50,000 req/s<" in charts["rate"] and ">10,000 req/s *<" in charts["rate"], charts["rate"]
     with tempfile.TemporaryDirectory() as folder:
         write_run(folder, "version=v0.3.2+4\ncommit=1a2b3c4\n")

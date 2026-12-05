@@ -117,8 +117,8 @@ runs it last:
 - `accuracy.svg`: each open-loop tool's p99.9 error against the wire from its plan, as a share of
   the wire's, at each rate, with no stall and with each stall.
 - `cpu.svg`: each open-loop tool's CPU time a request at the rates of the ceiling that are 1, 2 or
-  5 times a power of ten, as a multiple of paila's at that rate. The chart has 7 colors, so it shows
-  7 rates at most.
+  5 times a power of ten, as a multiple of paila's at that rate. paila is the dashed line at 1×,
+  and has no bars. The chart has 7 colors, so it shows 7 rates at most.
 - `rate.svg`: each open-loop tool's highest rate held, the low median of the rounds. A round that
   held no rate counts as 0, so the median is a rate that a round held. A `*` marks a tool whose
   first rate not held filled the servers' cores.

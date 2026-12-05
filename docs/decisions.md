@@ -1274,3 +1274,8 @@ runner: 250,000 req/s on the Neoverse N2, and 300,000 req/s on the x86-64 runner
 200,000 were 50,000 req/s apart, and the servers were not full at the first rate not held. So the
 step was too coarse to order the two tools. `CEILING_RATES` gains 275,000 and 325,000 req/s, and
 the steps are 25,000 req/s apart from 250,000 to 350,000.
+
+
+Amended on 2026-12-05, on the owner's question. `cpu.svg` drew a row for paila, with each bar at
+1.00×, and a reader took it for a CPU load of 100%. The chart now draws no row for paila. The
+dashed line at 1× stands for paila, and the lines under the title say so.

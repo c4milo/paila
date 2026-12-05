@@ -28,11 +28,18 @@ and the event loop of [Rotor](https://github.com/c4milo/rotor).
 
 ## When to use another tool
 
-- You want the most requests a second, and the latency does not matter. A closed-loop tool such as
-  [wrk](https://github.com/wg/wrk) sends as fast as the server answers.
-- You need scripted scenarios, several hosts in one run, or streaming gRPC calls.
-- Your responses are longer than 16 KiB.
-- You can spare no core for the load. From 5,000 requests a second, each worker's core reads busy.
+paila has no mode for these cases:
+
+- **A server's top rate with no rate to name.** A closed-loop tool such as
+  [wrk](https://github.com/wg/wrk) sends as fast as the server answers. paila sends at the rates
+  you name: a [ladder](docs/guide.md#a-ladder-of-rates) such as
+  `-r 100k,200k,300k --bound p99=10ms` finds the highest one that holds.
+- **Scripted scenarios, or several hosts in one run.** paila asks for up to 4,096 URLs of one
+  scheme, host and port, in a fixed order. [k6](https://github.com/grafana/k6) runs a script.
+- **Streaming gRPC calls.** paila sends unary calls, and counts each `grpc-status`.
+- **Responses longer than 16 KiB.** paila ends such a request as failed.
+- **A load that shares a core with the server.** Each worker polls so that its sends leave on
+  time. From 5,000 requests a second, a worker takes a whole core.
 
 The [guide](docs/guide.md#limits) lists each limit.
 

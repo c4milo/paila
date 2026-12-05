@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 308" width="840" height="308" role="img" aria-labelledby="t d">
+<title id="t">The highest rate each load tool holds</title>
+<desc id="d">The highest rate each load tool holds. paila v0.3.2+10, commit 1a91266. Highest rate held: paila 300,000 req/s, h2load 275,000 req/s, k6 10,000 req/s, oha 200,000 req/s, vegeta 50,000 req/s, wrk2 275,000 req/s</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --grid:#e4e3df;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#7a5bd6; --s7:#6b6a64; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --grid:#33332f;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#8f74e0; --s7:#8f8e86; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; } .sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 13px; font-weight: 600; } .row, .val, .legend, .tick { font-size: 11.5px; }
+.val, .tick { fill: var(--ink2); }
+</style>
+<rect width="840" height="308" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">The highest rate each load tool holds</text>
+<text class="sub" x="24" y="56">paila v0.3.2+10, commit 1a91266</text>
+<text class="sub" x="24" y="74">A rate is held when the tool completes 99% of what it offers. Each bar is the median of the rounds. Higher is better.</text>
+<text class="sub" x="24" y="92">* marks a tool whose first rate not held filled the servers&#x27; cores, so the servers set the limit.</text>
+<text class="sub" x="24" y="110">One run of compare.sh on ubuntu-24.04, Intel(R) Xeon(R) 6975P-C, 3 rounds. A shared runner: read the order of the tools, not a speed.</text>
+<text class="panel" x="24" y="144">Highest rate held</text>
+<text class="row" x="110" y="165.0" text-anchor="end">paila</text>
+<rect x="120" y="156" width="570.0" height="10" fill="var(--s1)"/>
+<text class="val" x="696.0" y="165">300,000 req/s</text>
+<text class="row" x="110" y="187.0" text-anchor="end">h2load</text>
+<rect x="120" y="178" width="522.5" height="10" fill="var(--s1)"/>
+<text class="val" x="648.5" y="187">275,000 req/s</text>
+<text class="row" x="110" y="209.0" text-anchor="end">k6</text>
+<rect x="120" y="200" width="19.0" height="10" fill="var(--s1)"/>
+<text class="val" x="145.0" y="209">10,000 req/s</text>
+<text class="row" x="110" y="231.0" text-anchor="end">oha</text>
+<rect x="120" y="222" width="380.0" height="10" fill="var(--s1)"/>
+<text class="val" x="506.0" y="231">200,000 req/s</text>
+<text class="row" x="110" y="253.0" text-anchor="end">vegeta</text>
+<rect x="120" y="244" width="95.0" height="10" fill="var(--s1)"/>
+<text class="val" x="221.0" y="253">50,000 req/s</text>
+<text class="row" x="110" y="275.0" text-anchor="end">wrk2</text>
+<rect x="120" y="266" width="522.5" height="10" fill="var(--s1)"/>
+<text class="val" x="648.5" y="275">275,000 req/s</text>
+</svg>

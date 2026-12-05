@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 590" width="840" height="590" role="img" aria-labelledby="t d">
+<title id="t">The CPU time a request of each load tool, as a multiple of paila&#x27;s</title>
+<desc id="d">The CPU time a request of each load tool, as a multiple of paila&#x27;s. paila v0.3.2+10, commit 1a91266. CPU time a request: h2load 0.07× 0.04× 0.17× 0.34× 0.68×, k6 0.61× 0.25× 0.93× - -, oha 0.16× 0.07× 0.26× 0.49× 0.94×, vegeta 0.32× 0.15× 0.74× 1.98× -, wrk2 0.15× 0.05× 0.17× 0.30× 0.58×</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --grid:#e4e3df;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#7a5bd6; --s7:#6b6a64; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --grid:#33332f;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#8f74e0; --s7:#8f8e86; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; } .sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 13px; font-weight: 600; } .row, .val, .legend, .tick { font-size: 11.5px; }
+.val, .tick { fill: var(--ink2); }
+</style>
+<rect width="840" height="590" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">The CPU time a request of each load tool, as a multiple of paila&#x27;s</text>
+<text class="sub" x="24" y="56">paila v0.3.2+10, commit 1a91266</text>
+<text class="sub" x="24" y="74">Each bar is a tool&#x27;s user and system time over the requests it completed, divided by paila&#x27;s at the same rate.</text>
+<text class="sub" x="24" y="92">paila is the dashed line at 1×, so it has no bars. Left of the line, a tool uses less CPU time a request than paila.</text>
+<text class="sub" x="24" y="110">Lower is better. paila polls before each send (decision 28), so its time falls as the rate rises. A bar past 4× stops with ▸.</text>
+<text class="sub" x="24" y="128">The rates are those of the ceiling that are 1, 2 or 5 times a power of ten.</text>
+<text class="sub" x="24" y="146">One run of compare.sh on ubuntu-24.04, Intel(R) Xeon(R) 6975P-C, 3 rounds. A shared runner: read the order of the tools, not a speed.</text>
+<rect x="24" y="162" width="12" height="12" rx="2" fill="var(--s1)"/>
+<text class="legend" x="42" y="172">1,000 req/s</text>
+<rect x="143" y="162" width="12" height="12" rx="2" fill="var(--s2)"/>
+<text class="legend" x="161" y="172">10,000 req/s</text>
+<rect x="269" y="162" width="12" height="12" rx="2" fill="var(--s3)"/>
+<text class="legend" x="287" y="172">50,000 req/s</text>
+<rect x="395" y="162" width="12" height="12" rx="2" fill="var(--s4)"/>
+<text class="legend" x="413" y="172">100,000 req/s</text>
+<rect x="528" y="162" width="12" height="12" rx="2" fill="var(--s5)"/>
+<text class="legend" x="546" y="172">200,000 req/s</text>
+<text class="panel" x="24" y="208">CPU time a request</text>
+<text class="row" x="110" y="253.0" text-anchor="end">h2load</text>
+<rect x="120" y="220" width="10.2" height="10" fill="var(--s1)"/>
+<text class="val" x="136.2" y="229">0.07×</text>
+<rect x="120" y="232" width="5.9" height="10" fill="var(--s2)"/>
+<text class="val" x="131.9" y="241">0.04×</text>
+<rect x="120" y="244" width="24.8" height="10" fill="var(--s3)"/>
+<text class="val" x="150.8" y="253">0.17×</text>
+<rect x="120" y="256" width="48.7" height="10" fill="var(--s4)"/>
+<text class="val" x="174.7" y="265">0.34×</text>
+<rect x="120" y="268" width="96.4" height="10" fill="var(--s5)"/>
+<text class="val" x="222.4" y="277">0.68×</text>
+<text class="row" x="110" y="323.0" text-anchor="end">k6</text>
+<rect x="120" y="290" width="86.4" height="10" fill="var(--s1)"/>
+<text class="val" x="212.4" y="299">0.61×</text>
+<rect x="120" y="302" width="35.3" height="10" fill="var(--s2)"/>
+<text class="val" x="161.3" y="311">0.25×</text>
+<rect x="120" y="314" width="133.1" height="10" fill="var(--s3)"/>
+<text class="val" x="259.1" y="323">0.93×</text>
+<text class="val" x="124" y="335">-</text>
+<text class="val" x="124" y="347">-</text>
+<text class="row" x="110" y="393.0" text-anchor="end">oha</text>
+<rect x="120" y="360" width="22.7" height="10" fill="var(--s1)"/>
+<text class="val" x="148.7" y="369">0.16×</text>
+<rect x="120" y="372" width="10.1" height="10" fill="var(--s2)"/>
+<text class="val" x="136.1" y="381">0.07×</text>
+<rect x="120" y="384" width="36.9" height="10" fill="var(--s3)"/>
+<text class="val" x="162.9" y="393">0.26×</text>
+<rect x="120" y="396" width="70.1" height="10" fill="var(--s4)"/>
+<text class="val" x="196.1" y="405">0.49×</text>
+<rect x="120" y="408" width="134.2" height="10" fill="var(--s5)"/>
+<text class="val" x="260.2" y="417">0.94×</text>
+<text class="row" x="110" y="463.0" text-anchor="end">vegeta</text>
+<rect x="120" y="430" width="45.6" height="10" fill="var(--s1)"/>
+<text class="val" x="171.6" y="439">0.32×</text>
+<rect x="120" y="442" width="21.1" height="10" fill="var(--s2)"/>
+<text class="val" x="147.1" y="451">0.15×</text>
+<rect x="120" y="454" width="105.3" height="10" fill="var(--s3)"/>
+<text class="val" x="231.3" y="463">0.74×</text>
+<rect x="120" y="466" width="282.3" height="10" fill="var(--s4)"/>
+<text class="val" x="408.3" y="475">1.98×</text>
+<text class="val" x="124" y="487">-</text>
+<text class="row" x="110" y="533.0" text-anchor="end">wrk2</text>
+<rect x="120" y="500" width="21.1" height="10" fill="var(--s1)"/>
+<text class="val" x="147.1" y="509">0.15×</text>
+<rect x="120" y="512" width="7.1" height="10" fill="var(--s2)"/>
+<text class="val" x="133.1" y="521">0.05×</text>
+<rect x="120" y="524" width="24.1" height="10" fill="var(--s3)"/>
+<text class="val" x="150.1" y="533">0.17×</text>
+<rect x="120" y="536" width="42.6" height="10" fill="var(--s4)"/>
+<text class="val" x="168.6" y="545">0.30×</text>
+<rect x="120" y="548" width="82.4" height="10" fill="var(--s5)"/>
+<text class="val" x="208.4" y="557">0.58×</text>
+<line x1="262.5" y1="220" x2="262.5" y2="558" stroke="var(--ink2)" stroke-dasharray="3 3"/>
+<text class="tick" x="262.5" y="218" text-anchor="middle">paila, 1×</text>
+</svg>

@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 788" width="840" height="788" role="img" aria-labelledby="t d">
+<title id="t">The p99.9 each load tool reports, against the wire&#x27;s</title>
+<desc id="d">The p99.9 each load tool reports, against the wire&#x27;s. paila v0.3.2+10, commit 1a91266. Server with no stall: paila 5% 25% 24%, h2load 68% 97% 97%, k6 41% 8% 100%, oha 89% 89% 72%, vegeta 67% 41% 143%, wrk2 1% 1% 0%; Server with a stall of 50 ms every 1,000 ms: paila 0% 0% 0%, h2load 1% 16% 99%, k6 77% 90% 100%, oha 1% 2% 2%, vegeta 1% 1% 0%, wrk2 0% 0% 0%</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --grid:#e4e3df;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#7a5bd6; --s7:#6b6a64; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --grid:#33332f;
+    --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#8f74e0; --s7:#8f8e86; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; } .sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 13px; font-weight: 600; } .row, .val, .legend, .tick { font-size: 11.5px; }
+.val, .tick { fill: var(--ink2); }
+</style>
+<rect width="840" height="788" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">The p99.9 each load tool reports, against the wire&#x27;s</text>
+<text class="sub" x="24" y="56">paila v0.3.2+10, commit 1a91266</text>
+<text class="sub" x="24" y="74">Each bar is a tool&#x27;s error: the distance of its p99.9 from the wire&#x27;s from its plan, as a share of the</text>
+<text class="sub" x="24" y="92">wire&#x27;s, from a capture of the loopback. Lower is better. A bar past 100% stops there with ▸.</text>
+<text class="sub" x="24" y="110">One run of compare.sh on ubuntu-24.04-arm, Neoverse-V3, 3 rounds. A shared runner: read the order of the tools, not a speed.</text>
+<rect x="24" y="126" width="12" height="12" rx="2" fill="var(--s1)"/>
+<text class="legend" x="42" y="136">1,000 req/s</text>
+<rect x="143" y="126" width="12" height="12" rx="2" fill="var(--s2)"/>
+<text class="legend" x="161" y="136">10,000 req/s</text>
+<rect x="269" y="126" width="12" height="12" rx="2" fill="var(--s3)"/>
+<text class="legend" x="287" y="136">50,000 req/s</text>
+<text class="panel" x="24" y="172">Server with no stall</text>
+<text class="row" x="110" y="205.0" text-anchor="end">paila</text>
+<rect x="120" y="184" width="26.7" height="10" fill="var(--s1)"/>
+<text class="val" x="152.7" y="193">5%</text>
+<rect x="120" y="196" width="141.4" height="10" fill="var(--s2)"/>
+<text class="val" x="267.4" y="205">25%</text>
+<rect x="120" y="208" width="138.7" height="10" fill="var(--s3)"/>
+<text class="val" x="264.7" y="217">24%</text>
+<text class="row" x="110" y="251.0" text-anchor="end">h2load</text>
+<rect x="120" y="230" width="385.7" height="10" fill="var(--s1)"/>
+<text class="val" x="511.7" y="239">68%</text>
+<rect x="120" y="242" width="552.8" height="10" fill="var(--s2)"/>
+<text class="val" x="678.8" y="251">97%</text>
+<rect x="120" y="254" width="554.3" height="10" fill="var(--s3)"/>
+<text class="val" x="680.3" y="263">97%</text>
+<text class="row" x="110" y="297.0" text-anchor="end">k6</text>
+<rect x="120" y="276" width="231.5" height="10" fill="var(--s1)"/>
+<text class="val" x="357.5" y="285">41%</text>
+<rect x="120" y="288" width="45.0" height="10" fill="var(--s2)"/>
+<text class="val" x="171.0" y="297">8%</text>
+<rect x="120" y="300" width="568.9" height="10" fill="var(--s3)"/>
+<text class="val" x="694.9" y="309">100%</text>
+<text class="row" x="110" y="343.0" text-anchor="end">oha</text>
+<rect x="120" y="322" width="509.2" height="10" fill="var(--s1)"/>
+<text class="val" x="635.2" y="331">89%</text>
+<rect x="120" y="334" width="508.5" height="10" fill="var(--s2)"/>
+<text class="val" x="634.5" y="343">89%</text>
+<rect x="120" y="346" width="409.8" height="10" fill="var(--s3)"/>
+<text class="val" x="535.8" y="355">72%</text>
+<text class="row" x="110" y="389.0" text-anchor="end">vegeta</text>
+<rect x="120" y="368" width="384.1" height="10" fill="var(--s1)"/>
+<text class="val" x="510.1" y="377">67%</text>
+<rect x="120" y="380" width="231.0" height="10" fill="var(--s2)"/>
+<text class="val" x="357.0" y="389">41%</text>
+<rect x="120" y="392" width="570.0" height="10" fill="var(--s3)"/>
+<text class="val" x="696.0" y="401">143% ▸</text>
+<text class="row" x="110" y="435.0" text-anchor="end">wrk2</text>
+<rect x="120" y="414" width="5.2" height="10" fill="var(--s1)"/>
+<text class="val" x="131.2" y="423">1%</text>
+<rect x="120" y="426" width="5.6" height="10" fill="var(--s2)"/>
+<text class="val" x="131.6" y="435">1%</text>
+<rect x="120" y="438" width="1.6" height="10" fill="var(--s3)"/>
+<text class="val" x="127.6" y="447">0%</text>
+<text class="panel" x="24" y="480">Server with a stall of 50 ms every 1,000 ms</text>
+<text class="row" x="110" y="513.0" text-anchor="end">paila</text>
+<rect x="120" y="492" width="1.0" height="10" fill="var(--s1)"/>
+<text class="val" x="127.0" y="501">0%</text>
+<rect x="120" y="504" width="1.0" height="10" fill="var(--s2)"/>
+<text class="val" x="127.0" y="513">0%</text>
+<rect x="120" y="516" width="1.0" height="10" fill="var(--s3)"/>
+<text class="val" x="127.0" y="525">0%</text>
+<text class="row" x="110" y="559.0" text-anchor="end">h2load</text>
+<rect x="120" y="538" width="4.2" height="10" fill="var(--s1)"/>
+<text class="val" x="130.2" y="547">1%</text>
+<rect x="120" y="550" width="92.9" height="10" fill="var(--s2)"/>
+<text class="val" x="218.9" y="559">16%</text>
+<rect x="120" y="562" width="567.0" height="10" fill="var(--s3)"/>
+<text class="val" x="693.0" y="571">99%</text>
+<text class="row" x="110" y="605.0" text-anchor="end">k6</text>
+<rect x="120" y="584" width="437.9" height="10" fill="var(--s1)"/>
+<text class="val" x="563.9" y="593">77%</text>
+<rect x="120" y="596" width="510.9" height="10" fill="var(--s2)"/>
+<text class="val" x="636.9" y="605">90%</text>
+<rect x="120" y="608" width="568.7" height="10" fill="var(--s3)"/>
+<text class="val" x="694.7" y="617">100%</text>
+<text class="row" x="110" y="651.0" text-anchor="end">oha</text>
+<rect x="120" y="630" width="3.7" height="10" fill="var(--s1)"/>
+<text class="val" x="129.7" y="639">1%</text>
+<rect x="120" y="642" width="12.6" height="10" fill="var(--s2)"/>
+<text class="val" x="138.6" y="651">2%</text>
+<rect x="120" y="654" width="11.2" height="10" fill="var(--s3)"/>
+<text class="val" x="137.2" y="663">2%</text>
+<text class="row" x="110" y="697.0" text-anchor="end">vegeta</text>
+<rect x="120" y="676" width="4.9" height="10" fill="var(--s1)"/>
+<text class="val" x="130.9" y="685">1%</text>
+<rect x="120" y="688" width="4.6" height="10" fill="var(--s2)"/>
+<text class="val" x="130.6" y="697">1%</text>
+<rect x="120" y="700" width="2.1" height="10" fill="var(--s3)"/>
+<text class="val" x="128.1" y="709">0%</text>
+<text class="row" x="110" y="743.0" text-anchor="end">wrk2</text>
+<rect x="120" y="722" width="1.0" height="10" fill="var(--s1)"/>
+<text class="val" x="127.0" y="731">0%</text>
+<rect x="120" y="734" width="1.0" height="10" fill="var(--s2)"/>
+<text class="val" x="127.0" y="743">0%</text>
+<rect x="120" y="746" width="1.0" height="10" fill="var(--s3)"/>
+<text class="val" x="127.0" y="755">0%</text>
+</svg>

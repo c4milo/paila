@@ -1261,3 +1261,9 @@ busy there. So the ladder set the limit, and not the servers.
 3. **The median of the highest rate held.** A round that held no rate counts as 0, and the median
    is the low median, so it is a rate that a round held. In the same run, wrk2 on arm64 held
    100,000, 300,000 and no rate. The median of the two rounds with a rate gave 200,000.
+
+
+Amended on 2026-12-05, after Compare run 47534986601. Its arm64 job ran on a Neoverse V3. There
+paila held 350,000 req/s, the ladder's top, in each round. The two servers were 1.79 to 1.81 of
+their 2 cores busy, so they were not full. `CEILING_RATES` now ends with 400,000 req/s. A round
+stops at a tool's first rate not held, so the step adds time only where a tool holds 350,000.

@@ -154,7 +154,7 @@ names a program or a setting, with its default:
 | `MEASURES` | `accuracy ceiling` |
 | `RATES` | `1000 10000 50000` |
 | `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
-| `CEILING_RATES` | `1000 10000 50000 100000 125000 150000 175000 200000 250000 300000 350000` |
+| `CEILING_RATES` | `1000 10000 50000 100000 125000 150000 175000 200000 250000 300000 350000 400000` |
 | `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
 | `SERVER_CORES`, `CEILING_SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `0,1`, `1`, `2,3` |
 | `KEEP_RAW` | `0`; `1` keeps each capture and each tool's file of requests |

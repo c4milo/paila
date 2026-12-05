@@ -104,9 +104,10 @@ rate on one core, so the ladder finds the tool's limit, as a rate for one core. 
 servers hold, the limit is theirs, and the column of the servers' cores says so.
 
 The steps of `CEILING_RATES` are 10,000 req/s apart from 10,000 to 50,000, since k6 and vegeta
-reached about 40,000 req/s at 50,000 and the ladder gave each 10,000. They are 25,000 req/s apart
-from 50,000 to 200,000 and from 250,000 to 350,000, since several tools held the same rate there
-(decision 35 as amended).
+reached about 40,000 req/s at 50,000 and the ladder gave each 10,000. The steps at 2,000 and
+5,000 are there since k6 on one core reached about 9,500 req/s at 10,000, and the ladder gave it
+1,000. The steps are 25,000 req/s apart from 50,000 to 200,000 and from 250,000 to 350,000, since
+several tools held the same rate there (decision 35 as amended).
 
 ## The layout
 
@@ -154,7 +155,7 @@ runs it last:
 - `rate.svg`: each open-loop tool's highest rate held, the highest first. Each bar is the median
   round, and each dot is one round. A round that held no rate counts as 0. The light part of a bar
   runs to the rate that the tool reached at its first rate not held, since the ladder's step hides
-  what lies between. Each rate reads also as a share of the rate that wrk reached with a closed
+  what lies between. A dot past a bar's end stays on a thin line from it. Each rate reads also as a share of the rate that wrk reached with a closed
   loop in the same run, on the same cores, which takes the runner's speed out of the comparison.
   wrk keeps no plan, so its rate is what a tool reaches there with no plan to keep. The chart
   says so, or that wrk filled the servers' cores, and then its rate is the servers' limit. A `≥`
@@ -163,7 +164,8 @@ runs it last:
 
 The series of a chart are rates. A rate has an order, so the series take one hue from light to
 dark, 5 at most. Each chart names what each run holds: its seconds, its connections, and the
-tool's and the servers' cores in the runs that it draws.
+tool's and the servers' cores in the runs that it draws. A runner with a long name takes a line
+of its own, so that no line runs past the chart's edge.
 
 Each chart says to read the order of the tools, since a runner is no named machine. So the
 accuracy chart gives a ratio, the CPU chart cores and the rate chart a share. `late.svg` alone
@@ -199,7 +201,7 @@ names a program or a setting, with its default:
 | `MEASURES` | `accuracy ceiling` |
 | `RATES` | `1000 10000 50000` |
 | `STALLS` | `none 50/1000`: a stall in ms and its period in ms |
-| `CEILING_RATES` | `1000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
+| `CEILING_RATES` | `1000 2000 5000 10000 20000 30000 40000 50000 75000 100000 125000 150000 175000 200000 250000 275000 300000 325000 350000 400000` |
 | `RUN_SECONDS`, `CONNECTIONS`, `ROUNDS` | `10`, `32`, `1` |
 | `SERVER_CORES`, `CAPTURE_CORE`, `TOOL_CORES` | `0`, `1`, `2,3` |
 | `CEILING_SERVER_CORES`, `CEILING_TOOL_CORES` | `0,1,2`, `3` |

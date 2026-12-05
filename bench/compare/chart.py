@@ -35,7 +35,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import report  # noqa: E402
-from chart_svg import MAX_SERIES, draw, linear, logarithmic  # noqa: E402
+from chart_svg import LINE_MOST, MAX_SERIES, draw, linear, logarithmic  # noqa: E402
 
 # A version: a release tag, or a tag and the count of commits after it.
 VERSION = re.compile(r"v\d+\.\d+\.\d+(\+\d+)?")
@@ -93,7 +93,8 @@ def tool_cores(data, measure):
 
 def run_lines(data, measure):
     """The last lines of each chart: what each run of a measure holds, a core that the tool shares
-    with a server if machine.txt names one, and the runner and how to read it."""
+    with a server if machine.txt names one, and the runner and how to read it. A runner with a long
+    name takes a line of its own."""
     setting = data["settings"]
     machine = dict(line.split(": ", 1) for line in data["machine"] if ": " in line)
     tool, servers = tool_cores(data, measure)
@@ -105,10 +106,10 @@ def run_lines(data, measure):
     if any(core & tool and core & servers for core in threads):
         lines.append("A CPU of this runner is one thread of a core, and the tool shares a core with a server, which slows both.")
     rounds = setting.get("ROUNDS", "?")
-    return lines + [
-        f"One run of compare.sh on {machine.get('host', 'an unnamed host')}, {machine.get('cpu', 'an unknown CPU')},"
-        f" {rounds} round{'' if rounds == '1' else 's'}. A shared runner: read the order of the tools, not a speed."
-    ]
+    runner = (f"One run of compare.sh on {machine.get('host', 'an unnamed host')}, {machine.get('cpu', 'an unknown CPU')},"
+              f" {rounds} round{'' if rounds == '1' else 's'}.")
+    read = "A shared runner: read the order of the tools, not a speed."
+    return lines + ([f"{runner} {read}"] if len(runner) + 1 + len(read) <= LINE_MOST else [runner, read])
 
 
 def tools_in_order(keys):

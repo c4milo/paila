@@ -22,8 +22,6 @@ import chart_svg  # noqa: E402
 import report  # noqa: E402
 
 STALL = "50/1000"
-# The most characters of a line under a title: a longer line runs past the chart's right edge.
-LINE_MOST = 133
 SOURCE = "version=v0.3.2\ncommit=8c167f9\n"
 
 
@@ -64,20 +62,20 @@ def ceiling_records(server_cores="0", server_busy=0.99, tool_cores="2,3"):
     return records
 
 
-def write_run(folder, records, source=SOURCE, threads=None):
+def write_run(folder, records, source=SOURCE, threads=None, cpu="Neoverse-N2"):
     for index, item in enumerate(records):
         os.makedirs(os.path.join(folder, "runs", str(index)), exist_ok=True)
         pathlib.Path(folder, "runs", str(index), "result.json").write_text(json.dumps(item))
-    machine = "cpu: Neoverse-N2\nhost: ubuntu-24.04-arm\n" + (f"threads of each core: {threads}\n" if threads else "")
+    machine = f"cpu: {cpu}\nhost: ubuntu-24.04-arm\n" + (f"threads of each core: {threads}\n" if threads else "")
     pathlib.Path(folder, "machine.txt").write_text(machine)
     pathlib.Path(folder, "settings.env").write_text("ROUNDS=1\nRUN_SECONDS=10\nCONNECTIONS=32\nTOOL_CORES=2,3\n")
     if source is not None:
         pathlib.Path(folder, "source.txt").write_text(source)
 
 
-def drawn(records, source=SOURCE, threads=None):
+def drawn(records, source=SOURCE, threads=None, cpu="Neoverse-N2"):
     with tempfile.TemporaryDirectory() as folder:
-        write_run(folder, records, source, threads)
+        write_run(folder, records, source, threads, cpu)
         chart.draw_all(folder, os.path.join(folder, "charts"))
         return {name: pathlib.Path(folder, "charts", f"{name}.svg").read_text() for name in chart.CHARTS}
 
@@ -97,7 +95,7 @@ def test_charts():
         assert ("µs" in svg) == (name == "late"), name
         assert lines[-2].startswith("Each run: 10 s over HTTP/1.1 on the loopback, on 32 connections"), (name, lines)
         assert lines[-2].endswith("The tool has 2 cores, the server 1."), (name, lines)
-        assert all(len(line) <= LINE_MOST for line in lines), (name, [line for line in lines if len(line) > LINE_MOST])
+        assert all(len(line) <= chart_svg.LINE_MOST for line in lines), (name, [line for line in lines if len(line) > chart_svg.LINE_MOST])
         assert texts(svg, "row") == ["paila", "oha"] * (2 if name == "accuracy" else 1), (name, texts(svg, "row"))
     accuracy = charts["accuracy"]
     stall = "with a stall of 50 ms every 1,000 ms"
@@ -163,6 +161,15 @@ def test_shared_core():
     assert chart.cpu_list("0-2,5") == {0, 1, 2, 5} and chart.cpu_list("3") == {3} and chart.cpu_list(None) == set()
 
 
+def test_long_runner():
+    """A runner with a long name takes a line, and how to read the chart takes the next one."""
+    for name, svg in drawn(accuracy_records() + ceiling_records(), cpu="AMD EPYC 9V74 80-Core Processor").items():
+        lines = texts(svg, "sub")
+        assert lines[-2:] == ["One run of compare.sh on ubuntu-24.04-arm, AMD EPYC 9V74 80-Core Processor, 1 round.",
+                              "A shared runner: read the order of the tools, not a speed."], (name, lines[-2:])
+        assert all(len(line) <= chart_svg.LINE_MOST for line in lines), name
+
+
 def test_rate_order():
     """The rate chart has the highest rate first, and the CPU chart keeps paila first."""
     names = {"paila": "oha", "oha": "paila"}
@@ -211,6 +218,7 @@ def test_ladder():
     assert texts(charts["cpu"], "legend") == [f"{rate} req/s" for rate in rates], texts(charts["cpu"], "legend")
     assert texts(charts["rate"], "val") == ["≥ 300,000 req/s", "100,000 req/s"], texts(charts["rate"], "val")
     assert charts["rate"].count("<circle") == 6, "a dot for each of the three rounds of each tool"
+    assert charts["rate"].count('stroke="var(--q1)" stroke-width="2"/>') == 1, "a thin line to oha's one dot past its bar's end, at 300,000"
     row = report.ceiling_row("oha", oha_held([ladder[:5], ladder, ()]))
     assert row[1] == "100,000 (rounds: 100,000, 300,000, none)", row
     assert report.held_median(oha_held([ladder[:5], ladder])) == 100000
@@ -323,7 +331,7 @@ def test_published():
 
 
 def run():
-    for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_rate_order, test_two_servers, test_ladder,
+    for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_long_runner, test_rate_order, test_two_servers, test_ladder,
                  test_median_round, test_parts, test_refused, test_source, test_published):
         test()
     print("chart.py: ok")

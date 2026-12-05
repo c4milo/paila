@@ -14,6 +14,8 @@ import math
 
 WIDTH = 840
 PAD = 24
+# The most characters of a line under a title. A longer line runs past the chart's right edge.
+LINE_MOST = 132
 # The left of each bar, past the tools' names, and the room past the longest bar for its label.
 BAR_LEFT = 160
 LABEL_ROOM = 190
@@ -152,6 +154,10 @@ def bar_parts(bar, index, y, height, scale):
         parts.append(f'<path d="{bar_path(x0, x1, y, height)}" fill="{fill}"/>')
     for dot in bar.get("dots", []):
         x = at(scale(dot)[1])
+        if x - DOT_RADIUS > right:
+            # A dot past the bar's end stays on a thin line from it, or it reads as a mark of the label.
+            middle = y + height / 2
+            parts.append(f'<line x1="{right:.1f}" y1="{middle}" x2="{x:.1f}" y2="{middle}" stroke="{fill}" stroke-width="2"/>')
         parts.append(
             f'<circle cx="{x:.1f}" cy="{y + height / 2}" r="{DOT_RADIUS}" fill="{fill}" stroke="var(--surface)" stroke-width="2"/>'
         )

@@ -1343,3 +1343,22 @@ asked for a fix of its first three findings. Each figure below is from Compare r
 Three findings stay open. `cpu.svg` gives cores busy, which for paila shows its poll and not a
 cost. A rate is held on completions alone, so a tool that sends late in bursts holds it. A run
 records no steal time of its virtual machine.
+
+Amended on 2026-12-05, after Compare run 47553757233, the first with a tool on one core. On the
+Neoverse N2, paila held 125,000 req/s in two rounds and 100,000 in one. wrk reached 132,504 req/s
+with a closed loop on the same core. The servers used 1.15 to 1.22 of their 3 cores at paila's
+first rate not held, so that limit was paila's own. The run showed three faults:
+
+1. **k6 fell between two steps again.** On one core it held 1,000 req/s and reached about 9,500
+   at 10,000. The ladder gains 2,000 and 5,000.
+2. **A long line ran past the chart's edge.** The x86-64 runner was an `AMD EPYC 9V74 80-Core
+   Processor`. A runner's line over 132 characters now ends after its rounds, and how to read the
+   chart takes the next line.
+3. **A dot past a bar's end read as a mark of the label.** One round of paila held 100,000 req/s
+   on the x86-64 runner, where its median round held 75,000. Such a dot now stays on a thin line
+   from the bar's end.
+
+That x86-64 runner had two threads a core, and the tool shared a core with a server. paila,
+wrk2, h2load and oha each held 75,000 req/s there, and none held 100,000, which was wrk's own
+rate. The light parts tell them apart: wrk2 reached 96,000 req/s, paila 93,000, h2load 83,000 and
+oha 79,000.

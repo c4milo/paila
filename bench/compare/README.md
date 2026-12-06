@@ -93,6 +93,12 @@ own time if that is longer. Also, the p99 of its requests reaches the servers 20
 ("How late each tool sends, at the servers"). A tool that sends late and ends late so reaches a
 lower rate. A round stops raising a tool's rate at the first rate that it does not hold.
 
+A run that is on time and not complete sent for a part of its seconds, and did not fall behind.
+`compare.sh` keeps such a run as the measure `short`, which no ladder reads, and runs its rate
+once more. The second run stands. wrk2 is the cause: its event loop waits up to 1 s when a timer
+is due at the loop's first pass, and its stop instant does not move. A run of 10 s then sends for
+9 s. The report names each such run, and the rate chart names its tool (decision 35 as amended).
+
 The ladder does not stop when a tool's cores read full. A paila worker reads busy from 5,000
 req/s, by decision 28, while it keeps its rate far above that
 ([docs/performance.md](../../docs/performance.md), "Pitfalls"). The report gives each tool's share
@@ -202,8 +208,8 @@ runs it last:
   tool reaches there with no plan to keep. The chart says so, or that wrk filled the servers'
   cores, and then its rate is the servers' limit. A `≥` marks a tool that held the ladder's top,
   and a `*` a tool whose first rate not held filled the servers' cores. A `‡` marks a tool whose
-  first rate not held was complete, and more than 20 ms late at the servers. The title names the
-  tool's cores.
+  first rate not held was complete, and more than 20 ms late at the servers. A line names each
+  tool that ran a rate once more. The title names the tool's cores.
 
 The series of a chart are rates. A rate has an order, so the series take one hue from light to
 dark, 5 at most. Each chart names what each run holds: its seconds, its connections, and the

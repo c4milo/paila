@@ -25,6 +25,20 @@ def steal_lines(records):
     ]
 
 
+def short_lines(records, format_count):
+    """The runs that were on time and not complete: each stays as the measure `short`, and its
+    rate ran once more."""
+    short = [record for record in records if record["measure"] == "short"]
+    if not short:
+        return []
+    lines = ["These runs were on time and not complete, and the rate of each ran once more:", ""]
+    for record in sorted(short, key=lambda record: (record["tool"], record["round"], record["rate"])):
+        share = (record.get("reachedRate") or 0) / record["rate"]
+        lines.append(f"- {record['tool']} at {format_count(record['rate'])} req/s in round {record['round']}: it completed"
+                     f" {share:.1%} of its plan.")
+    return lines + [""]
+
+
 def header_section(data):
     setting = {name: data["settings"].get(name, "?") for name in LAYOUT_SETTINGS}
     cores = data["settings"].get("CEILING_SERVER_CORES", setting["SERVER_CORES"])  # a run before CEILING_SERVER_CORES
@@ -74,6 +88,8 @@ def limits_section():
         "- wrk2 and h2load plan each connection apart, so their wire plan is each connection's.",
         "  wrk2 sends with a timer of a millisecond. h2load's p99 is near 10 ms late from 5,000",
         "  req/s, which reads as a send in ticks of 10 ms.",
+        "- wrk2's loop at times waits 1 s at its start, and its run then sends for 9 s of 10 s. Such a",
+        "  run is on time and not complete, and its rate runs once more.",
         "- A server's instant of an arrival is later than the send by the server's own wait. So a",
         "  tool's lateness at the servers reads too high where the servers are full, and the notes",
         "  name such a run.",

@@ -289,6 +289,9 @@ def rate_chart(data, version):
         f"Higher is better. ≥ The tool held the ladder's top. ‡ Its first rate not held was complete, and more than {late_most} late.",
         "* Its first rate not held filled the servers' cores, so the servers set the limit.",
     ]
+    short = sorted({record["tool"] for record in data["records"] if record["measure"] == "short"})
+    if short:
+        lines.append(f"{' and '.join(short)} ran a rate once more: a run on time and not complete sent for a part of its seconds.")
     if closed:
         # wrk's rate is the servers' limit when most of its runs filled the servers' cores, and wrk's own otherwise.
         full = sum(report.server_full(record) for record in closed_runs) * 2 > len(closed_runs)

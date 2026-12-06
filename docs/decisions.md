@@ -1425,3 +1425,37 @@ The run also gave a first fact on wrk2's uneven rounds. One round of wrk2 stoppe
 on the Xeon, and one at 80,000 on the N2, where its other rounds held more. In each, wrk2
 completed 90.0% of its plan, and each connection was on time by its own plan. So wrk2 sent for 9 s
 of its 10 s. The cause is not known.
+
+Amended on 2026-12-05, on the owner's decision after Compare run 47581092979, the first with the
+limit of 20 ms. Its runners were an AMD EPYC 9V74 and a Neoverse V3. The limit set the rate of
+h2load and of oha on both: on the V3, h2load completed 140,000 req/s in one round with a p99 of
+27.9 ms late. paila held 90,000 req/s on the EPYC and 150,000 on the V3, the most of the six tools
+on each.
+
+A fault of wrk2 set wrk2's rate. On the V3 it held 150,000 req/s in one round, and 70,000 and
+80,000 in the two others. Each lower round ended at a run that completed 90.0% of its plan, with a
+p99 of 1.4 to 1.9 ms late and half of its core idle. In that run and the one before, 5 of 249 wrk2
+runs did so, each in the ceiling, and they ended 5 of wrk2's 12 rounds.
+
+wrk2's source at the commit that the workflow builds gives the cause:
+
+- `src/ae.c`, lines 348 to 356. When the nearest timer's millisecond is before the present one,
+  the loop waits for the rest of a second, and not for no time.
+- `src/wrk.c`, line 280. The first connection's timer is due 0 ms after the loop makes it.
+- `src/wrk.c`, lines 125 and 339. The stop instant is set before the loop starts, and each
+  connection's plan starts at its connect.
+
+So when a millisecond ends between the timer and the loop's first pass, no connection starts for
+about 1 s. Each connection then keeps its plan for the 9 s that stay.
+
+Such a run is on time and not complete: the tool sent for a part of its seconds, and did not fall
+behind. `compare.sh` now keeps it as the measure `short`, which no ladder reads, and runs its rate
+once more. The second run stands, short or not. The rule names no tool. The report names each such
+run, and the rate chart names its tool. A tool that falls behind is late, so it has no second run.
+
+Rejected:
+
+- **The record alone.** The published chart then put wrk2 under oha on the V3, for a reason that
+  is not wrk2's rate.
+- **Completions over the time from the first arrival to the last.** That rule needs one more
+  limit, the least share of a run that a tool must send for.

@@ -287,6 +287,8 @@ def ceiling_row(tool, records):
     notes = [full] if server_full(first) else []
     if first.get("complete"):
         notes.append(arrivals.late_note(first, format_time))
+    if arrivals.short_run(first):
+        notes.append("on time, so it sent for a part of its seconds")
     note = first.get("error") or "; ".join(notes)
     tool_busy = first.get("toolShare")
     server_busy = first.get("serverCoresBusy")
@@ -310,7 +312,8 @@ def ceiling_section(data):
         f"Each tool runs the rates {rate_list(settings.get('CEILING_RATES', ''))} req/s, from the lowest.",
         "A rate is held when the tool completes 99% of the requests it offers, in the run's seconds or in its own",
         f"time if that is longer. The p99 of its requests must also reach the servers {format_time(arrivals.LATE_MOST)} late at most.",
-        "A round stops raising a tool's rate at the first rate it does not hold.",
+        "A round stops raising a tool's rate at the first rate it does not hold. A run that is on time",
+        "and not complete sent for a part of its seconds, and its rate runs once more.",
         "The columns after the second describe that first rate. Each tool's cores busy is its CPU time",
         "over its wall time and its cores, and the servers' is their CPU time over the tool's wall time.",
         "",
@@ -322,7 +325,8 @@ def ceiling_section(data):
         by_tool.setdefault(tool, []).extend(records)
     header = ["Tool", "Highest rate held", "First rate not held", "Reached there", "Tool's cores busy",
               "Servers' cores busy", "Notes"]
-    return lines + table(header, [ceiling_row(tool, records) for tool, records in by_tool.items()]) + [""]
+    rows = [ceiling_row(tool, records) for tool, records in by_tool.items()]
+    return lines + table(header, rows) + [""] + report_frame.short_lines(data["records"], format_count)
 
 
 def arrivals_section(data):

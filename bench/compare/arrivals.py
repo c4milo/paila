@@ -108,8 +108,10 @@ LIMITS = (1e-3, 10e-3)
 def late(record, name, source="arrivals"):
     """A percentile of how late a run's requests were, from the tool's own kind of plan: at the
     servers, or at the capture with the source `wire`. None when the run has no such count."""
-    section = (record.get(source) or {}).get(LATE_KEYS[record["wirePlanKey"]]) or {}
-    return section.get(name)
+    counts = record.get(source)
+    if not counts:
+        return None
+    return (counts.get(LATE_KEYS[record["wirePlanKey"]]) or {}).get(name)
 
 
 def on_time(record):
@@ -119,6 +121,12 @@ def on_time(record):
         return True
     p99 = late(record, "p99")
     return p99 is not None and p99 <= LATE_MOST
+
+
+def short_run(record):
+    """Whether a ceiling run sent for a part of its seconds: it is on time and not complete. wrk2
+    does so when its loop waits 1 s at its start (decision 35 as amended)."""
+    return record["measure"] == "ceiling" and not record.get("complete") and on_time(record)
 
 
 def late_note(record, format_time):
@@ -280,6 +288,12 @@ def test_rule():
     assert not on_time(run_record("ceiling", 1000, 1, None)), "a ceiling run with no count is not on time"
     assert on_time(run_record("accuracy", 1000, 1, None)) and on_time(run_record("accuracy", 1000, 1, 7.0)), "the rule is the ceiling's"
 
+    # A ceiling run that is on time and not complete sent for a part of its seconds.
+    short = dict(run_record("ceiling", 1000, 1, 2e-3), complete=False)
+    assert short_run(short) and not short_run(dict(short, complete=True)) and not short_run(dict(short, measure="accuracy"))
+    assert not short_run(dict(run_record("ceiling", 1000, 1, 0.5), complete=False)), "late, so the tool fell behind"
+    assert not short_run(dict(run_record("ceiling", 1000, 1, None), complete=False)), "no count, so no second run"
+
     def show(seconds):
         return f"{seconds * 1e3:g} ms"
 
@@ -301,14 +315,24 @@ def test_verdict():
                     with open(os.path.join(folder, name), "w") as file:
                         json.dump(values, file)
             record = tool_output.build_record(folder)
-            return record["complete"], record["held"]
+            with open(os.path.join(folder, "result.json"), "w") as file:
+                json.dump(record, file)
+            name = tool_output.verdict_of(record)
+            tool_output.set_aside(folder)
+            for kept_name in ("run.json", "result.json"):
+                with open(os.path.join(folder, kept_name)) as file:
+                    aside = json.load(file)
+                assert aside["measure"] == "short" and aside["rate"] == rate and aside["tool"] == "paila", aside
+            return record["complete"], record["held"], name
 
-    assert verdict("ceiling", 9900, 20e-3) == (True, True), "99% of the plan, and the limit itself"
-    assert verdict("ceiling", 10000, 21e-3) == (True, False), "complete and late"
-    assert verdict("ceiling", 9899, 1e-3) == (False, False), "on time and not complete"
-    assert verdict("ceiling", 10000, None) == (True, False), "a ceiling run with no count of its lateness"
-    assert verdict("accuracy", 10000, None) == (True, True) and verdict("accuracy", 9899, None) == (False, False)
-    assert verdict("closed", 10000, None, rate=0) == (False, False), "a closed loop has no rate to hold"
+    assert verdict("ceiling", 9900, 20e-3) == (True, True, "held"), "99% of the plan, and the limit itself"
+    assert verdict("ceiling", 10000, 21e-3) == (True, False, "not-held"), "complete and late"
+    assert verdict("ceiling", 9899, 1e-3) == (False, False, "short"), "on time and not complete"
+    assert verdict("ceiling", 9000, 0.5) == (False, False, "not-held"), "late and not complete"
+    assert verdict("ceiling", 10000, None) == (True, False, "not-held"), "a ceiling run with no count of its lateness"
+    assert verdict("ceiling", 9000, None) == (False, False, "not-held"), "no count, so no second run"
+    assert verdict("accuracy", 10000, None) == (True, True, "held") and verdict("accuracy", 9899, None) == (False, False, "not-held")
+    assert verdict("closed", 10000, None, rate=0) == (False, False, "not-held"), "a closed loop has no rate to hold"
 
 
 def test_wired():
@@ -324,7 +348,11 @@ def test_wired():
     assert '[ -z "$kept" ] || python3 "$here/arrivals.py" "$dir" --rate "$rate" --skip "$skip" 2>' in compare, "accuracy's lateness"
     assert ('[ -z "$kept" ] || python3 "$here/arrivals.py" "$dir" --rate "$rate" \\\n'
             '    --skip "$(python3 "$here/tool_output.py" skip "$dir")" 2>') in compare, "ceiling's lateness"
-    ceiling = compare[compare.index("run_ceiling() {") :]
+    again = ('  ceiling_run "$@"\n  [ "$verdict" = short ] || return 0\n  dir="$out/runs/$measure-$tool-$rate-none-r$round"\n'
+             '  python3 "$here/tool_output.py" short "$dir"\n  mv "$dir" "$out/runs/short-$tool-$rate-none-r$round"\n'
+             '  ceiling_run "$@"\n  [ "$verdict" = held ] || verdict=not-held\n}')
+    assert again in compare, "a short run stays as the measure `short`, and its rate runs once more and no more"
+    ceiling = compare[compare.index("ceiling_run() {") :]
     steps = ['python3 "$here/arrivals.py"', 'python3 "$here/tool_output.py" result "$dir"', 'verdict="$(python3 "$here/tool_output.py" verdict "$dir")"']
     assert [ceiling.index(step) for step in steps] == sorted(ceiling.index(step) for step in steps), "the verdict reads the lateness"
     with open(os.path.join(here, "tool_output.py")) as file:

@@ -16,7 +16,8 @@ Commands:
 
     tool_output.py result <run-dir>    writes <run-dir>/result.json and prints one line
     tool_output.py skip <run-dir>      prints the requests the tool sent before its plan
-    tool_output.py verdict <run-dir>   prints `held` or `not-held` for the rate of the run
+    tool_output.py verdict <run-dir>   prints `held`, `short` or `not-held` for the rate of the run
+    tool_output.py short <run-dir>     gives the run the measure `short`, which no ladder reads
 
 It needs python3 alone.
 """
@@ -267,17 +268,33 @@ def skip_count(run_dir):
         return 0
 
 
+def verdict_of(record):
+    """`held`, or `short` for a ceiling run that is on time and not complete, or `not-held`."""
+    return "held" if record.get("held") else "short" if arrivals.short_run(record) else "not-held"
+
+
+def set_aside(run_dir):
+    """Gives a run the measure `short`, which no ladder reads."""
+    for name in ("run.json", "result.json"):
+        values = dict(read_json(os.path.join(run_dir, name)), measure="short")
+        with open(os.path.join(run_dir, name), "w") as file:
+            json.dump(values, file, indent=1)
+            file.write("\n")
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("result", "skip", "verdict"):
-        print("usage: tool_output.py result|skip|verdict <run-dir>", file=sys.stderr)
+    if len(sys.argv) != 3 or sys.argv[1] not in ("result", "skip", "verdict", "short"):
+        print("usage: tool_output.py result|skip|verdict|short <run-dir>", file=sys.stderr)
         return 2
     command, run_dir = sys.argv[1], sys.argv[2]
     if command == "skip":
         print(skip_count(run_dir))
         return 0
     if command == "verdict":
-        record = read_json(os.path.join(run_dir, "result.json"))
-        print("held" if record.get("held") else "not-held")
+        print(verdict_of(read_json(os.path.join(run_dir, "result.json"))))
+        return 0
+    if command == "short":
+        set_aside(run_dir)
         return 0
     record = build_record(run_dir)
     with open(os.path.join(run_dir, "result.json"), "w") as file:

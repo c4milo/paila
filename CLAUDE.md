@@ -169,6 +169,8 @@ Change this section when a step adds or renames a command.
   connection, and `python3 bench/compare/arrivals.py <run-dir> --rate <rate>` gives how late each
   request reached a run's servers. `compare.sh` runs both. A ceiling run holds its rate only
   when it is complete and its p99 lateness there is `LATE_MOST` at most, 20 ms by decision 35.
+  A ceiling run that is on time and not complete stays as the measure `short`, and its rate runs
+  once more.
   `python3 bench/compare/arrivals.py --test` checks the script and the rule, and `zig build
   test-arrivals` runs it.
 - Ceiling: `bench/ceiling_ladder.sh <out-dir>` starts a `stall_server` on each core of

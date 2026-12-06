@@ -215,6 +215,25 @@ def test_late_rate():
     assert "‡ Its first rate not held was complete, and more than 20 ms late." in lines[4], lines[4]
 
 
+def test_short_run():
+    """A run that was on time and not complete stays as the measure `short`. No ladder reads it,
+    the report and the rate chart name it, and a second such run has a note."""
+    records = ceiling_records("0,1,2", 1.2, "3")
+    plain = drawn(accuracy_records() + records)
+    short = record("short", "oha", 10000, held=False, complete=False, reachedRate=9000.0, toolCores="3", serverCores="0,1,2")
+    charts = drawn(accuracy_records() + records + [short])
+    assert texts(charts["rate"], "val") == texts(plain["rate"], "val") and texts(charts["cpu"], "val") == texts(plain["cpu"], "val")
+    line = "oha ran a rate once more: a run on time and not complete sent for a part of its seconds."
+    assert line in texts(charts["rate"], "sub") and line not in texts(plain["rate"], "sub"), texts(charts["rate"], "sub")
+    data = {"records": records + [short], "settings": {}}
+    section, without = report.ceiling_section(data), report.ceiling_section({"records": records, "settings": {}})
+    assert "- oha at 10,000 req/s in round 1: it completed 90.0% of its plan." in section, section
+    assert "ran once more:" not in "\n".join(without) and section[: len(without)] == without, "the table does not read the short run"
+    oha = [item for item in records if item["tool"] == "oha"]
+    oha[-1].update(wirePlanKey="fromPlan", arrivals={"lateness": {"p99": 2e-3, "max": 3e-3}})
+    assert report.ceiling_row("oha", oha)[-1] == "on time, so it sent for a part of its seconds", report.ceiling_row("oha", oha)
+
+
 def ladder_records(rates_by_round, reached=None, rates=()):
     """A ceiling in which paila holds each rate, and oha holds the rates of each round's tuple.
     `reached` gives the rate that oha reaches at its first rate not held, for each round."""
@@ -357,7 +376,7 @@ def test_published():
 
 def run():
     for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_long_runner, test_rate_order, test_two_servers,
-                 test_late_rate, test_ladder, test_median_round, test_parts, test_refused, test_source, test_published):
+                 test_late_rate, test_short_run, test_ladder, test_median_round, test_parts, test_refused, test_source, test_published):
         test()
     print("chart.py: ok")
     return 0

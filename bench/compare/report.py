@@ -13,6 +13,7 @@ It needs python3 alone.
 
 import glob
 import json
+import math
 import os
 import statistics
 import sys
@@ -263,22 +264,31 @@ def ladders(records):
     return [ladder_of_round(round_records) for _, round_records in sorted(by_round.items())]
 
 
+def median_round(records):
+    """The median round: (rate held, first record not held). It has the low median of the highest
+    rates held, and among the rounds with that rate, the low median of the rates reached after it.
+    A round that held each rate of the ladder has no record not held, and counts as the highest."""
+    rounds = sorted(ladders(records), key=lambda ladder: ladder[0] or 0)
+    held = rounds[(len(rounds) - 1) // 2][0]
+    same = [ladder for ladder in rounds if ladder[0] == held]
+    same.sort(key=lambda ladder: math.inf if ladder[1] is None else ladder[1].get("reachedRate") or 0)
+    return same[(len(same) - 1) // 2]
+
+
 def held_median(records):
     """The low median of the rounds' highest rates held, with 0 for a round that held no rate."""
-    rate = statistics.median_low([ladder[0] or 0 for ladder in ladders(records)] or [0])
-    return rate or None
+    return (median_round(records)[0] if records else None) or None
 
 
 def ceiling_row(tool, records):
-    ladders_of_tool = ladders(records)
-    held = [ladder[0] for ladder in ladders_of_tool]
-    failed = [ladder[1] for ladder in ladders_of_tool if ladder[1] is not None]
+    """A tool's row: the median round's rate held and its first rate not held, as in the rate chart."""
+    held = [ladder[0] for ladder in ladders(records)]
     held_cell = format_count(rate) if (rate := held_median(records)) else "none"
     if len(held) > 1:
         held_cell += " (rounds: " + ", ".join(format_count(value) if value else "none" for value in held) + ")"
-    if not failed:
+    first = median_round(records)[1]
+    if first is None:
         return [tool, held_cell, "none: the ladder's top was held", "-", "-", "-", ""]
-    first = failed[0]
     reached = f"{format_count(first.get('reachedRate'))} ({(first.get('reachedRate') or 0) / first['rate']:.1%})"
     full = "the server's core was full" if server_cores(first) == 1 else "the servers' cores were full"
     notes = [full] if server_full(first) else []
@@ -287,17 +297,8 @@ def ceiling_row(tool, records):
     if arrivals.short_run(first):
         notes.append("on time, so it sent for a part of its seconds")
     note = first.get("error") or "; ".join(notes)
-    tool_busy = first.get("toolShare")
-    server_busy = first.get("serverCoresBusy")
-    return [
-        tool,
-        held_cell,
-        format_count(first["rate"]),
-        reached,
-        "-" if tool_busy is None else f"{tool_busy:.2f}",
-        "-" if server_busy is None else f"{server_busy:.2f}",
-        note,
-    ]
+    busy = ["-" if first.get(name) is None else f"{first[name]:.2f}" for name in ("toolShare", "serverCoresBusy")]
+    return [tool, held_cell, format_count(first["rate"]), reached] + busy + [note]
 
 
 def ceiling_section(data):
@@ -307,13 +308,13 @@ def ceiling_section(data):
         "## The highest rate held",
         "",
         f"Each tool runs the rates {rate_list(settings.get('CEILING_RATES', ''))} req/s, from the lowest.",
-        "A rate is held when the tool completes 99% of the requests it offers, in the run's seconds or in its own",
-        f"time if that is longer. The p99 of its requests must also reach the servers {format_time(arrivals.LATE_MOST)} late at most.",
-        "A round stops raising a tool's rate at the first rate it does not complete, and a tool's rate held",
-        "is the highest that was complete and on time. A run that is on time and not complete sent for a",
-        "part of its seconds, and its rate runs once more.",
-        "The columns after the second describe that first rate. Each tool's cores busy is its CPU time",
-        "over its wall time and its cores, and the servers' is their CPU time over the tool's wall time.",
+        "A rate is held when the tool completes 99% of the requests it offers, in the run's seconds or in its own time",
+        f"if that is longer, and the p99 of its requests reaches the servers {format_time(arrivals.LATE_MOST)} late at most. A round stops",
+        "raising a tool's rate at the first rate it does not complete. The tool's rate held is the highest that was",
+        "complete and on time. A run that is on time and not complete sent for a part of its seconds, and its rate",
+        "runs once more. The columns after the second describe the median round's first rate not held, as the rate",
+        "chart does. Each tool's cores busy is its CPU time over its wall time and its cores, and the servers' is their",
+        "CPU time over the tool's wall time.",
         "",
     ]
     if not groups:

@@ -108,7 +108,8 @@ is due at the loop's first pass, and its stop instant does not move. A run of 10
 The ladder does not stop when a tool's cores read full. A paila worker reads busy from 5,000
 req/s, by decision 28, while it keeps its rate far above that
 ([docs/performance.md](../../docs/performance.md), "Pitfalls"). The report gives each tool's share
-of its cores at the first rate that it does not hold.
+of its cores at the first rate that it does not hold, in the median round, as the rate chart
+reads it.
 
 One `stall_server` fills its core near 160,000 req/s over h11 (docs/performance.md,
 "Baselines"). So the ceiling runs one server on each core of `CEILING_SERVER_CORES`, all on one

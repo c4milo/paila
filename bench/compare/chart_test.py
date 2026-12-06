@@ -297,10 +297,14 @@ def test_ladder():
 def test_median_round():
     """Of three rounds that held the same rate, the median round is the one with the median reach."""
     ladder = (1000, 10000, 50000, 100000, 125000)
-    held, failed = chart.median_round(oha_held([ladder[:4]] * 3, [110000, 130000, 120000], ladder))
+    held, failed = report.median_round(oha_held([ladder[:4]] * 3, [110000, 130000, 120000], ladder))
     assert (held, failed["rate"], failed["reachedRate"]) == (100000, 125000, 120000.0), (held, failed)
-    held, failed = chart.median_round(oha_held([ladder[:4], ladder, ladder]))
+    held, failed = report.median_round(oha_held([ladder[:4], ladder, ladder]))
     assert (held, failed) == (125000, None), "two rounds of three held the ladder's top"
+    row = report.ceiling_row("oha", oha_held([ladder[:2], ladder[:4], ladder[:4]], [40000, 120000, 120000], ladder))
+    assert row[1:4] == ["100,000 (rounds: 10,000, 100,000, 100,000)", "125,000", "120,000 (96.0%)"], "the table reads the median round"
+    assert row[4:6] == ["0.50", "1.00"], "the tool's cores busy, then the servers'"
+    assert report.held_median([]) is None
 
 
 def test_parts():

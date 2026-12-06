@@ -258,17 +258,6 @@ def cpu_chart(data, version):
     return draw(title, lines, [f"{rate:,} req/s" for rate in rates], [("Cores busy", rows)], linear(cores), ticks)
 
 
-def median_round(records):
-    """The median round: (rate held, first record not held). It has the low median of the highest
-    rates held, and among the rounds with that rate, the low median of the rates reached after it.
-    A round that held each rate of the ladder has no record not held, and counts as the highest."""
-    rounds = sorted(report.ladders(records), key=lambda ladder: ladder[0] or 0)
-    held = rounds[(len(rounds) - 1) // 2][0]
-    same = [ladder for ladder in rounds if ladder[0] == held]
-    same.sort(key=lambda ladder: math.inf if ladder[1] is None else ladder[1].get("reachedRate") or 0)
-    return same[(len(same) - 1) // 2]
-
-
 def rate_chart(data, version):
     groups = report.group(data["records"], "ceiling")
     by_tool = {}
@@ -299,7 +288,7 @@ def rate_chart(data, version):
         lines.insert(2, f"A share is of wrk's rate in the same run. {'wrk has a closed loop, and it filled the servers: their limit.' if full else own}")
     rows, values = [], [1.0 if closed else 0.0]
     for tool in tools_in_order(groups):
-        held, failed = median_round(by_tool[tool])
+        held, failed = report.median_round(by_tool[tool])
         held = held or 0
         name = f"{report.format_count(held)} req/s" if held else "none"
         if closed and held:

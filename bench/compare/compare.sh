@@ -6,9 +6,9 @@
 # - accuracy: each open-loop tool at each rate of RATES, with each server stall of STALLS, while
 #   tcpdump captures the loopback. pcap_latency.py gives the wire's latency of each request.
 # - ceiling: each open-loop tool at each rate of CEILING_RATES with no capture, from the lowest,
-#   until it does not hold a rate: it completes under 99% of what it offers, or its requests reach
-#   the servers late (arrivals.py). A run that is on time and not complete runs once more. The CPU
-#   time a request comes from these runs.
+#   until it completes under 99% of what it offers. A rate is held when the tool completes it and
+#   its requests reach the servers on time (arrivals.py). A run that is on time and not complete
+#   runs once more. The CPU time a request comes from these runs.
 #   wrk, a closed loop, runs once a round at full speed beside them.
 #
 #   bench/compare/compare.sh <out-dir>
@@ -343,7 +343,8 @@ run_accuracy() {
   drop_raw "$dir"
 }
 
-# Runs a tool at one rate with no capture, and sets `verdict` to `held`, `short` or `not-held`.
+# Runs a tool at one rate with no capture, and sets `verdict` to `held`, `late`, `short` or
+# `not-held`.
 ceiling_run() {
   local tool="$1" rate="$2" round="$3" measure="${4:-ceiling}" dir before steal kept=""
   verdict=not-held
@@ -365,9 +366,9 @@ ceiling_run() {
   verdict="$(python3 "$here/tool_output.py" verdict "$dir")"
 }
 
-# Runs a tool at one rate of the ceiling, and sets `verdict` to `held` or `not-held`. A run that is
-# on time and not complete sent for a part of its seconds, as wrk2 does when its loop waits 1 s at
-# its start. Such a run stays as the measure `short`, and the rate runs once more.
+# Runs a tool at one rate of the ceiling, and sets `verdict` to `held`, `late` or `not-held`. A run
+# that is on time and not complete sent for a part of its seconds, as wrk2 does when its loop waits
+# 1 s at its start. Such a run stays as the measure `short`, and the rate runs once more.
 run_ceiling() {
   local tool="$1" rate="$2" round="$3" measure="${4:-ceiling}" dir
   ceiling_run "$@"
@@ -376,7 +377,7 @@ run_ceiling() {
   python3 "$here/tool_output.py" short "$dir"
   mv "$dir" "$out/runs/short-$tool-$rate-none-r$round"
   ceiling_run "$@"
-  [ "$verdict" = held ] || verdict=not-held
+  [ "$verdict" != short ] || verdict=not-held
 }
 
 # Prints the open-loop tools that are present, from the round's own first tool.
@@ -408,7 +409,8 @@ ceiling_round() {
     local next=()
     for tool in "${active[@]}"; do
       run_ceiling "$tool" "$rate" "$round"
-      [ "$verdict" = held ] && next+=("$tool")
+      # A late run is complete, and a tool's lateness need not rise with its rate.
+      case "$verdict" in held | late) next+=("$tool") ;; esac
     done
     active=("${next[@]+"${next[@]}"}")
   done

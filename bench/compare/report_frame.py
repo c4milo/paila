@@ -1,8 +1,11 @@
 """report_frame.py: the sections of report.py's report that hold no measure: the machine and the
-layout, the versions, what the run left out, and the limits of the report.
+layout, the versions, what the run left out, and the limits of the report. It also holds the lists
+of the ceiling's runs that ran once more, and of its late runs below a rate held.
 
 It needs python3 alone.
 """
+
+import arrivals
 
 LAYOUT_SETTINGS = ("SERVER_CORES", "CAPTURE_CORE", "TOOL_CORES", "RUN_SECONDS", "CONNECTIONS", "ROUNDS")
 
@@ -36,6 +39,25 @@ def short_lines(records, format_count):
         share = (record.get("reachedRate") or 0) / record["rate"]
         lines.append(f"- {record['tool']} at {format_count(record['rate'])} req/s in round {record['round']}: it completed"
                      f" {share:.1%} of its plan.")
+    return lines + [""]
+
+
+def late_lines(records, format_count, format_time):
+    """The ceiling runs that were complete and late, below a rate that the same round held."""
+    rounds = {}
+    for record in records:
+        if record["measure"] == "ceiling":
+            rounds.setdefault((record["tool"], record["round"]), []).append(record)
+    late = []
+    for runs in rounds.values():
+        top = max((record["rate"] for record in runs if record.get("held")), default=0)
+        late += [record for record in runs if arrivals.late_run(record) and record["rate"] < top]
+    if not late:
+        return []
+    lines = ["These runs were complete and late, below a rate that the same round held:", ""]
+    for record in sorted(late, key=lambda record: (record["tool"], record["round"], record["rate"])):
+        lines.append(f"- {record['tool']} at {format_count(record['rate'])} req/s in round {record['round']}: its p99 was"
+                     f" {format_time(arrivals.late(record, 'p99'))} late.")
     return lines + [""]
 
 

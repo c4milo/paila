@@ -31,6 +31,7 @@ import argparse
 import array
 import glob
 import json
+import math
 import os
 import statistics
 import struct
@@ -129,6 +130,12 @@ def short_run(record):
     return record["measure"] == "ceiling" and not record.get("complete") and on_time(record)
 
 
+def late_run(record):
+    """Whether a ceiling run was complete and late. The ladder goes on past such a run."""
+    p99 = late(record, "p99")
+    return record["measure"] == "ceiling" and bool(record.get("complete")) and p99 is not None and p99 > LATE_MOST
+
+
 def late_note(record, format_time):
     """Why a run that completed its rate did not hold it, for the report's notes."""
     p99 = late(record, "p99")
@@ -157,19 +164,14 @@ def calibration_rows(records):
 
 def held_under(records, limit):
     """The low median of the rounds' highest rate that a tool held with a p99 late of `limit` at
-    most at the servers, or None. A round stops at its first rate that is not held or is later."""
+    most at the servers, or None. A late rate below it does not count, as in the ladder."""
     by_round = {}
     for record in records:
         by_round.setdefault(record["round"], []).append(record)
     rates = []
     for _, runs in sorted(by_round.items()):
-        held = 0
-        for record in sorted(runs, key=lambda record: record["rate"]):
-            p99 = late(record, "p99")
-            if not record.get("held") or p99 is None or p99 > limit:
-                break
-            held = record["rate"]
-        rates.append(held)
+        under = [record["rate"] for record in runs if record.get("held") and (late(record, "p99") or math.inf) <= limit]
+        rates.append(max(under, default=0))
     return statistics.median_low(rates or [0]) or None
 
 
@@ -267,8 +269,9 @@ def test_rows():
               for round_number, values in late_of.items() for rate, p99 in zip((1000, 2000, 3000), values, strict=True)]
     assert [held_under(ladder, limit) for limit in (1e-3, 10e-3, 100e-3)] == [2000, 2000, 3000], "the low median of the rounds"
     assert held_under(ladder, 0.5e-3) == 2000 and held_under(ladder, 0.4e-3) is None, "the limit itself is held"
-    # A rate past one that was too late does not count, even when it is on time.
-    assert held_under([run_record("ceiling", 1000, 1, 5e-3), run_record("ceiling", 2000, 1, 0.1e-3)], 1e-3) is None
+    # A rate past one that was too late counts: a tool's lateness need not rise with its rate.
+    assert held_under([run_record("ceiling", 1000, 1, 5e-3), run_record("ceiling", 2000, 1, 0.1e-3)], 1e-3) == 2000
+    assert held_under([run_record("ceiling", 1000, 1, 0.1e-3), run_record("ceiling", 2000, 1, 5e-3)], 1e-3) == 1000
     assert held_under([run_record("ceiling", 1000, 1, None)], 1e-3) is None, "a run with no count is not held"
     # A rate that the tool did not hold does not count, even when it is on time.
     assert held_under([run_record("ceiling", 1000, 1, 0.1e-3), run_record("ceiling", 2000, 1, 0.1e-3, held=False)], 1e-3) == 1000
@@ -293,6 +296,10 @@ def test_rule():
     assert short_run(short) and not short_run(dict(short, complete=True)) and not short_run(dict(short, measure="accuracy"))
     assert not short_run(dict(run_record("ceiling", 1000, 1, 0.5), complete=False)), "late, so the tool fell behind"
     assert not short_run(dict(run_record("ceiling", 1000, 1, None), complete=False)), "no count, so no second run"
+    complete = dict(run_record("ceiling", 1000, 1, LATE_MOST * 1.01), complete=True)
+    assert late_run(complete) and not late_run(dict(complete, complete=False)) and not late_run(dict(complete, measure="accuracy"))
+    assert not late_run(dict(run_record("ceiling", 1000, 1, LATE_MOST), complete=True)), "the limit itself is on time"
+    assert not late_run(dict(run_record("ceiling", 1000, 1, None), complete=True)), "no count, so the ladder stops"
 
     def show(seconds):
         return f"{seconds * 1e3:g} ms"
@@ -326,7 +333,7 @@ def test_verdict():
             return record["complete"], record["held"], name
 
     assert verdict("ceiling", 9900, 20e-3) == (True, True, "held"), "99% of the plan, and the limit itself"
-    assert verdict("ceiling", 10000, 21e-3) == (True, False, "not-held"), "complete and late"
+    assert verdict("ceiling", 10000, 21e-3) == (True, False, "late"), "complete and late: the ladder goes on"
     assert verdict("ceiling", 9899, 1e-3) == (False, False, "short"), "on time and not complete"
     assert verdict("ceiling", 9000, 0.5) == (False, False, "not-held"), "late and not complete"
     assert verdict("ceiling", 10000, None) == (True, False, "not-held"), "a ceiling run with no count of its lateness"
@@ -350,8 +357,9 @@ def test_wired():
             '    --skip "$(python3 "$here/tool_output.py" skip "$dir")" 2>') in compare, "ceiling's lateness"
     again = ('  ceiling_run "$@"\n  [ "$verdict" = short ] || return 0\n  dir="$out/runs/$measure-$tool-$rate-none-r$round"\n'
              '  python3 "$here/tool_output.py" short "$dir"\n  mv "$dir" "$out/runs/short-$tool-$rate-none-r$round"\n'
-             '  ceiling_run "$@"\n  [ "$verdict" = held ] || verdict=not-held\n}')
+             '  ceiling_run "$@"\n  [ "$verdict" != short ] || verdict=not-held\n}')
     assert again in compare, "a short run stays as the measure `short`, and its rate runs once more and no more"
+    assert '      case "$verdict" in held | late) next+=("$tool") ;; esac\n' in compare, "the ladder goes on past a late run"
     ceiling = compare[compare.index("ceiling_run() {") :]
     steps = ['python3 "$here/arrivals.py"', 'python3 "$here/tool_output.py" result "$dir"', 'verdict="$(python3 "$here/tool_output.py" verdict "$dir")"']
     assert [ceiling.index(step) for step in steps] == sorted(ceiling.index(step) for step in steps), "the verdict reads the lateness"

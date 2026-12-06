@@ -1459,3 +1459,30 @@ Rejected:
   is not wrk2's rate.
 - **Completions over the time from the first arrival to the last.** That rule needs one more
   limit, the least share of a run that a tool must send for.
+
+Amended on 2026-12-06, on the owner's decision after Compare run 47588278068. On the Neoverse N2,
+h2load's p99 was 24.1 ms late at 1,000 req/s in round 3, and 20.0 ms at 2,000 in round 2. In round
+1 it held each rate to 90,000 req/s, with a p99 of 10.3 ms there. The ladder stopped each round at
+its first late rate, so the published chart gave h2load 1,000 req/s, the median of 90,000, 1,000
+and none.
+
+In the three runs since the arrivals came, h2load ran 1,000 and 2,000 req/s 36 times in the
+ceiling. Its p99 was 1 to 3 ms in 33 of them, and 4.9 to 24.1 ms in three, each in those two rounds
+on the N2. No other tool was late at those rates in those rounds. A local run in a container gave
+h2load a p99 of 11 to 14 ms at 1,000 req/s. There each of its sends came 22 to 49 ms after the one
+before, in place of 32 ms: its rate timer was that uneven. So a tool's lateness need not rise with
+its rate.
+
+A round now stops at the first rate that a tool does not complete. A run that is complete and
+late does not end the ladder. A tool's rate held in a round is the highest rate that was complete
+and on time, and the first rate not held is the first above it. The columns of 1 ms and 10 ms take
+the same rule. The report lists each late run below a rate that the same round held.
+
+oha and wrk2 run 1 to 3 more rates a round, past their first late rate. That adds about 15 minutes
+to each runner's job.
+
+Rejected:
+
+- **A late run runs once more.** A second late run at a low rate still ends the round.
+- **The rule as it was.** The chart then gave a tool's rate from its timer at a low rate, and not
+  from its limit.

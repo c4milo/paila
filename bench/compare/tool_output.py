@@ -16,7 +16,7 @@ Commands:
 
     tool_output.py result <run-dir>    writes <run-dir>/result.json and prints one line
     tool_output.py skip <run-dir>      prints the requests the tool sent before its plan
-    tool_output.py verdict <run-dir>   prints `held`, `short` or `not-held` for the rate of the run
+    tool_output.py verdict <run-dir>   prints `held`, `late`, `short` or `not-held` for the run's rate
     tool_output.py short <run-dir>     gives the run the measure `short`, which no ladder reads
 
 It needs python3 alone.
@@ -269,8 +269,11 @@ def skip_count(run_dir):
 
 
 def verdict_of(record):
-    """`held`, or `short` for a ceiling run that is on time and not complete, or `not-held`."""
-    return "held" if record.get("held") else "short" if arrivals.short_run(record) else "not-held"
+    """`held`, or for a ceiling run `late` when it is complete and late and `short` when it is on
+    time and not complete, or `not-held`."""
+    if record.get("held"):
+        return "held"
+    return "late" if arrivals.late_run(record) else "short" if arrivals.short_run(record) else "not-held"
 
 
 def set_aside(run_dir):

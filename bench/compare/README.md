@@ -91,7 +91,13 @@ Each open-loop tool runs each rate of `CEILING_RATES`, from the lowest. A rate i
 conditions. The tool completes 99% of the requests that it offers, in the run's seconds or in its
 own time if that is longer. Also, the p99 of its requests reaches the servers 20 ms late at most
 ("How late each tool sends, at the servers"). A tool that sends late and ends late so reaches a
-lower rate. A round stops raising a tool's rate at the first rate that it does not hold.
+lower rate. A round stops raising a tool's rate at the first rate that it does not complete. The
+tool's rate held in that round is the highest rate that was complete and on time.
+
+A round goes on past a run that was complete and late, since a tool's lateness need not rise with
+its rate. h2load's p99 was 20 to 24 ms late at 1,000 and 2,000 req/s in two rounds of one run, and
+10.3 ms at 90,000 in the third. In its 33 other runs at those rates, its p99 was 1 to 3 ms. The
+report lists each late run below a rate that the same round held.
 
 A run that is on time and not complete sent for a part of its seconds, and did not fall behind.
 `compare.sh` keeps such a run as the measure `short`, which no ladder reads, and runs its rate

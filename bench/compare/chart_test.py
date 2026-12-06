@@ -234,6 +234,28 @@ def test_short_run():
     assert report.ceiling_row("oha", oha)[-1] == "on time, so it sent for a part of its seconds", report.ceiling_row("oha", oha)
 
 
+def test_late_below():
+    """A late rate below a rate that the same round held does not end the ladder. The rate held is
+    the highest that was complete and on time, and the report lists the late run."""
+    records = ceiling_records("0,1,2", 1.2, "3")
+    oha = [item for item in records if item["tool"] == "oha"]
+    late = {"lateness": {"p99": 0.0241, "max": 0.03}, "connectionLateness": {"p99": 9.0, "max": 9.0}}
+    oha[0].update(held=False, complete=True, wirePlanKey="fromPlan", arrivals=late)
+    assert report.ladder_of_round(oha) == (10000, oha[2]), "the first rate not held above the rate held"
+    assert report.ceiling_row("oha", oha)[1:3] == ["10,000", "50,000"], report.ceiling_row("oha", oha)
+    assert texts(drawn(accuracy_records() + records)["rate"], "val")[1] == "10% · 10,000 req/s", "the late run at 1,000 sets no mark"
+    # In round 2, oha was late at 1,000 req/s and held no rate, so that run is no late run below a rate held.
+    second = dict(oha[0], round=2)
+    lines = "\n".join(report.ceiling_section({"records": records + [second], "settings": {}}))
+    assert "These runs were complete and late, below a rate that the same round held:" in lines, lines
+    assert "- oha at 1,000 req/s in round 1: its p99 was 24.1 ms late." in lines and "in round 2" not in lines, lines
+    oha[1].update(held=False, complete=True, wirePlanKey="fromPlan", arrivals=late)
+    assert report.ladder_of_round(oha) == (None, oha[0]), "a round that held no rate: its first rate not held"
+    assert "complete and late, below" not in "\n".join(report.ceiling_section({"records": records, "settings": {}}))
+    oha[0].update(held=True)
+    assert report.ladder_of_round(oha) == (1000, oha[1]), "a late rate above the rate held is the first not held"
+
+
 def ladder_records(rates_by_round, reached=None, rates=()):
     """A ceiling in which paila holds each rate, and oha holds the rates of each round's tuple.
     `reached` gives the rate that oha reaches at its first rate not held, for each round."""
@@ -376,7 +398,8 @@ def test_published():
 
 def run():
     for test in (test_charts, test_no_closed_loop, test_one_core, test_shared_core, test_long_runner, test_rate_order, test_two_servers,
-                 test_late_rate, test_short_run, test_ladder, test_median_round, test_parts, test_refused, test_source, test_published):
+                 test_late_rate, test_short_run, test_late_below, test_ladder, test_median_round, test_parts, test_refused, test_source,
+                 test_published):
         test()
     print("chart.py: ok")
     return 0

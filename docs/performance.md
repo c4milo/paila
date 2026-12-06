@@ -49,6 +49,12 @@ Over h11 with one request on a connection, at 1,000 req/s on epoll, the worker's
 | `memset`, in colibri's client | 2,540 | 6% |
 | paila's own code | 4,300 | 10% |
 
+This count is from colibri v0.25.0, and no count on the container has followed it. colibri v0.26.4
+cut the worker's count at 1,000 req/s from 35,009 to 25,558 instructions a request, over 32
+connections ([colibri v0.26.4](https://github.com/c4milo/colibri/releases/tag/v0.26.4)). That count
+is from a Linux arm64 container on an Apple M1 Pro. So it orders the two releases, and it replaces
+no row.
+
 - A request takes four turns of its client and two events, a send and a receive. A turn takes
   about 7,000 instructions. colibri's contract asks for each turn (its decision 159).
 - At 20,000 req/s a request also takes four ticks, two of which block. On the container a

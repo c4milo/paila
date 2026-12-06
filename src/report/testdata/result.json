@@ -12,7 +12,7 @@
   "errorDistribution": { "closed": 1, "queue full": 1, "no response": 1 },
   "paila": {
     "version": "0.1.0",
-    "colibri": "0.26.3",
+    "colibri": "0.26.5",
     "backend": "io_uring",
     "protocol": "h2",
     "rate": 200,

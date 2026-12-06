@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 728" width="840" height="728" role="img" aria-labelledby="t d">
+<title id="t">The cores each load tool keeps busy</title>
+<desc id="d">The cores each load tool keeps busy. paila v0.3.2+19, commit f76c3ba. Cores busy: paila 0.21 0.99 0.99 0.99 0.99, h2load 0.01 0.05 0.08 0.31 0.62, k6 0.09 0.20 0.35, not held – –, oha 0.03 0.07 0.11 0.47 0.79, vegeta 0.04 0.10 0.19 1.00, not held –, wrk2 0.02 0.06 0.08 0.30 0.57</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --grid:#e4e3df; --q1:#84b9f3; --q2:#519ced; --q3:#2370cd; --q4:#1757ac; --q5:#0e3d7e; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --grid:#33332f; --q1:#1757ac; --q2:#257de0; --q3:#519ced; --q4:#9dc8f7; --q5:#cce3fd; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; } .sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 13px; font-weight: 600; } .row, .val, .legend, .tick { font-size: 11.5px; }
+.val, .tick { fill: var(--ink2); }
+</style>
+<rect width="840" height="728" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">The cores each load tool keeps busy</text>
+<text class="sub" x="24" y="56">paila v0.3.2+19, commit f76c3ba</text>
+<text class="sub" x="24" y="74">Each bar is a tool&#x27;s user and system time over its wall time: how much of its 1 core it keeps busy.</text>
+<text class="sub" x="24" y="92">Lower is better. paila polls before each send, so that its sends leave on time (decision 28).</text>
+<text class="sub" x="24" y="110">So from 5,000 req/s a worker, paila reads busy at each rate.</text>
+<text class="sub" x="24" y="128">The rates are those of the ceiling that are 1 or 5 times a power of ten. – The tool did not run that rate.</text>
+<text class="sub" x="24" y="146">Each run: 10 s over HTTP/1.1 on the loopback, on 32 connections with one request at a time. The tool has 1 core, the servers 3.</text>
+<text class="sub" x="24" y="164">A CPU of this runner is one thread of a core, and the tool shares a core with a server, which slows both.</text>
+<text class="sub" x="24" y="182">One run of compare.sh on ubuntu-24.04, Intel(R) Xeon(R) 6975P-C, 3 rounds.</text>
+<text class="sub" x="24" y="200">A shared runner: read the order of the tools, not a speed.</text>
+<rect x="24" y="216" width="12" height="12" rx="2" fill="var(--q1)"/>
+<text class="legend" x="42" y="226">1,000 req/s</text>
+<rect x="143" y="216" width="12" height="12" rx="2" fill="var(--q2)"/>
+<text class="legend" x="161" y="226">5,000 req/s</text>
+<rect x="262" y="216" width="12" height="12" rx="2" fill="var(--q3)"/>
+<text class="legend" x="280" y="226">10,000 req/s</text>
+<rect x="388" y="216" width="12" height="12" rx="2" fill="var(--q4)"/>
+<text class="legend" x="406" y="226">50,000 req/s</text>
+<rect x="514" y="216" width="12" height="12" rx="2" fill="var(--q5)"/>
+<text class="legend" x="532" y="226">100,000 req/s</text>
+<text class="panel" x="24" y="262">Cores busy</text>
+<line x1="160.0" y1="286" x2="160.0" y2="704" stroke="var(--grid)"/>
+<text class="tick" x="160.0" y="281" text-anchor="middle">0</text>
+<line x1="282.5" y1="286" x2="282.5" y2="704" stroke="var(--grid)"/>
+<text class="tick" x="282.5" y="281" text-anchor="middle">0.25</text>
+<line x1="405.0" y1="286" x2="405.0" y2="704" stroke="var(--grid)"/>
+<text class="tick" x="405.0" y="281" text-anchor="middle">0.5</text>
+<line x1="527.5" y1="286" x2="527.5" y2="704" stroke="var(--grid)"/>
+<text class="tick" x="527.5" y="281" text-anchor="middle">0.75</text>
+<line x1="650.0" y1="286" x2="650.0" y2="704" stroke="var(--grid)"/>
+<text class="tick" x="650.0" y="281" text-anchor="middle">1 core</text>
+<text class="row" x="150" y="325.0" text-anchor="end">paila</text>
+<path d="M160.0,292 H258.0 A4,4 0 0 1 262.0,296 V298 A4,4 0 0 1 258.0,302 H160.0 Z" fill="var(--q1)"/>
+<text class="val" x="268.0" y="301.0">0.21</text>
+<path d="M160.0,304 H639.8 A4,4 0 0 1 643.8,308 V310 A4,4 0 0 1 639.8,314 H160.0 Z" fill="var(--q2)"/>
+<text class="val" x="649.8" y="313.0">0.99</text>
+<path d="M160.0,316 H640.6 A4,4 0 0 1 644.6,320 V322 A4,4 0 0 1 640.6,326 H160.0 Z" fill="var(--q3)"/>
+<text class="val" x="650.6" y="325.0">0.99</text>
+<path d="M160.0,328 H640.6 A4,4 0 0 1 644.6,332 V334 A4,4 0 0 1 640.6,338 H160.0 Z" fill="var(--q4)"/>
+<text class="val" x="650.6" y="337.0">0.99</text>
+<path d="M160.0,340 H640.5 A4,4 0 0 1 644.5,344 V346 A4,4 0 0 1 640.5,350 H160.0 Z" fill="var(--q5)"/>
+<text class="val" x="650.5" y="349.0">0.99</text>
+<text class="row" x="150" y="395.0" text-anchor="end">h2load</text>
+<path d="M160.0,362 H162.1 A4,4 0 0 1 166.1,366 V368 A4,4 0 0 1 162.1,372 H160.0 Z" fill="var(--q1)"/>
+<text class="val" x="172.1" y="371.0">0.01</text>
+<path d="M160.0,374 H178.5 A4,4 0 0 1 182.5,378 V380 A4,4 0 0 1 178.5,384 H160.0 Z" fill="var(--q2)"/>
+<text class="val" x="188.5" y="383.0">0.05</text>
+<path d="M160.0,386 H193.0 A4,4 0 0 1 197.0,390 V392 A4,4 0 0 1 193.0,396 H160.0 Z" fill="var(--q3)"/>
+<text class="val" x="203.0" y="395.0">0.08</text>
+<path d="M160.0,398 H309.8 A4,4 0 0 1 313.8,402 V404 A4,4 0 0 1 309.8,408 H160.0 Z" fill="var(--q4)"/>
+<text class="val" x="319.8" y="407.0">0.31</text>
+<path d="M160.0,410 H459.8 A4,4 0 0 1 463.8,414 V416 A4,4 0 0 1 459.8,420 H160.0 Z" fill="var(--q5)"/>
+<text class="val" x="469.8" y="419.0">0.62</text>
+<text class="row" x="150" y="465.0" text-anchor="end">k6</text>
+<path d="M160.0,432 H198.7 A4,4 0 0 1 202.7,436 V438 A4,4 0 0 1 198.7,442 H160.0 Z" fill="var(--q1)"/>
+<text class="val" x="208.7" y="441.0">0.09</text>
+<path d="M160.0,444 H255.2 A4,4 0 0 1 259.2,448 V450 A4,4 0 0 1 255.2,454 H160.0 Z" fill="var(--q2)"/>
+<text class="val" x="265.2" y="453.0">0.20</text>
+<path d="M160.0,456 H328.1 A4,4 0 0 1 332.1,460 V462 A4,4 0 0 1 328.1,466 H160.0 Z" fill="var(--q3)"/>
+<text class="val" x="338.1" y="465.0">0.35, not held</text>
+<text class="val" x="164" y="477.0">–</text>
+<text class="val" x="164" y="489.0">–</text>
+<text class="row" x="150" y="535.0" text-anchor="end">oha</text>
+<path d="M160.0,502 H170.3 A4,4 0 0 1 174.3,506 V508 A4,4 0 0 1 170.3,512 H160.0 Z" fill="var(--q1)"/>
+<text class="val" x="180.3" y="511.0">0.03</text>
+<path d="M160.0,514 H189.7 A4,4 0 0 1 193.7,518 V520 A4,4 0 0 1 189.7,524 H160.0 Z" fill="var(--q2)"/>
+<text class="val" x="199.7" y="523.0">0.07</text>
+<path d="M160.0,526 H212.0 A4,4 0 0 1 216.0,530 V532 A4,4 0 0 1 212.0,536 H160.0 Z" fill="var(--q3)"/>
+<text class="val" x="222.0" y="535.0">0.11</text>
+<path d="M160.0,538 H388.7 A4,4 0 0 1 392.7,542 V544 A4,4 0 0 1 388.7,548 H160.0 Z" fill="var(--q4)"/>
+<text class="val" x="398.7" y="547.0">0.47</text>
+<path d="M160.0,550 H544.5 A4,4 0 0 1 548.5,554 V556 A4,4 0 0 1 544.5,560 H160.0 Z" fill="var(--q5)"/>
+<text class="val" x="554.5" y="559.0">0.79</text>
+<text class="row" x="150" y="605.0" text-anchor="end">vegeta</text>
+<path d="M160.0,572 H175.5 A4,4 0 0 1 179.5,576 V578 A4,4 0 0 1 175.5,582 H160.0 Z" fill="var(--q1)"/>
+<text class="val" x="185.5" y="581.0">0.04</text>
+<path d="M160.0,584 H206.8 A4,4 0 0 1 210.8,588 V590 A4,4 0 0 1 206.8,594 H160.0 Z" fill="var(--q2)"/>
+<text class="val" x="216.8" y="593.0">0.10</text>
+<path d="M160.0,596 H250.3 A4,4 0 0 1 254.3,600 V602 A4,4 0 0 1 250.3,606 H160.0 Z" fill="var(--q3)"/>
+<text class="val" x="260.3" y="605.0">0.19</text>
+<path d="M160.0,608 H644.9 A4,4 0 0 1 648.9,612 V614 A4,4 0 0 1 644.9,618 H160.0 Z" fill="var(--q4)"/>
+<text class="val" x="654.9" y="617.0">1.00, not held</text>
+<text class="val" x="164" y="629.0">–</text>
+<text class="row" x="150" y="675.0" text-anchor="end">wrk2</text>
+<path d="M160.0,642 H167.8 A4,4 0 0 1 171.8,646 V648 A4,4 0 0 1 167.8,652 H160.0 Z" fill="var(--q1)"/>
+<text class="val" x="177.8" y="651.0">0.02</text>
+<path d="M160.0,654 H185.2 A4,4 0 0 1 189.2,658 V660 A4,4 0 0 1 185.2,664 H160.0 Z" fill="var(--q2)"/>
+<text class="val" x="195.2" y="663.0">0.06</text>
+<path d="M160.0,666 H197.5 A4,4 0 0 1 201.5,670 V672 A4,4 0 0 1 197.5,676 H160.0 Z" fill="var(--q3)"/>
+<text class="val" x="207.5" y="675.0">0.08</text>
+<path d="M160.0,678 H300.8 A4,4 0 0 1 304.8,682 V684 A4,4 0 0 1 300.8,688 H160.0 Z" fill="var(--q4)"/>
+<text class="val" x="310.8" y="687.0">0.30</text>
+<path d="M160.0,690 H433.3 A4,4 0 0 1 437.3,694 V696 A4,4 0 0 1 433.3,700 H160.0 Z" fill="var(--q5)"/>
+<text class="val" x="443.3" y="699.0">0.57</text>
+</svg>

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 472" width="840" height="472" role="img" aria-labelledby="t d">
+<title id="t">The highest rate each load tool holds on 1 core</title>
+<desc id="d">The highest rate each load tool holds on 1 core. paila v0.3.2+19, commit f76c3ba. Highest rate held: wrk2 94% · 175,000 req/s, paila 80% · 150,000 req/s, h2load 80% · 150,000 req/s, oha 53% · 100,000 req/s ‡, vegeta 21% · 40,000 req/s, k6 3% · 5,000 req/s</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --grid:#e4e3df; --q1:#2a78d6; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --grid:#33332f; --q1:#3987e5; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; } .sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 13px; font-weight: 600; } .row, .val, .legend, .tick { font-size: 11.5px; }
+.val, .tick { fill: var(--ink2); }
+</style>
+<rect width="840" height="472" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">The highest rate each load tool holds on 1 core</text>
+<text class="sub" x="24" y="56">paila v0.3.2+19, commit f76c3ba</text>
+<text class="sub" x="24" y="74">A rate is held when the tool completes 99% of what it offers, and 99% of its requests reach the servers 20 ms late at most.</text>
+<text class="sub" x="24" y="92">A share is of wrk&#x27;s rate in the same run. wrk has the same core and a closed loop, so it keeps no plan.</text>
+<text class="sub" x="24" y="110">Each bar is the median round, and each dot one round. The light part runs to the rate reached at the first rate not held.</text>
+<text class="sub" x="24" y="128">Higher is better. ≥ The tool held the ladder&#x27;s top. ‡ Its first rate not held was complete, and more than 20 ms late.</text>
+<text class="sub" x="24" y="146">* Its first rate not held filled the servers&#x27; cores, so the servers set the limit.</text>
+<text class="sub" x="24" y="164">wrk2 ran a rate once more: a run on time and not complete sent for a part of its seconds.</text>
+<text class="sub" x="24" y="182">Each run: 10 s over HTTP/1.1 on the loopback, on 32 connections with one request at a time. The tool has 1 core, the servers 3.</text>
+<text class="sub" x="24" y="200">A CPU of this runner is one thread of a core, and the tool shares a core with a server, which slows both.</text>
+<text class="sub" x="24" y="218">One run of compare.sh on ubuntu-24.04, Intel(R) Xeon(R) 6975P-C, 3 rounds.</text>
+<text class="sub" x="24" y="236">A shared runner: read the order of the tools, not a speed.</text>
+<text class="panel" x="24" y="270">Highest rate held</text>
+<line x1="160.0" y1="294" x2="160.0" y2="448" stroke="var(--grid)"/>
+<text class="tick" x="160.0" y="289" text-anchor="middle">0%</text>
+<line x1="282.5" y1="294" x2="282.5" y2="448" stroke="var(--grid)"/>
+<text class="tick" x="282.5" y="289" text-anchor="middle">25%</text>
+<line x1="405.0" y1="294" x2="405.0" y2="448" stroke="var(--grid)"/>
+<text class="tick" x="405.0" y="289" text-anchor="middle">50%</text>
+<line x1="527.5" y1="294" x2="527.5" y2="448" stroke="var(--grid)"/>
+<text class="tick" x="527.5" y="289" text-anchor="middle">75%</text>
+<line x1="650.0" y1="294" x2="650.0" y2="448" stroke="var(--grid)"/>
+<text class="tick" x="650.0" y="289" text-anchor="middle">100%</text>
+<text class="row" x="150" y="311.0" text-anchor="end">wrk2</text>
+<rect x="160.0" y="300" width="458.3" height="14" fill="var(--q1)"/>
+<path d="M620.3,300 H632.0 A4,4 0 0 1 636.0,304 V310 A4,4 0 0 1 632.0,314 H620.3 Z" fill="var(--q1)" opacity="0.35"/>
+<circle cx="618.3" cy="307.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="618.3" cy="307.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="618.3" cy="307.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<text class="val" x="642.0" y="311.0">94% · 175,000 req/s</text>
+<text class="row" x="150" y="337.0" text-anchor="end">paila</text>
+<rect x="160.0" y="326" width="392.8" height="14" fill="var(--q1)"/>
+<path d="M554.8,326 H598.4 A4,4 0 0 1 602.4,330 V336 A4,4 0 0 1 598.4,340 H554.8 Z" fill="var(--q1)" opacity="0.35"/>
+<circle cx="552.8" cy="333.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="552.8" cy="333.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="552.8" cy="333.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<text class="val" x="608.4" y="337.0">80% · 150,000 req/s</text>
+<text class="row" x="150" y="363.0" text-anchor="end">h2load</text>
+<rect x="160.0" y="352" width="392.8" height="14" fill="var(--q1)"/>
+<path d="M554.8,352 H577.6 A4,4 0 0 1 581.6,356 V362 A4,4 0 0 1 577.6,366 H554.8 Z" fill="var(--q1)" opacity="0.35"/>
+<circle cx="552.8" cy="359.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="552.8" cy="359.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="552.8" cy="359.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<text class="val" x="587.6" y="363.0">80% · 150,000 req/s</text>
+<text class="row" x="150" y="389.0" text-anchor="end">oha</text>
+<rect x="160.0" y="378" width="261.9" height="14" fill="var(--q1)"/>
+<path d="M423.9,378 H444.0 A4,4 0 0 1 448.0,382 V388 A4,4 0 0 1 444.0,392 H423.9 Z" fill="var(--q1)" opacity="0.35"/>
+<circle cx="421.9" cy="385.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="421.9" cy="385.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="421.9" cy="385.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<text class="val" x="454.0" y="389.0">53% · 100,000 req/s ‡</text>
+<text class="row" x="150" y="415.0" text-anchor="end">vegeta</text>
+<path d="M160.0,404 H260.8 A4,4 0 0 1 264.8,408 V414 A4,4 0 0 1 260.8,418 H160.0 Z" fill="var(--q1)"/>
+<circle cx="264.8" cy="411.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="264.8" cy="411.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="264.8" cy="411.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<text class="val" x="274.8" y="415.0">21% · 40,000 req/s</text>
+<text class="row" x="150" y="441.0" text-anchor="end">k6</text>
+<rect x="160.0" y="430" width="13.1" height="14" fill="var(--q1)"/>
+<path d="M175.1,430 H181.5 A4,4 0 0 1 185.5,434 V440 A4,4 0 0 1 181.5,444 H175.1 Z" fill="var(--q1)" opacity="0.35"/>
+<circle cx="173.1" cy="437.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="173.1" cy="437.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<circle cx="173.1" cy="437.0" r="4" fill="var(--q1)" stroke="var(--surface)" stroke-width="2"/>
+<text class="val" x="191.5" y="441.0">3% · 5,000 req/s</text>
+</svg>

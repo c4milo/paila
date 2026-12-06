@@ -1,0 +1,147 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 874" width="840" height="874" role="img" aria-labelledby="t d">
+<title id="t">What each load tool reports when the server stalls, against the wire</title>
+<desc id="d">What each load tool reports when the server stalls, against the wire. paila v0.3.2+19, commit f76c3ba. The p99, with a stall of 50 ms every 1,000 ms: paila 1× 1× 1×, h2load 0.99× 0.0088× 0.0074×, k6 0.21× † 0.006× † 0.0008× †, oha 1× 0.98× 0.98×, vegeta 0.99× 1× 0.98× †, wrk2 1× 1× 1×; The p99.9, with a stall of 50 ms every 1,000 ms: paila 1× 1× 1×, h2load 1× 0.84× 0.009×, k6 0.23× † 0.099× † 0.011× †, oha 0.99× 0.98× 0.99×, vegeta 0.99× 0.99× 0.98× †, wrk2 1× 1× 1×</desc>
+<style>
+svg { --surface:#fcfcfb; --ink:#0b0b0b; --ink2:#52514e; --grid:#e4e3df; --q1:#84b9f3; --q2:#2370cd; --q3:#0e3d7e; }
+@media (prefers-color-scheme: dark) {
+  svg { --surface:#1a1a19; --ink:#f0efec; --ink2:#c3c2b7; --grid:#33332f; --q1:#1757ac; --q2:#519ced; --q3:#cce3fd; }
+}
+text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: var(--ink); }
+.title { font-size: 16px; font-weight: 600; } .sub { font-size: 12.5px; fill: var(--ink2); }
+.panel { font-size: 13px; font-weight: 600; } .row, .val, .legend, .tick { font-size: 11.5px; }
+.val, .tick { fill: var(--ink2); }
+</style>
+<rect width="840" height="874" rx="8" fill="var(--surface)"/>
+<text class="title" x="24" y="34">What each load tool reports when the server stalls, against the wire</text>
+<text class="sub" x="24" y="56">paila v0.3.2+19, commit f76c3ba</text>
+<text class="sub" x="24" y="74">Each bar is the latency that a tool reports, divided by the wire&#x27;s latency from a capture of the loopback.</text>
+<text class="sub" x="24" y="92">The wire counts from the tool&#x27;s planned instant, so it holds each wait before a send. At 1× the tool reports that wait.</text>
+<text class="sub" x="24" y="110">Left of 1×, the tool leaves a wait out. wrk2 and h2load plan each connection apart, so their wire does too.</text>
+<text class="sub" x="24" y="128">† The tool sent under 99% of its plan, so its wire reads too high. ◂ The bar is past the axis&#x27;s end.</text>
+<text class="sub" x="24" y="146">Each run: 10 s over HTTP/1.1 on the loopback, on 32 connections with one request at a time. The tool has 2 cores, the server 1.</text>
+<text class="sub" x="24" y="164">One run of compare.sh on ubuntu-24.04-arm, Neoverse-N2, 3 rounds. A shared runner: read the order of the tools, not a speed.</text>
+<rect x="24" y="180" width="12" height="12" rx="2" fill="var(--q1)"/>
+<text class="legend" x="42" y="190">1,000 req/s</text>
+<rect x="143" y="180" width="12" height="12" rx="2" fill="var(--q2)"/>
+<text class="legend" x="161" y="190">10,000 req/s</text>
+<rect x="269" y="180" width="12" height="12" rx="2" fill="var(--q3)"/>
+<text class="legend" x="287" y="190">50,000 req/s</text>
+<text class="panel" x="24" y="226">The p99, with a stall of 50 ms every 1,000 ms</text>
+<line x1="160.0" y1="250" x2="160.0" y2="524" stroke="var(--grid)"/>
+<text class="tick" x="160.0" y="245" text-anchor="middle">0.001×</text>
+<line x1="282.5" y1="250" x2="282.5" y2="524" stroke="var(--grid)"/>
+<text class="tick" x="282.5" y="245" text-anchor="middle">0.01×</text>
+<line x1="405.0" y1="250" x2="405.0" y2="524" stroke="var(--grid)"/>
+<text class="tick" x="405.0" y="245" text-anchor="middle">0.1×</text>
+<line x1="527.5" y1="250" x2="527.5" y2="524" stroke="var(--ink2)"/>
+<text class="tick" x="527.5" y="245" text-anchor="middle">1×</text>
+<line x1="650.0" y1="250" x2="650.0" y2="524" stroke="var(--grid)"/>
+<text class="tick" x="650.0" y="245" text-anchor="middle">10×</text>
+<text class="row" x="150" y="270.0" text-anchor="end">paila</text>
+<text class="tick" x="150" y="284.0" text-anchor="end">from the plan</text>
+<path d="M527.5,256 H527.5 A2.0,2.0 0 0 1 529.5,258.0 V264.0 A2.0,2.0 0 0 1 527.5,266 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="535.5" y="265.0">1×</text>
+<path d="M527.5,268 H527.5 A2.0,2.0 0 0 1 529.5,270.0 V276.0 A2.0,2.0 0 0 1 527.5,278 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="535.5" y="277.0">1×</text>
+<path d="M527.5,280 H527.5 A2.0,2.0 0 0 1 529.5,282.0 V288.0 A2.0,2.0 0 0 1 527.5,290 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="535.5" y="289.0">1×</text>
+<text class="row" x="150" y="316.0" text-anchor="end">h2load</text>
+<text class="tick" x="150" y="330.0" text-anchor="end">from the send</text>
+<path d="M527.5,302 H527.5 A2.0,2.0 0 0 0 525.5,304.0 V310.0 A2.0,2.0 0 0 0 527.5,312 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="311.0">0.99×</text>
+<path d="M527.5,314 H279.6 A4,4 0 0 0 275.6,318 V320 A4,4 0 0 0 279.6,324 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="323.0">0.0088×</text>
+<path d="M527.5,326 H270.5 A4,4 0 0 0 266.5,330 V332 A4,4 0 0 0 270.5,336 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="335.0">0.0074×</text>
+<text class="row" x="150" y="362.0" text-anchor="end">k6</text>
+<text class="tick" x="150" y="376.0" text-anchor="end">from the send</text>
+<path d="M527.5,348 H448.8 A4,4 0 0 0 444.8,352 V354 A4,4 0 0 0 448.8,358 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="357.0">0.21× †</text>
+<path d="M527.5,360 H259.3 A4,4 0 0 0 255.3,364 V366 A4,4 0 0 0 259.3,370 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="369.0">0.006× †</text>
+<path d="M527.5,372 H164.0 A4,4 0 0 0 160.0,376 V378 A4,4 0 0 0 164.0,382 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="381.0">0.0008× † ◂</text>
+<text class="row" x="150" y="408.0" text-anchor="end">oha</text>
+<text class="tick" x="150" y="422.0" text-anchor="end">from the plan</text>
+<path d="M527.5,394 H527.5 A2.0,2.0 0 0 0 525.5,396.0 V402.0 A2.0,2.0 0 0 0 527.5,404 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="403.0">1×</text>
+<path d="M527.5,406 H527.5 A2.0,2.0 0 0 0 525.5,408.0 V414.0 A2.0,2.0 0 0 0 527.5,416 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="415.0">0.98×</text>
+<path d="M527.5,418 H527.5 A2.0,2.0 0 0 0 525.5,420.0 V426.0 A2.0,2.0 0 0 0 527.5,428 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="427.0">0.98×</text>
+<text class="row" x="150" y="454.0" text-anchor="end">vegeta</text>
+<text class="tick" x="150" y="468.0" text-anchor="end">from its dispatch</text>
+<path d="M527.5,440 H527.5 A2.0,2.0 0 0 0 525.5,442.0 V448.0 A2.0,2.0 0 0 0 527.5,450 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="449.0">0.99×</text>
+<path d="M527.5,452 H527.5 A2.0,2.0 0 0 0 525.5,454.0 V460.0 A2.0,2.0 0 0 0 527.5,462 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="461.0">1×</text>
+<path d="M527.5,464 H527.5 A2.0,2.0 0 0 0 525.5,466.0 V472.0 A2.0,2.0 0 0 0 527.5,474 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="473.0">0.98× †</text>
+<text class="row" x="150" y="500.0" text-anchor="end">wrk2</text>
+<text class="tick" x="150" y="514.0" text-anchor="end">each connection&#x27;s plan</text>
+<path d="M527.5,486 H527.5 A2.0,2.0 0 0 1 529.5,488.0 V494.0 A2.0,2.0 0 0 1 527.5,496 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="535.5" y="495.0">1×</text>
+<path d="M527.5,498 H527.5 A2.0,2.0 0 0 1 529.5,500.0 V506.0 A2.0,2.0 0 0 1 527.5,508 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="535.5" y="507.0">1×</text>
+<path d="M527.5,510 H527.5 A2.0,2.0 0 0 1 529.5,512.0 V518.0 A2.0,2.0 0 0 1 527.5,520 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="535.5" y="519.0">1×</text>
+<text class="panel" x="24" y="544">The p99.9, with a stall of 50 ms every 1,000 ms</text>
+<line x1="160.0" y1="568" x2="160.0" y2="842" stroke="var(--grid)"/>
+<text class="tick" x="160.0" y="563" text-anchor="middle">0.001×</text>
+<line x1="282.5" y1="568" x2="282.5" y2="842" stroke="var(--grid)"/>
+<text class="tick" x="282.5" y="563" text-anchor="middle">0.01×</text>
+<line x1="405.0" y1="568" x2="405.0" y2="842" stroke="var(--grid)"/>
+<text class="tick" x="405.0" y="563" text-anchor="middle">0.1×</text>
+<line x1="527.5" y1="568" x2="527.5" y2="842" stroke="var(--ink2)"/>
+<text class="tick" x="527.5" y="563" text-anchor="middle">1×</text>
+<line x1="650.0" y1="568" x2="650.0" y2="842" stroke="var(--grid)"/>
+<text class="tick" x="650.0" y="563" text-anchor="middle">10×</text>
+<text class="row" x="150" y="588.0" text-anchor="end">paila</text>
+<text class="tick" x="150" y="602.0" text-anchor="end">from the plan</text>
+<path d="M527.5,574 H527.5 A2.0,2.0 0 0 1 529.5,576.0 V582.0 A2.0,2.0 0 0 1 527.5,584 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="535.5" y="583.0">1×</text>
+<path d="M527.5,586 H527.5 A2.0,2.0 0 0 1 529.5,588.0 V594.0 A2.0,2.0 0 0 1 527.5,596 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="535.5" y="595.0">1×</text>
+<path d="M527.5,598 H527.5 A2.0,2.0 0 0 1 529.5,600.0 V606.0 A2.0,2.0 0 0 1 527.5,608 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="535.5" y="607.0">1×</text>
+<text class="row" x="150" y="634.0" text-anchor="end">h2load</text>
+<text class="tick" x="150" y="648.0" text-anchor="end">from the send</text>
+<path d="M527.5,620 H527.5 A2.0,2.0 0 0 0 525.5,622.0 V628.0 A2.0,2.0 0 0 0 527.5,630 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="629.0">1×</text>
+<path d="M527.5,632 H521.9 A4,4 0 0 0 517.9,636 V638 A4,4 0 0 0 521.9,642 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="641.0">0.84×</text>
+<path d="M527.5,644 H280.8 A4,4 0 0 0 276.8,648 V650 A4,4 0 0 0 280.8,654 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="653.0">0.009×</text>
+<text class="row" x="150" y="680.0" text-anchor="end">k6</text>
+<text class="tick" x="150" y="694.0" text-anchor="end">from the send</text>
+<path d="M527.5,666 H453.5 A4,4 0 0 0 449.5,670 V672 A4,4 0 0 0 453.5,676 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="675.0">0.23× †</text>
+<path d="M527.5,678 H408.5 A4,4 0 0 0 404.5,682 V684 A4,4 0 0 0 408.5,688 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="687.0">0.099× †</text>
+<path d="M527.5,690 H292.0 A4,4 0 0 0 288.0,694 V696 A4,4 0 0 0 292.0,700 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="699.0">0.011× †</text>
+<text class="row" x="150" y="726.0" text-anchor="end">oha</text>
+<text class="tick" x="150" y="740.0" text-anchor="end">from the plan</text>
+<path d="M527.5,712 H527.5 A2.0,2.0 0 0 0 525.5,714.0 V720.0 A2.0,2.0 0 0 0 527.5,722 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="721.0">0.99×</text>
+<path d="M527.5,724 H527.5 A2.0,2.0 0 0 0 525.5,726.0 V732.0 A2.0,2.0 0 0 0 527.5,734 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="733.0">0.98×</text>
+<path d="M527.5,736 H527.5 A2.0,2.0 0 0 0 525.5,738.0 V744.0 A2.0,2.0 0 0 0 527.5,746 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="745.0">0.99×</text>
+<text class="row" x="150" y="772.0" text-anchor="end">vegeta</text>
+<text class="tick" x="150" y="786.0" text-anchor="end">from its dispatch</text>
+<path d="M527.5,758 H527.5 A2.0,2.0 0 0 0 525.5,760.0 V766.0 A2.0,2.0 0 0 0 527.5,768 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="533.5" y="767.0">0.99×</text>
+<path d="M527.5,770 H527.5 A2.0,2.0 0 0 0 525.5,772.0 V778.0 A2.0,2.0 0 0 0 527.5,780 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="533.5" y="779.0">0.99×</text>
+<path d="M527.5,782 H527.5 A2.0,2.0 0 0 0 525.5,784.0 V790.0 A2.0,2.0 0 0 0 527.5,792 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="533.5" y="791.0">0.98× †</text>
+<text class="row" x="150" y="818.0" text-anchor="end">wrk2</text>
+<text class="tick" x="150" y="832.0" text-anchor="end">each connection&#x27;s plan</text>
+<path d="M527.5,804 H527.5 A2.0,2.0 0 0 1 529.5,806.0 V812.0 A2.0,2.0 0 0 1 527.5,814 H527.5 Z" fill="var(--q1)"/>
+<text class="val" x="535.5" y="813.0">1×</text>
+<path d="M527.5,816 H527.5 A2.0,2.0 0 0 1 529.5,818.0 V824.0 A2.0,2.0 0 0 1 527.5,826 H527.5 Z" fill="var(--q2)"/>
+<text class="val" x="535.5" y="825.0">1×</text>
+<path d="M527.5,828 H527.5 A2.0,2.0 0 0 1 529.5,830.0 V836.0 A2.0,2.0 0 0 1 527.5,838 H527.5 Z" fill="var(--q3)"/>
+<text class="val" x="535.5" y="837.0">1×</text>
+</svg>

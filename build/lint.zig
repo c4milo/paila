@@ -120,7 +120,7 @@ pub fn add(b: *std.Build, options: Options) *std.Build.Step {
     complexity_canary_run.step.dependOn(&complexity_run.step);
 
     const tree_run = b.addRunArtifact(options.rules);
-    // docs/media holds the walkthrough's GIFs and MP4, which no rule reads, and the driver
+    // docs/media holds the walkthrough's MP4 and its still, which no rule reads, and the driver
     // refuses a file past its size as unreadable.
     tree_run.addArgs(&.{ "--skip-directory", media_directory });
     for (options.rule_directories) |directory| tree_run.addDirectoryArg(b.path(directory));

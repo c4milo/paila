@@ -9,22 +9,21 @@ python3 tools/walkthrough/walkthrough.py <paila> <stall_server> [--out <dir>]
 ```
 
 The command runs each command of the session with the two programs, and writes what they printed
-to [session.json](session.json). Then it renders that file into `<dir>/walkthrough.mp4` and the
-GIFs of `GIFS` in [render.py](render.py): `stall.gif`, which the README opens on, `plan.gif`,
-`first-run.gif`, `limit.gif` and `grpc.gif`, each cut from its chapters or from parts of them. `<dir>` is `zig-out/walkthrough` when absent.
+to [session.json](session.json). Then it draws that file into `<dir>/stall.svg`, and renders it
+into `<dir>/walkthrough.mp4`. `<dir>` is `zig-out/walkthrough` when absent.
 
-The repository's README shows the GIFs of [docs/media](../../docs/media) and links its MP4. After
-a change to what the walkthrough shows, record and render with `--out docs/media`, and commit the
-six files. HyperFrames renders about 22 MiB, and FFmpeg encodes the MP4 again at a quality that
-holds the text, about 6 MiB. Build both programs with
-`zig build -Drelease` and `zig build stall-server -Drelease`, then pass
-`zig-out/bin/paila` and `zig-out/bin/stall_server`.
+`stall.svg` is a still chart: the latency at each percentile of one run against a server that
+stalls, timed from the plan and from the send. The repository's README opens on it, and the guide
+shows it too. The README links the MP4. After a change to what the walkthrough shows, record and
+render with `--out docs/media`, and commit `session.json` and the two files of `docs/media`.
+HyperFrames renders about 22 MiB, and FFmpeg encodes the MP4 again at a quality that holds the
+text, about 6 MiB. Build both programs with `zig build -Drelease` and `zig build stall-server
+-Drelease`, then pass `zig-out/bin/paila` and `zig-out/bin/stall_server`.
 
 - `--record-only` records, and renders nothing.
-- `--render-only` renders the `session.json` that is there, with no programs.
+- `--render-only` draws and renders the `session.json` that is there, with no programs.
 - `--render-only --snapshot 30,61.5` writes a PNG of each second named, in place of the video.
-- `--no-gif` renders the MP4 alone.
-- `--gifs-only` cuts the GIFs again from the `walkthrough.mp4` of `<dir>`, and renders nothing.
+- `--stills-only` draws `stall.svg` from the `session.json` that is there, and renders nothing.
 
 ## The parts
 
@@ -34,7 +33,8 @@ holds the text, about 6 MiB. Build both programs with
 | [record.py](record.py) | The servers and the runs of the session, and the checks of what it keeps. |
 | [plan.py](plan.py) | The planned instants of each pattern, written again from `src/plan/pattern.zig`. |
 | [chapters.py](chapters.py) | Each chapter's title, its seconds, its captions and the marks its pictures follow. |
-| [render.py](render.py) | The page that HyperFrames renders, the render, and the GIF. |
+| [render.py](render.py) | The page that HyperFrames renders, and the render. |
+| [stills.py](stills.py) | The still chart, `stall.svg`. |
 | [composition/](composition) | The page: its HTML, its CSS and its scripts. |
 | [session.json](session.json) | The recorded session. |
 

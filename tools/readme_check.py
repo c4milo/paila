@@ -17,9 +17,10 @@ the test servers that the README starts. It then runs each command with these ch
 - `request.bin`, `ca.pem` and `urls.txt` are files the check writes, and the gRPC call of an
   outside server goes to the test server's `/grpc`.
 
-Last, it holds the guide's sample report and its JSON example to a run of the quick start, and
-each exit status of its table to a run that ends that way. The job `readme (x86-64 Linux)` of
-.github/workflows/ci.yml runs it on a runner with no cache, after a checkout, as after a clone.
+Last, it holds the guide's sample report and its JSON example to a run of the quick start, the
+README's copy of that report to the guide's, and each exit status of its table to a run that ends
+that way. The job `readme (x86-64 Linux)` of .github/workflows/ci.yml runs it on a runner with no
+cache, after a checkout, as after a clone.
 """
 
 import json
@@ -254,10 +255,22 @@ def json_paths(value, prefix=""):
     return paths
 
 
+def text_block(document, heading):
+    """The first `text` block after `heading`."""
+    return document.split(heading, 1)[1].split("```text", 1)[1].split("```", 1)[0]
+
+
+def same_sample(readme, guide):
+    """The README's quick start shows the guide's sample report, line for line."""
+    if text_block(readme, "## Quick start") != text_block(guide, "## The report"):
+        fail("the report of the README's quick start differs from the guide's sample report")
+
+
 def claims(ports, work, environment, quick_output):
     """The sample report, the JSON example and the exit statuses."""
     readme = documents()
-    shown = labels(readme.split("## The report", 1)[1].split("```text", 1)[1].split("```", 1)[0])
+    same_sample(*((ROOT / name).read_text() for name in DOCUMENTS))
+    shown = labels(text_block(readme, "## The report"))
     run = labels(quick_output)
     if shown != run:
         fail(f"the README's sample report has the lines {shown}, and the quick start {run}")

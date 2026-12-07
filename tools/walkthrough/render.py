@@ -1,11 +1,11 @@
 """The renderer of the walkthrough: it writes the recorded session into the composition, and
 renders the composition with HyperFrames.
 
-`render(session, out_dir)` writes <out_dir>/walkthrough.mp4, 1920 by 1080 at 30 frames a second,
-and each GIF of `GIFS` at 960 by 540, which FFmpeg cuts from the MP4. HyperFrames renders a video
-of about 22 MiB, and FFmpeg encodes it again at `MP4_CRF`, about 6 MiB, so docs/media can hold it
-beside the GIFs that the repository's README shows. `snapshot(session, out_dir, seconds)` writes a PNG of each second named, to look
-at a frame before a whole render. HyperFrames runs with its telemetry off and installs no skill.
+`render(session, out_dir)` writes <out_dir>/walkthrough.mp4, 1920 by 1080 at 30 frames a second.
+HyperFrames renders a video of about 22 MiB, and FFmpeg encodes it again at `MP4_CRF`, about 6 MiB,
+so docs/media can hold it. `snapshot(session, out_dir, seconds)` writes a PNG of each second named,
+to look at a frame before a whole render. HyperFrames runs with its telemetry off and installs no
+skill.
 """
 
 import json
@@ -34,21 +34,8 @@ SCRIPTS = [
 ]
 HYPERFRAMES = "hyperframes@0.10.7"
 FPS = 30
-# Each GIF: its file, and its parts in order. A part is a chapter's id, or a chapter's id with the
-# seconds into it where the part starts and ends. Then the width and the frames a second of each.
-# The README opens on `stall.gif`: the p99 of one run from the plan and from the send, then the
-# two curves of its percentiles.
-GIFS = {
-    "stall.gif": [("stall", 7.6, 11.5), ("stall", 25.0, 31.5)],
-    "plan.gif": ["title", "plan"],
-    "first-run.gif": ["first"],
-    "limit.gif": ["limit"],
-    "grpc.gif": ["grpc"],
-}
-GIF_WIDTH = 960
 # The quality at which FFmpeg encodes the MP4 again: frames of still text need few bytes.
 MP4_CRF = 30
-GIF_FPS = 12
 RENDER_WAIT_S = 3600
 
 
@@ -99,31 +86,8 @@ def project(scratch, session):
     return directory, length
 
 
-def spans(parts):
-    """The seconds of the video where each part starts and ends."""
-    timed, _ = chapters.timed()
-    starts = {chapter["id"]: (chapter["start"], chapter["duration"]) for chapter in timed}
-    for part in parts:
-        name, into, out = part if isinstance(part, tuple) else (part, 0.0, None)
-        start, duration = starts[name]
-        yield start + into, start + (duration if out is None else out)
-
-
-def gif(video, output, parts):
-    """The GIF of `parts`, cut from the MP4 and joined, with one palette for all its frames."""
-    cuts = list(spans(parts))
-    trims = "".join(f"[0:v]trim=start={start}:end={end},setpts=PTS-STARTPTS[s{index}];" for index, (start, end) in enumerate(cuts))
-    joined = "".join(f"[s{index}]" for index in range(len(cuts))) + f"concat=n={len(cuts)}:v=1:a=0[joined];"
-    scale = f"[joined]fps={GIF_FPS},scale={GIF_WIDTH}:-1:flags=lanczos,split[a][b];"
-    palette = "[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-i", str(video), "-filter_complex", trims + joined + scale + palette, "-loop", "0", str(output)],
-        check=True,
-    )  # fmt: skip
-
-
-def render(session, out_dir, gif_too=True):
-    """Renders the session into <out_dir>/walkthrough.mp4, and the GIF beside it."""
+def render(session, out_dir):
+    """Renders the session into <out_dir>/walkthrough.mp4."""
     out_dir.mkdir(parents=True, exist_ok=True)
     video = out_dir / "walkthrough.mp4"
     with tempfile.TemporaryDirectory() as scratch:
@@ -132,10 +96,6 @@ def render(session, out_dir, gif_too=True):
         hyperframes("render", str(directory), "--format", "mp4", "--fps", str(FPS), "--quality", "delivery", "--quiet", "-o", str(rendered))
         compact(rendered, video)
         print(f"walkthrough: {video}: {length} s, {video.stat().st_size // 1024} KiB")
-        # From the render before the second encoding, whose frames a GIF's palette holds in fewer
-        # bytes.
-        if gif_too:
-            gifs(rendered, out_dir)
 
 
 def compact(rendered, video):
@@ -147,14 +107,6 @@ def compact(rendered, video):
         ],
         check=True,
     )  # fmt: skip
-
-
-def gifs(video, out_dir):
-    """Cuts each GIF of `GIFS` from `video` into `out_dir`."""
-    for name, held in GIFS.items():
-        output = out_dir / name
-        gif(video, output, held)
-        print(f"walkthrough: {output}: {output.stat().st_size // 1024} KiB")
 
 
 def snapshot(session, out_dir, seconds):

@@ -9,10 +9,7 @@ time a request from the moment they send it. When the server stalls, they send l
 disappears from their numbers. paila times each request from the moment it was due, so every wait
 counts.
 
-![One run against a server that stops for 50 ms each second: the p99 is 41.0 ms from the plan and 628 µs from the send](docs/media/stall.gif)
-
-*One run against a server that stops for 50 ms each second. Timed from when each request was due,
-the p99 is 41.0 ms. Timed from the send, as many tools time it, the p99 is 628 µs.*
+![The latency at each percentile of one run against a server that stops for 50 ms each second, timed from the plan and from the send](docs/media/stall.svg)
 
 - **Latency with every wait in it.** paila plans every request before the run starts, and no
   response moves the plan.
@@ -72,9 +69,33 @@ Then send 2,000 requests a second for 5 seconds, on 2 connections:
 paila -r 2000 -d 5s -c 2 http://127.0.0.1:8090/ok
 ```
 
-![A first run, with the live progress line and the report in color](docs/media/first-run.gif)
+In a terminal the report is in color. Through a pipe it is plain text. On a virtual machine of 4
+cores the quick start printed:
 
-The `latency` row holds the stall, and the `from send` row does not.
+```text
+paila 0.3.0 (ReleaseSafe): h11, 2 connections, 2 workers, io_uring
+
+  offered    2,000 req/s for 5 s: 10,000 requests
+  reached    2,000 req/s: 10,000 answered, 0 failed, 0 refused, 0 unanswered
+
+  latency    p50 109 µs   p99 41.0 ms   p99.9 49.3 ms   max 50.0 ms
+  from send  p50 89.9 µs   p99 332 µs   p99.9 6.60 ms   max 50.0 ms
+  lateness   p50 13.9 µs   p99 40.0 ms   p99.9 48.3 ms   max 49.1 ms
+  queue      633 requests waited, p99 48.7 ms
+
+  status     200: 10,000
+  errors     none
+  connected  2 at the start, 0 after it
+
+  workers    CPU 0.24, 0.24 of the plan's time
+  limit      none: 6.3% of the requests waited for a stream or a connection, and 0.9% of the tool's own sends left late
+  tail       the tool's own lateness is 2.09 ms at p99.9, so the latency past p99 holds it
+
+  machine    Linux 6.18.44-fc-v1252 x86_64, Intel(R) Xeon(R) Processor @ 2.10GHz, 4 cores
+```
+
+The `latency` line holds the stall, and the `from send` line does not. The
+[guide](docs/guide.md#the-report) explains each line.
 
 ## Usage
 

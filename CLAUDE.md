@@ -92,7 +92,8 @@ test-<module>`.
   links it.
 - `docs/` is the design set, and `docs/guide.md` the reference that the README links: how paila
   measures, the examples, the report, the flags and the limits. `docs/media/` holds the
-  walkthrough's GIFs and MP4, which the README and the guide show and `tools/walkthrough/` writes.
+  walkthrough's MP4 and its still chart `stall.svg`, which the README and the guide show and
+  `tools/walkthrough/` writes.
   The lint skips it.
 - `bench/` holds the filter of docs/performance.md: `filter.sh`, `ceiling.sh`, which runs
   several test servers on one port, `h3_full.sh`, which loads h3 with requests that fill a

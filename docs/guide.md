@@ -39,8 +39,6 @@ The schedule of a run is its **plan**. By default request `i` is due at `start +
 other [load shapes](#load-shapes) plan bursts, a ramp or random instants. paila computes each
 instant from the command line and the start alone, so no event of the run can move it.
 
-![The plan of a run, and a server that stalls](media/plan.gif)
-
 ### Latency, lateness and the queue
 
 ```text
@@ -63,6 +61,11 @@ server            |<------ stalls for 50 ms ------>|
   HTTP/2 and HTTP/3 they are streams. Over HTTP/1.1 they are a pipeline.
 - **The queue**: a request that comes due while its connections have no free stream waits in a
   queue, oldest first. The queue holds 262,144 requests at most.
+
+One run of the walkthrough, against a server that stops for 50 ms each second, shows the latency
+beside the time from the send:
+
+![The latency at each percentile of one run against a server that stops for 50 ms each second, timed from the plan and from the send](media/stall.svg)
 
 ### Sizing the window
 
@@ -133,7 +136,16 @@ A share under 10% names no side, and the report still prints it. When paila was 
 its own send lateness reaches 100 µs at p99.9, a `tail` line warns that the latency past p99 holds
 some of paila's own delay.
 
-![The verdict of three runs: none, the server and the tool](media/limit.gif)
+Three runs of the walkthrough, on a virtual machine of 4 cores, gave each verdict:
+
+| Run | late | waited | `limit` says |
+| --- | --- | --- | --- |
+| `-r 10k -d 2s -c 4 -s 4 --http-version 2` | 2.6% | 0.2% | none |
+| `-r 2k -d 2s -c 2`, against `stall_server 300 1000` | 0.2% | 31.3% | server |
+| `-r 100k -d 2s -c 32 -s 16 --http-version 2 --workers 1` | 51.8% | 0.4% | tool |
+
+The first and the third run load `stall_server` with no stall. The third gives paila one worker for
+100,000 requests a second.
 
 ### Before and after the plan
 
@@ -303,7 +315,15 @@ paila -r 2k -d 30s -c 8 --grpc --body-file request.bin --cacert ca.pem \
 paila -r 2k -d 10s -c 8 --grpc --body hello https://localhost:8443/grpc
 ```
 
-![Two gRPC runs: one answered OK, one UNAVAILABLE](media/grpc.gif)
+The test server answers each call at `/grpc` with OK, and each call at `/grpc-unavailable` with
+UNAVAILABLE in its headers alone. Two runs of the walkthrough, of 4,000 calls each, counted:
+
+| Route | HTTP status | gRPC status |
+| --- | --- | --- |
+| `/grpc` | 200: 4,000 | 0 OK: 4,000 |
+| `/grpc-unavailable` | 200: 4,000 | 14 UNAVAILABLE: 4,000 |
+
+Each HTTP status is 200, so the `grpc` line alone tells the two runs apart.
 
 A server that speaks the Connect protocol needs no `--grpc`: Connect puts its error codes in the
 HTTP status, which paila counts.

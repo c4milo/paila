@@ -128,7 +128,9 @@ Change this section when a step adds or renames a command.
   `tools/run_check.sh <paila> <stall_server> <protocol>`. The script runs the program over that
   protocol against the server and holds each run's JSON to `tools/run_check.py`: INV-1, each
   end of a request, the version spoken, a request with a method, headers and a body (decision
-  24), and check 2 of design §14. Over TLS and h3 the server holds
+  24), and check 2 of design §14. Each answered run also holds each response's end to 1 µs or
+  more after its send instant, and a run at 64,000 req/s on 64 connections holds the same
+  (`tools/run_check_floor.sh`). Over TLS and h3 the server holds
   the test-only identity of `tools/testdata/tls/`, and the script runs the checks of the trust.
   Over h3 on Linux it also reads the kernel's UDP and ECN counters around two runs (decision 20).
   Over h11 in cleartext it runs against `tools/closing_server.py`, which closes each connection

@@ -25,9 +25,11 @@ source "$here/run_check_ladder.sh"
 # The runs that fill a connection's window, and the limits of `-s`.
 # shellcheck source=run_check_streams.sh
 source "$here/run_check_streams.sh"
-# The run that holds the server's own record of arrivals.
+# The runs that hold the server's own record of arrivals, and a response's time from its send.
 # shellcheck source=run_check_arrivals.sh
 source "$here/run_check_arrivals.sh"
+# shellcheck source=run_check_floor.sh
+source "$here/run_check_floor.sh"
 readonly identity="$here/testdata/tls/identity"
 # The requests the script waits for, 0.1 s apart, before it gives up on a server.
 readonly ready_tries=100
@@ -494,4 +496,5 @@ python3 "$check" timed-out "$scratch/timeout.json" 2000 0.1
 stop_server
 
 window_runs
+floor_run
 echo "run_check.sh: each check passed over $protocol"

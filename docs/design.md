@@ -1541,3 +1541,7 @@ beat.
     connection for each request, which loads a server's handshakes. colibri 0.26.5's hosted
     client gives a program no call that closes one connection, and refuses a `connection`
     header, so the tool cannot ask for it (decision 26). It needs a colibri issue.
+12. **A response's end (decision 36). Open.** A tick that did not wait reads the clock at its
+    start, so a response that its system call returns reads an instant before its bytes came.
+    The proposal reads the clock again after a tick that returned events. Until the owner
+    rules, the floor check of `tools/run_check_floor.sh` fails.

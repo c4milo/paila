@@ -44,6 +44,7 @@ recall. A recalled fact was not checked in this work.
 | [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
 | [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03, amended 2026-12-04: each step carries its own figures, and 2026-12-20: its latency histogram |
 | [35](#decision-35) | Charts of the comparison, each named with paila's version and commit | ruled 2026-12-04 |
+| [36](#decision-36) | A response's end is read after the tick that returned it | **owner**, proposed 2026-12-20 |
 
 ## Decision 1
 
@@ -1516,3 +1517,68 @@ Rejected:
 - **A late run runs once more.** A second late run at a low rate still ends the round.
 - **The rule as it was.** The chart then gave a tool's rate from its timer at a low rate, and not
   from its limit.
+
+## Decision 36
+
+**A response's end is read after the tick that returned it.** **owner.** Proposed on 2026-12-20.
+Decision 5 named a bias as the first reason to argue its clock again, and design §15 left the bias
+of a tick's reading to check 3. paila 0.4.0 shows one without check 3.
+
+A ladder of 2,000, 8,000, 32,000 and 64,000 req/s over h2, on 32 connections of 16 streams,
+against colibri's test server, got 200 for each request. Its steps held 0, 7, 47 and 295
+latencies under 10 µs, and the least was 2 µs. A TCP round trip of 64 bytes on the loopback took
+4.2 µs at least, with each end polling its socket and no HTTP. So those latencies are not the
+server's. Each number of this entry is from a container: 4 cores of an Intel Xeon at 2.3 GHz,
+Linux 6.18.44, with paila in ReleaseSafe.
+
+The cause. After a tick that did not wait, `now_ns` is the reading at the tick's start (decision
+5). The tick's one system call hands the kernel the sends. On io_uring with `DEFER_TASKRUN`, the
+same call also runs the receives that completed, and the tick returns them. So a response that
+this call returns reads an instant before its last bytes came. When its request left in the same
+call, it reads the instant its request left. A worker polls near each planned instant (decision
+28), so from 32,000 req/s nearly every response comes back in a tick that did not wait.
+
+A worker built to read the clock again after each tick kept both readings of each response, on
+the same ladder:
+
+| Step | Under 10 µs, at the tick's start | Under 10 µs, after the tick | Least, at the start | Least, after |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,000 req/s | 1 | 0 | 5 µs | 35 µs |
+| 8,000 req/s | 2 | 0 | 3 µs | 26 µs |
+| 32,000 req/s | 45 | 0 | 1 µs | 10 µs |
+| 64,000 req/s | 227 | 18 | 1 µs | 9 µs |
+
+At the filter's load, 100,000 req/s over h2 on 32 connections of 16 streams, four runs of that
+worker gave a latency p50 of 22 µs at the tick's start and 26 to 30 µs after the tick. One worker
+of one run gave 19 and 21 µs. Each p99 rose by 16 to 80 µs. Four runs of 0.4.0 at that load each
+held 160 to 1,209 responses under 1 µs from their send.
+
+The proposal: the worker reads the clock again after a tick that returned events, and that
+reading is the end of each response that the cycle completes. The send instant stays the reading
+at the tick's start. A send stamped with the later reading reads 0 from a response that the same
+call returned. The second reading reads the clock of Rotor's loop, `CLOCK_MONOTONIC` on Linux and
+`CLOCK_MONOTONIC_RAW` on macOS, as `system_clock.zig` does. Its file joins the files that the
+determinism rule lets read a clock.
+
+The alternatives:
+
+- **The clock after every tick.** At 100,000 req/s a worker makes 81 to 109 ticks for each
+  response, and 1.6 to 1.8 of them return events. A worker that polls spends that time anyway, so the CPU time a
+  request does not move. Each poll that finds nothing takes one read longer. It differs from the
+  proposal only for a response that a tick with no events completes.
+- **Rotor reads the clock again after a call that returned completions and did not wait.** Time
+  stays the loop's clock, as the request asks. `now_ns` must keep the reading at the tick's start:
+  paila stamps its sends with it, and Rotor's decision 14, rule 6, starts each timer from it. So
+  Rotor gives the second reading a name of its own, in its io_uring, epoll and kqueue loops. It
+  costs the proposal's read in each tick of each Rotor program that returned events without a
+  wait. It reaches paila in a release of colibri, which pins Rotor's commit.
+- **The reading at the tick's start, as now.** The p50 at 100,000 req/s reads 4 to 8 µs low, and
+  the least latency reads under a round trip. The floor check of `tools/run_check_floor.sh` fails.
+
+Cost: one read takes 22 ns through libc, in 5 rounds of 10 million reads. The proposal adds 1.6 to
+1.8 reads a response at 100,000 req/s, about 38 ns of the 19,900 ns that a response costs there. The
+filter does not see it. In turns, six rounds of each build gave 19,895 ns a request for 0.4.0,
+19,901 ns for the proposal, and 19,908 ns for the clock after every tick. Three rounds at 20,000
+req/s gave 99,496, 99,593 and 99,507 ns. Two runs of one build differ by 2% to 4%. The send
+lateness p50 was the same in each run of the three builds: 2.0 µs at 100,000 req/s and 3.0 µs at
+20,000.

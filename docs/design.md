@@ -1445,6 +1445,7 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   step's histogram read from the sum that the next step clears, and no copy of the sum's
   histogram. Against `test-report`: no counter written, and each counter written with no value.
   Against the ladder runs of the h11 check: each step given the first step's histogram.
+  paila 0.4.0 is the release that holds this step.
 
 ## 14. The checks the tool must pass
 

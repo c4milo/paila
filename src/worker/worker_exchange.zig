@@ -140,18 +140,18 @@ pub fn finished(worker: anytype, connection: anytype, ended: client.Finished) vo
 }
 
 /// Counts the response of `slot`'s request: its latency in its row, and in the histograms when
-/// the request is past the warm-up (decision 23).
+/// the request is past the warm-up (decision 23). The response ends at `end_ns` (decision 36).
 fn answered_at(worker: anytype, slot: anytype, sent: bool, status: u32) void {
-    const latency_ns = worker.now_ns - slot.planned_ns;
+    const latency_ns = worker.end_ns - slot.planned_ns;
     const row = worker.tally.row(slot.planned_ns);
     row.latency_sum_ns +|= latency_ns;
     row.latency_max_ns = @max(row.latency_max_ns, latency_ns);
-    worker.tally.last_end_ns = worker.now_ns;
+    worker.tally.last_end_ns = worker.end_ns;
     worker.local.count_answered(latency_ns);
     if (!worker.tally.measured(slot.planned_ns)) return;
     worker.tally.count_status(status);
     worker.tally.latency.record(latency_ns);
-    if (sent) worker.tally.from_send.record(worker.now_ns - slot.sent_ns);
+    if (sent) worker.tally.from_send.record(worker.end_ns - slot.sent_ns);
 }
 
 /// Counts the end of a preamble's request: no error, or the cause of its failure.

@@ -6,8 +6,10 @@ instant (docs/design.md §7), and to INV-1.
 The run loads many connections at a high rate, so a tick hands the kernel the sends of many
 requests in one system call. That call can last longer than a round trip on the loopback, and a
 response can come back inside it. A response that takes the reading from the start of that tick
-reads the send instant of its own request, and its time from its send reads 0. A Debug build sends
-and answers too slowly for that, and its run holds the floor whatever the tick reads.
+reads the send instant of its own request, and its time from its send reads 0. So the worker reads
+the clock again after a tick that returned events (decision 36). paila 0.4.0 did not, and this run
+read 3 to 343 such responses in each ReleaseSafe round. In a Debug build it read none, and the
+other runs of tools/run_check.sh read 1 to 3 in some rounds.
 """
 
 import json

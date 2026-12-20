@@ -26,8 +26,9 @@ If you are about to do something a document refused, say so and stop. Do not rev
    unanswered, and the output counts each (design §2, INV-1).
 3. **An instant is a value.** `histogram`, `plan`, `arguments`, `urls`, `verdict` and `report`
    read no clock, make no system call and allocate nothing. A worker takes each instant from its
-   loop. The `determinism` lint rule names the files that may read a clock or a random source:
-   two read a clock, and one holds the entropy of the TLS sessions.
+   loop, and reads the loop's clock again after a tick that returned events, for the end of each
+   response (decision 36). The `determinism` lint rule names the files that may read a clock or a
+   random source: three read a clock, and one holds the entropy of the TLS sessions.
 4. **No allocation after the start.** The main thread maps each worker's memory once. The
    `heap` lint rule names the one file that maps.
 5. **Workers share nothing.** A worker owns its loop, its connections, its queue and its

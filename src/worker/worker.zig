@@ -23,6 +23,7 @@ const files = struct {
     pub const cpu_time = @import("cpu_time.zig");
     pub const error_kind = @import("error_kind.zig");
     pub const grpc_status = @import("grpc_status.zig");
+    pub const loop_clock = @import("loop_clock.zig");
     pub const placement = @import("placement.zig");
     pub const tally = @import("tally.zig");
     pub const trust = @import("trust.zig");
@@ -300,6 +301,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         phase: Phase,
         /// The reading of the loop's clock in this cycle.
         now_ns: u64,
+        /// The end of each response that this cycle completes: the clock read again after a tick
+        /// that returned events, or `now_ns` (decision 36).
+        end_ns: u64,
         /// An operation waits for the next tick to reach the kernel, so that tick does not block.
         submitted: bool,
         /// A slot waits for that tick's reading as its send instant.
@@ -364,6 +368,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             worker.counters = .{};
             worker.phase = .preamble;
             worker.now_ns = 0;
+            worker.end_ns = 0;
             worker.submitted = false;
             worker.stamps_due = false;
             worker.preamble_left = 0;

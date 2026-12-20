@@ -21,9 +21,15 @@ const memory_file = "src/memory.zig";
 
 /// The files that may read a clock or a random source. The main thread reads the seconds since
 /// 1970 once, for the TLS values, and sleeps a second between progress lines. A worker reads its
-/// own CPU time. The TLS sessions draw from the system's entropy. Each other instant is a value
-/// that a caller passes (docs/design.md §3).
-const clock_files = &.{ "src/system_clock.zig", "src/worker/cpu_time.zig", "src/entropy.zig" };
+/// own CPU time, and its loop's clock again after a tick that returned events, for the end of
+/// each response (decision 36). The TLS sessions draw from the system's entropy. Each other
+/// instant is a value that a caller passes (docs/design.md §3).
+const clock_files = &.{
+    "src/system_clock.zig",
+    "src/worker/cpu_time.zig",
+    "src/worker/loop_clock.zig",
+    "src/entropy.zig",
+};
 
 /// heap: nothing under `src/` names an allocator, but the file that maps the memory.
 const heap = rules.forbidden_references.Rule(.{

@@ -8,6 +8,7 @@ const adapter = @import("worker_adapter.zig");
 const cpu_time = @import("cpu_time.zig");
 const datagram = @import("worker_datagram.zig");
 const exchange = @import("worker_exchange.zig");
+const loop_clock = @import("loop_clock.zig");
 const placement = @import("placement.zig");
 const phase = @import("worker_phase.zig");
 
@@ -32,6 +33,7 @@ fn run_loop(worker: anytype) !void {
     // The first tick reads the clock, which is 0 until then.
     _ = try worker.loop.tick(worker.memory.events, 0);
     worker.now_ns = worker.loop.now_ns();
+    worker.end_ns = worker.now_ns;
     try phase.open(worker);
     for (0..constants.cycles_max) |_| {
         if (worker.phase == .done) return;
@@ -48,11 +50,24 @@ fn cycle(worker: anytype) !void {
     const now_ns = worker.loop.now_ns();
     assert(now_ns >= worker.now_ns);
     worker.now_ns = now_ns;
+    worker.end_ns = end_ns(count, now_ns, loop_clock);
     exchange.stamp_sends(worker);
     for (worker.memory.events[0..count]) |event| adapter.complete(worker, event);
     phase.step(worker);
     turn_connections(worker);
     worker.counters.publish(&worker.local);
+}
+
+/// The end of each response that a cycle completes. A tick that did not wait reads the clock at
+/// its start, before the system call that hands the kernel its sends and returns its events, so
+/// a response that call returns ends after that reading. So the end is `clock` read again after
+/// a tick that returned events. A tick with none keeps `tick_ns`, which is after the bytes of a
+/// response that an earlier tick returned (decision 36). The send instant stays `tick_ns`.
+pub fn end_ns(count: u32, tick_ns: u64, clock: anytype) u64 {
+    if (count == 0) return tick_ns;
+    const read_ns = clock.now_ns();
+    assert(read_ns >= tick_ns);
+    return read_ns;
 }
 
 /// How long the next tick waits. A tick with an operation to submit does not block, so the
@@ -132,4 +147,25 @@ test "decision 28: a timed wait ends the wake margin before its deadline, and --
     try testing.expectEqual(1, timed_wait_ns(margin + 1, false));
     try testing.expectEqual(constants.tick_wait_ns_max - margin, timed_wait_ns(constants.tick_wait_ns_max, false));
     try testing.expectEqual(0, timed_wait_ns(constants.tick_wait_ns_max, true));
+}
+
+/// A clock for the test below, which counts its reads.
+const FakeClock = struct {
+    reading_ns: u64,
+    reads: u32 = 0,
+
+    fn now_ns(clock: *FakeClock) u64 {
+        clock.reads += 1;
+        return clock.reading_ns;
+    }
+};
+
+test "decision 36: a response ends at the clock read after a tick that returned events" {
+    const tick_ns: u64 = 4_000;
+    var clock: FakeClock = .{ .reading_ns = tick_ns + constants.wake_margin_ns };
+    try testing.expectEqual(clock.reading_ns, end_ns(1, tick_ns, &clock));
+    try testing.expectEqual(1, clock.reads);
+    // A tick that returned no events keeps its own reading, and reads no clock.
+    try testing.expectEqual(tick_ns, end_ns(0, tick_ns, &clock));
+    try testing.expectEqual(1, clock.reads);
 }

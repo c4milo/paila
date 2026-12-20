@@ -13,7 +13,7 @@ recall. A recalled fact was not checked in this work.
 | [2](#decision-2) | A connection holds 16 streams, colibri's limit | adopted, 2026-12-01, amended 2026-12-03: 100 streams, 16 over h11 |
 | [3](#decision-3) | One hosted `colibri.Client` for each connection | adopted, ruled 2026-12-01 |
 | [4](#decision-4) | The plan is a function of the start, the rate and the index | adopted, ruled 2026-12-01 |
-| [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01 |
+| [5](#decision-5) | Time is the loop's clock, and a tick that submits does not block | adopted, ruled 2026-12-01, amended by 36 |
 | [6](#decision-6) | A worker blocks when it is idle | ruled 2026-12-01, amended by 28 |
 | [7](#decision-7) | One worker a core at most | ruled 2026-12-01, amended 2026-12-02 |
 | [8](#decision-8) | Each connection answers one request before the start | ruled 2026-12-01 |
@@ -44,7 +44,7 @@ recall. A recalled fact was not checked in this work.
 | [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
 | [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03, amended 2026-12-04: each step carries its own figures, and 2026-12-20: its latency histogram |
 | [35](#decision-35) | Charts of the comparison, each named with paila's version and commit | ruled 2026-12-04 |
-| [36](#decision-36) | A response's end is read after the tick that returned it | **owner**, proposed 2026-12-20 |
+| [36](#decision-36) | A response's end is read after the tick that returned it | ruled 2026-12-20 |
 
 ## Decision 1
 
@@ -243,6 +243,12 @@ inside a polling tick reads early by less than that call.
 
 Measured on 2026-12-01 in a container (design §13 step 5): at 2,000 req/s over h11 a request
 takes four ticks and two events.
+
+Amended on 2026-12-20 by decision 36, which the owner ruled. A response that the system call of
+a polling tick returned read early by more than this entry's cost allowed: by the whole call,
+and to its own send instant when its request left in that call. So the worker reads the loop's
+clock again after a tick that returned events, for the end of each response. The send instant
+stays the reading at the tick's start.
 
 ## Decision 6
 
@@ -1520,7 +1526,8 @@ Rejected:
 
 ## Decision 36
 
-**A response's end is read after the tick that returned it.** **owner.** Proposed on 2026-12-20.
+**A response's end is read after the tick that returned it.** The owner ruled on 2026-12-20 that
+the proposal stands.
 Decision 5 named a bias as the first reason to argue its clock again, and design §15 left the bias
 of a tick's reading to check 3. paila 0.4.0 shows one without check 3.
 
@@ -1557,8 +1564,9 @@ The proposal: the worker reads the clock again after a tick that returned events
 reading is the end of each response that the cycle completes. The send instant stays the reading
 at the tick's start. A send stamped with the later reading reads 0 from a response that the same
 call returned. The second reading reads the clock of Rotor's loop, `CLOCK_MONOTONIC` on Linux and
-`CLOCK_MONOTONIC_RAW` on macOS, as `system_clock.zig` does. Its file joins the files that the
-determinism rule lets read a clock.
+`CLOCK_MONOTONIC_RAW` on macOS, as `system_clock.zig` does. Its file, `src/worker/loop_clock.zig`,
+joins the files that the determinism rule lets read a clock. The rule also names the calls
+`clock_gettime` and `clock_gettime_nsec_np`: before, a read through libc passed it in any file.
 
 The alternatives:
 

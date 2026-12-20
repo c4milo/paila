@@ -72,7 +72,8 @@ Each term below has one meaning in this project, and the code uses the same word
   request's bytes to the kernel ([§7](#7-a-workers-cycle)).
 - **Send lateness.** The send instant minus the planned instant. It holds the time in the queue.
 - **Latency.** The instant the response ends minus the planned instant. It holds the send
-  lateness.
+  lateness. The response ends at the clock read after the tick that returned its last bytes
+  ([§7](#7-a-workers-cycle), decision 36).
 - **The drain.** After the last planned instant, the tool waits for the requests in flight and in
   the queue, for `drain_ns_max` at most.
 
@@ -113,7 +114,9 @@ cocuyo fetches nothing else.
 - **One `rotor.Loop` for each worker thread.** The worker calls `submit`, `tick` and `now_ns`,
   `rotor.sync` for its sockets, and a datagram group for h3. Workers share no loop, no connection
   and no histogram.
-- **Time.** Each instant is `loop.now_ns()`, which a tick reads once ([§7](#7-a-workers-cycle)).
+- **Time.** Each instant is `loop.now_ns()`, which a tick reads once ([§7](#7-a-workers-cycle)),
+  but a response's end. The worker reads the loop's clock again after a tick that returned events
+  (decision 36).
   The pure modules take each instant as a parameter, as colibri's do.
 
 colibri v0.25.0 lacked three things the request asks for, and v0.26.0 gives the first.
@@ -203,7 +206,8 @@ holds the request, the send instant reads early, and the latency stays correct.
 
 ## 7. A worker's cycle
 
-A worker repeats five steps. `now_ns` is one reading for the whole cycle.
+A worker repeats five steps. `now_ns` is one reading for the whole cycle, and `end_ns` the end of
+each response that the cycle completes.
 
 1. **Tick.** `loop.tick(&events, wait_ns)` makes the cycle's one system call. It hands the
    kernel each operation that the last cycle submitted, and returns the completions that are
@@ -212,7 +216,8 @@ A worker repeats five steps. `now_ns` is one reading for the whole cycle.
      `.now`.
    - Otherwise it is the time to the earliest of: the next planned instant, each client's `Wait`,
      and the end of the drain.
-2. **Read the clock.** `now_ns = loop.now_ns()`.
+2. **Read the clock.** `now_ns = loop.now_ns()`. After a tick that returned events, the worker
+   reads the loop's clock again into `end_ns`. After a tick with none, `end_ns` is `now_ns`.
 3. **Stamp the sends.** Each request whose send operation this tick handed to the kernel gets
    `now_ns` as its send instant, and the worker records its send lateness.
 4. **Complete.** Each event becomes a `colibri.Completion` for its client:
@@ -220,14 +225,16 @@ A worker repeats five steps. `now_ns` is one reading for the whole cycle.
 5. **Plan and turn.** The worker takes each request whose planned instant is at or before
    `now_ns` ([§6](#6-the-window-and-the-queue)). Then it calls `client.turn(now_ns, &operations)`
    for each client that had a completion or a request, and submits what the turn wrote.
-   `on_finished` runs inside the turn: it records `now_ns - planned_ns` as the latency, counts
+   `on_finished` runs inside the turn: it records `end_ns - planned_ns` as the latency, counts
    the status, and frees the stream.
 
 What each instant means, and its error:
 
-- **A response's end** is the reading of the tick that returned its last bytes. A tick that
-  blocked reads the clock after its wait. A tick that polled reads it at its start, so a
-  completion that arrives inside that system call reads early by less than the call.
+- **A response's end** is the clock read after the tick that returned its last bytes. `now_ns`
+  of a tick that polled is its start, before the system call that returns its completions. A
+  response stamped with it read early by up to that call, and one whose request left in the
+  same call read 0 from its send (decision 36). A tick that returned no events keeps `now_ns`:
+  a response that a turn completes from bytes already received ended before it.
 - **A send instant** needs the reading at the start of the tick that submits the send. `now_ns`
   after a tick is that reading only when the tick did not block. So a tick with an operation to
   submit never blocks: the worker polls first, and blocks in a second tick with nothing to
@@ -1494,7 +1501,9 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   may take tens of microseconds there. That figure is recalled and not measured. Step 5 measures
   the send lateness at low rates, where each request follows a wait.
 - **The loop's clock has the resolution of a tick.** [§7](#7-a-workers-cycle) says what that does
-  to each instant. Check 3 shows whether a bias is left.
+  to each instant. Decision 36 measured the bias of a response's end read at a tick's start, and
+  the worker now reads the clock again after a tick that returned events. Check 3 shows whether
+  a bias is left.
 - **Softirq time counts in no thread.** [§9](#9-the-limit-the-tool-or-the-server) says why `late`
   and not `busy` is the main signal.
 - **A release pins the tool.** A fix that colibri makes for question 2 reaches the tool only in a
@@ -1541,7 +1550,7 @@ beat.
     connection for each request, which loads a server's handshakes. colibri 0.26.5's hosted
     client gives a program no call that closes one connection, and refuses a `connection`
     header, so the tool cannot ask for it (decision 26). It needs a colibri issue.
-12. **A response's end (decision 36). Open.** A tick that did not wait reads the clock at its
-    start, so a response that its system call returns reads an instant before its bytes came.
-    The proposal reads the clock again after a tick that returned events. Until the owner
-    rules, the floor check of `tools/run_check_floor.sh` fails.
+12. **A response's end (decision 36).** A tick that did not wait reads the clock at its start,
+    so a response that its system call returned read an instant before its bytes came. Ruled
+    on 2026-12-20: the worker reads the loop's clock again after a tick that returned events,
+    and each response that the cycle completes ends at that reading.

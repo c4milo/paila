@@ -41,7 +41,8 @@ const heap = rules.forbidden_references.Rule(.{
 });
 
 /// determinism: no clock and no random source under `src/`, but in the files that `clock_files`
-/// names. The names are colibri's list for Zig 0.16.
+/// names. The names are colibri's list for Zig 0.16, and the calls that read a clock through libc
+/// or Linux, as `std.c.clock_gettime`, which no prefix of that list names.
 const determinism = rules.forbidden_references.Rule(.{
     .name = "determinism",
     .scope = .{ .extensions = zig_files, .include_directories = &.{"src"}, .exclude_paths = clock_files },
@@ -51,8 +52,9 @@ const determinism = rules.forbidden_references.Rule(.{
         "Io.Timestamp.now",
     },
     .callee_names = &.{
-        "fromNow",    "untilNow",    "durationFromNow",   "toClock",
-        "toDeadline", "toTimestamp", "toDurationFromNow", "randomSecure",
+        "fromNow",       "untilNow",              "durationFromNow",   "toClock",
+        "toDeadline",    "toTimestamp",           "toDurationFromNow", "randomSecure",
+        "clock_gettime", "clock_gettime_nsec_np",
     },
     .reason = "an instant is a value that the caller passes (docs/design.md §3)",
 });

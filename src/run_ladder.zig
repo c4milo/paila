@@ -14,6 +14,8 @@ const system_clock = @import("system_clock.zig");
 
 const Tally = worker_module.Tally;
 const Row = worker_module.Row;
+/// The histogram of a tally's latency, which the `histogram` module defines.
+const Histogram = @FieldType(Tally, "latency");
 const ErrorKind = worker_module.ErrorKind;
 
 /// What one step of a run did, as the output writes it.
@@ -45,6 +47,9 @@ pub const StepResult = struct {
     send_lateness_not_queued: report.OwnPercentiles,
     signals: verdict.Signals,
     cpu_ns: []const u64,
+    /// The step's latency histogram, which the ladder keeps past the next step's sum (decision 34
+    /// as amended on 2026-12-20).
+    latency: *const Histogram,
 };
 
 /// Why a ladder with a bound stopped (decision 34): a step broke the bound, a step broke a rule
@@ -142,6 +147,8 @@ pub const Ladder = struct {
     real_minus_loop_ns: i128,
     /// Each worker's CPU time in each step: the workers of step 0, then of step 1, and so on.
     steps_cpu_ns: []u64,
+    /// The latency histogram of each step, since `current` holds one step's sum alone.
+    steps_latency: []Histogram,
 
     /// Maps the sums and the rows of the run's steps, once the main thread stored the first
     /// step's start.
@@ -175,6 +182,7 @@ pub const Ladder = struct {
             .poll_from_ms = std.math.maxInt(u64),
             .real_minus_loop_ns = system_clock.real_minus_loop_ns(io),
             .steps_cpu_ns = try memory.slice(u64, steps.len * workers),
+            .steps_latency = try memory.slice(Histogram, steps.len),
         };
         ladder.started(0);
     }
@@ -286,6 +294,7 @@ fn judge(ladder: *Ladder, workers: anytype, index: u32) void {
     }
     const cpu_ns = ladder.steps_cpu_ns[index * ladder.current_cpu_ns.len ..][0..ladder.current_cpu_ns.len];
     @memcpy(cpu_ns, ladder.current_cpu_ns);
+    ladder.steps_latency[index] = sum.latency;
     const result = &ladder.results[index];
     result_of(ladder, index, warmup_seconds, rows, cpu_ns, result);
     if (result.verdict) |step_verdict| ladder.stopped_by = stopped_by_of(step_verdict, index + 1 == ladder.steps.len);
@@ -336,6 +345,7 @@ fn result_of(ladder: *const Ladder, index: u32, warmup_seconds: u32, rows: []con
         },
         .signals = signals,
         .cpu_ns = cpu_ns,
+        .latency = &ladder.steps_latency[index],
     };
 }
 
@@ -386,4 +396,42 @@ test "decision 34: each step plans its rate over its seconds, the first step's w
     try testing.expectEqual(worker_module.Step{ .rate = 40, .count = 120 }, steps[2]);
     const single = try arguments.parse(&.{ "-r", "10", "-d", "3s", "-c", "1", "http://h/" }, &refusal);
     try testing.expectEqual(1, steps_of(&single, .even, &room).len);
+}
+
+/// A worker as `judge` reads one, outside any stack frame: its tally holds five histograms.
+const TestWorker = struct { tally: Tally };
+threadlocal var test_worker: TestWorker align(@alignOf(TestWorker)) = undefined;
+threadlocal var test_rows: [1]Row align(@alignOf(Row)) = undefined;
+
+test "decision 34 as amended: the ladder keeps each step's latency histogram past the next steps" {
+    var refusal: arguments.Refusal = .{};
+    const options = try arguments.parse(&.{ "-r", "2,3,5", "-d", "1s", "-c", "1", "http://h/" }, &refusal);
+    var room: [arguments.constants.ladder_steps_max]worker_module.Step = undefined;
+    var start: std.atomic.Value(u64) = .init(1);
+    var ladder: Ladder = undefined;
+    try ladder.init(std.testing.io, 1, &options, steps_of(&options, .even, &room), &start);
+    const workers = [_]*const TestWorker{&test_worker};
+    const latencies_ns = [_]u64{ 101_000, 2_104_000, 50_000_000 };
+    for (latencies_ns, 0..) |latency_ns, index| {
+        // The tally of a step of one second, whose requests each got a response after `latency_ns`.
+        const tally = &test_worker.tally;
+        tally.init(&test_rows);
+        tally.begin(1, 0);
+        for (0..ladder.steps[index].count) |_| {
+            tally.row(1).planned += 1;
+            tally.count_end(1, .answered);
+            tally.count_status(200);
+            tally.latency.record(latency_ns);
+        }
+        tally.last_end_ns = 1 + latency_ns;
+        tally.close();
+        judge(&ladder, &workers, @intCast(index));
+        ladder.judged += 1;
+    }
+    // Each step's histogram holds its own responses still, at its own latency.
+    for (ladder.ran(), latencies_ns, [_]u64{ 2, 3, 5 }) |*result, latency_ns, count| {
+        try testing.expectEqual(count, result.latency.count);
+        try testing.expectEqual(result.latency_p50_ns, result.latency.percentile_ns(.p50));
+        try testing.expectEqual(latency_ns, result.latency.max_ns);
+    }
 }

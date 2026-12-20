@@ -79,6 +79,9 @@ pub const LadderStep = struct {
     send_lateness_not_queued: OwnPercentiles,
     signals: verdict.Signals,
     worker_cpu_ns: []const u64,
+    /// The time of each response of the step from its planned instant, as `Result.latency` holds
+    /// the reported step's (decision 34 as amended on 2026-12-20).
+    latency: *const histogram.Histogram,
 
     /// The requests that ended in a second of the step's time, as oha counts its rate, in
     /// thousandths.

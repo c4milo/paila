@@ -58,7 +58,8 @@ fn json_step(step: *const LadderStep, writer: *Writer) Writer.Error!void {
 }
 
 /// The members of a run that describe the step alone, each on a line of its own (decision 34 as
-/// amended): its first measured instant in seconds since 1970, then the run's members.
+/// amended): its first measured instant in seconds since 1970, then the run's members. The last
+/// one is the step's latency histogram, in the form of the run's `histograms.latency`.
 fn own_members(step: *const LadderStep, writer: *Writer) Writer.Error!void {
     const indent = ",\n          ";
     try writer.print("{s}\"started\": ", .{indent});
@@ -73,6 +74,10 @@ fn own_members(step: *const LadderStep, writer: *Writer) Writer.Error!void {
     try json_part.limit_signals(&step.signals, writer);
     try writer.print("{s}\"workerCpu\": ", .{indent});
     try json_part.worker_cpu(step.worker_cpu_ns, @as(u64, step.seconds) * constants.ns_per_s, writer);
+    // The step's latency alone: the two histograms of the tool's own times stay the run's.
+    try writer.print("{s}\"histograms\": {{ \"latency\": [", .{indent});
+    try json_part.counters(step.latency, writer);
+    try writer.writeAll("] }");
 }
 
 /// What a row of `perSecond` belongs to: its step, from 0, its second in the step, from 1, and
@@ -197,6 +202,10 @@ fn padded(writer: *Writer, value: []const u8) Writer.Error!void {
 }
 
 const testing = std.testing;
+const Histogram = @import("histogram").Histogram;
+
+/// The latency histogram of the step below, outside any stack frame: it is 136 KiB.
+threadlocal var test_latency: Histogram align(@alignOf(Histogram)) = undefined;
 
 test "decision 34 as amended: each step writes its instant, its statuses, its causes and its own figures" {
     // A step whose figures differ from each other, so a member written from the wrong figure shows.
@@ -227,7 +236,12 @@ test "decision 34 as amended: each step writes its instant, its statuses, its ca
             .waited_for_connection = 0,
         },
         .worker_cpu_ns = &.{ 400_000_000, 600_000_000 },
+        .latency = &test_latency,
     }};
+    test_latency.init();
+    for (0..396) |_| test_latency.record(101_000);
+    test_latency.record(2_104_000);
+    test_latency.record(50_000_000);
     const ladder: Ladder = .{ .bound = null, .steps = &steps, .reported = 0, .highest_held = null, .stopped_by = null };
     var buffer: [4096]u8 = undefined;
     var writer: Writer = .fixed(&buffer);
@@ -239,8 +253,14 @@ test "decision 34 as amended: each step writes its instant, its statuses, its ca
         \\          "errorDistribution": { "closed": 1, "queue full": 1 },
         \\          "sendLatenessNotQueuedPercentiles": { "p50": 0.000004000, "p99": 0.000012000, "p99.9": 0.000031000, "max": 0.000140000 },
         \\          "limitSignals": { "sentNotQueued": 395, "lateNotQueued": 2, "lateShare": 0.005, "lateShareMax": 0.100, "latenessMax": 0.000100000, "lateTail": false, "waited": 4, "waitedShare": 0.010, "waitedShareMax": 0.100 },
-        \\          "workerCpu": [ { "seconds": 0.400000000, "share": 0.100 }, { "seconds": 0.600000000, "share": 0.150 } ] }
+        \\          "workerCpu": [ { "seconds": 0.400000000, "share": 0.100 }, { "seconds": 0.600000000, "share": 0.150 } ],
+        \\          "histograms": { "latency": [[0.000101999, 396], [0.002105999, 1], [0.050015999, 1]] } }
         \\      ]
     ;
     try testing.expect(std.mem.find(u8, writer.buffered(), expected) != null);
+    // A step with no response writes a latency histogram with no counter.
+    test_latency.init();
+    writer = .fixed(&buffer);
+    try json(&ladder, &writer);
+    try testing.expect(std.mem.find(u8, writer.buffered(), ",\n          \"histograms\": { \"latency\": [] } }\n      ]") != null);
 }

@@ -133,6 +133,7 @@ fn ladder_of(ladder: anytype, options: *const arguments.Options) !report.Ladder 
             .send_lateness_not_queued = result.send_lateness_not_queued,
             .signals = result.signals,
             .worker_cpu_ns = result.cpu_ns,
+            .latency = result.latency,
         };
         inline for (@typeInfo(report.StepRequests).@"struct".fields) |field| {
             @field(step.requests, field.name) = @field(result.counts, field.name);

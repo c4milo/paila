@@ -42,7 +42,7 @@ recall. A recalled fact was not checked in this work.
 | [31](#decision-31) | `--grpc` sends gRPC calls and counts each gRPC status | ruled 2026-12-02 |
 | [32](#decision-32) | A run in a terminal shows its progress unless asked not to | ruled 2026-12-02 |
 | [33](#decision-33) | The help is laid out for a terminal, and `paila` alone prints it | ruled 2026-12-02 |
-| [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03, amended 2026-12-04: each step carries its own figures |
+| [34](#decision-34) | A run takes a ladder of rates on kept connections, and a bound stops it | ruled 2026-12-03, amended 2026-12-04: each step carries its own figures, and 2026-12-20: its latency histogram |
 | [35](#decision-35) | Charts of the comparison, each named with paila's version and commit | ruled 2026-12-04 |
 
 ## Decision 1
@@ -1196,6 +1196,36 @@ The alternatives refused:
 Cost: each step's statuses, 4,800 bytes, its causes, and each worker's CPU time, mapped once for
 `ladder_steps_max` steps. A page holds memory only once a step writes it (decision 14), so a
 ladder of 9 steps writes about 45 KiB.
+
+Amended on 2026-12-20. colibri's WebSocket latency chart draws, for each server, the count of
+its responses by their time at one rate. Its HTTP latency chart drew each server's p99 at each
+rate, because a step of 0.3.2 holds three percentiles, and the run's `histograms` describe one
+step alone. The owner ruled the same day that each step carries its latency histogram, so that
+colibri draws the HTTP chart in the same form:
+
+13. **Each step carries `histograms`, with `latency` alone**, in the form of the run's member:
+    each counter of the step's latency that has a value, as its upper bound in seconds and its
+    count. The step reported holds the counters of the run's `histograms.latency`. `fromSend`
+    and `sendLatenessNotQueued` stay the run's alone: a step's
+    `sendLatenessNotQueuedPercentiles` holds what the verdict and a reader take from the
+    tool's own times.
+
+The alternatives refused:
+
+- **A run of one rate for each rate.** Each run opens its connections again, and colibri's
+  ladder exists so that each rate runs on the same connections (rule 1).
+- **More percentiles in each step.** A reader draws a curve from them and no count, and a
+  curve through nine points hides a second mode.
+- **Bins of a chart's width, as 20 a decade.** The counters are the histogram's fixed ones, so
+  the steps of two runs add up entry by entry (decision 23), and a reader sums them into bins
+  of its own width.
+- **Each of the run's three histograms in each step.** A report grows by the counters of each,
+  and no reader asked for the other two.
+
+Cost: the main thread maps one histogram for each step, 136 KiB, 4.3 MiB at `ladder_steps_max`,
+and copies a step's latency into it once the step is judged. A page holds memory only once a
+step writes it. The JSON of a ladder grows by each counter that holds a value: about 22 bytes a
+counter.
 
 ## Decision 35
 

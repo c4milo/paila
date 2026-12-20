@@ -275,6 +275,10 @@ end:
 Nothing allocates after the start. The main thread maps each worker's memory once, from the
 counts on the command line, each under its named limit.
 
+The main thread holds the sum of one step, the sum of the step that the output reports, and
+the latency histogram of each step of a ladder (decision 34 as amended on 2026-12-20): 136 KiB
+a step, 4.3 MiB at `ladder_steps_max`. A page holds memory only once a step writes it.
+
 ## 9. The limit: the tool or the server
 
 The output says which side set what the run measured, and writes what the rule read
@@ -541,7 +545,8 @@ exact bytes of one fixed result: each time has nine digits after the point.
         "limitSignals": { "sentNotQueued": 50000, "lateNotQueued": 0, "lateShare": 0.000,
                           "lateShareMax": 0.100, "latenessMax": 0.0001, "lateTail": false,
                           "waited": 0, "waitedShare": 0.000, "waitedShareMax": 0.100 },
-        "workerCpu": [ { "seconds": 0.412, "share": 0.082 }, { "seconds": 0.398, "share": 0.079 } ] }
+        "workerCpu": [ { "seconds": 0.412, "share": 0.082 }, { "seconds": 0.398, "share": 0.079 } ],
+        "histograms": { "latency": [[0.000041999, 3], [0.000042999, 11]] } }
     ]
   }
   ```
@@ -549,7 +554,10 @@ exact bytes of one fixed result: each time has nine digits after the point.
   The members after `drainSeconds` have the names and the forms of the run's members of those
   names, and describe the step alone (decision 34 as amended). `started` is the seconds since
   1970 at the step's first measured instant, after the first step's warm-up. A worker's `share`
-  is of the step's seconds.
+  is of the step's seconds. A step's `histograms` holds `latency` alone: each counter of the
+  step's latency that has a value, so a reader draws the distribution of each rate (decision 34
+  as amended on 2026-12-20). The step reported holds the counters of the run's
+  `histograms.latency`.
 
   `stoppedBy` is `bound` when a step's percentile passed the bound, `requests` when a step had
   a request with no response or a status of 400 or more, or reached less than 95% of its rate,
@@ -1418,6 +1426,25 @@ and `a6eb267` on colibri's main. The runs below measured the same changes as `ba
   in each run, against the h2 and h3 checks.
   The tag `v0.3.1` names the release that holds this step. colibri v0.26.3 removed the cost of
   the wide clients the same day, and the tag `v0.3.2` names the release that imports it.
+- **Step 15, each step of a ladder carries its latency histogram (decision 34 as amended on
+  2026-12-20).** The owner ruled it on 2026-12-20, so that colibri's latency chart draws the
+  distribution of each server's responses at one rate, as its WebSocket latency chart does. A
+  step held three percentiles, and the run's `histograms` describe one step alone. Each step
+  adds `histograms`, with `latency` alone, in the form of the run's member.
+  **Check:**
+  - The unit tests of `report`: a step's counters against fixed bytes, and a step with no
+    response, whose `latency` is empty.
+  - The unit test of the program: a ladder of three steps, each judged from a tally of its own
+    latency. Each step's histogram holds its own count and its own greatest value after the last
+    step.
+  - The ladder runs of each protocol check: a step's counters add up to its answered requests,
+    their bounds rise, each holds a value, and each percentile of the step is in the counter
+    that holds its rank. The step reported holds the counters of the run's `histograms.latency`.
+  Met on 2026-12-20, in a container of 4 cores of Linux 6.18 on x86-64: each check passed over
+  h11, h2, h11 over TLS, h2 over TLS and h3. Mutations, each CAUGHT. Against `test-paila`: a
+  step's histogram read from the sum that the next step clears, and no copy of the sum's
+  histogram. Against `test-report`: no counter written, and each counter written with no value.
+  Against the ladder runs of the h11 check: each step given the first step's histogram.
 
 ## 14. The checks the tool must pass
 

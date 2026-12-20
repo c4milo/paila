@@ -413,7 +413,8 @@ The example leaves out some fields. The `paila` object holds what oha's JSON doe
 - `perSecond`, one row for each second of the plan, warm-up included, with its step;
 - `ladder`, which is `null` for one rate: the bound, the highest rate held, and each step. A step
   holds how it ended, `started`, its first measured instant in seconds since 1970, and its own
-  statuses, errors, percentiles, verdict and workers' CPU time, under the names that the run uses;
+  statuses, errors, percentiles, verdict, workers' CPU time and latency histogram, under the
+  names that the run uses;
 - `histograms`, the counts of each latency histogram, to merge runs or to draw them;
 - `environment`: the build, the command line, the system, the CPU and the workers' cores.
 

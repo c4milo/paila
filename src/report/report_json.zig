@@ -179,7 +179,9 @@ fn histograms(result: *const Result, writer: *Writer) Writer.Error!void {
     try writer.writeAll("\n    }\n");
 }
 
-fn counters(values: *const Histogram, writer: *Writer) Writer.Error!void {
+/// The counters of one histogram, with no brackets around them. A ladder's step writes its latency
+/// with it too (decision 34 as amended on 2026-12-20).
+pub fn counters(values: *const Histogram, writer: *Writer) Writer.Error!void {
     var first = true;
     for (&values.counts, 0..) |count, counter| {
         if (count == 0) continue;

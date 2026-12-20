@@ -81,6 +81,35 @@ def own_figures(step, workers):
         fail(f"the step of {step['rate']} req/s has the own lateness {lateness}")
 
 
+# The parts of a million of each percentile that a step writes, as the histogram counts a rank.
+PERCENTILE_PARTS = {"p50": 500_000, "p99": 990_000, "p99.9": 999_000}
+
+
+def latency_counters(step):
+    """A step's latency histogram counts its answered requests in counters whose bounds rise, and
+    each percentile of the step is in the counter that holds its rank (decision 34 as amended on
+    2026-12-20)."""
+    counters = step["histograms"]["latency"]
+    answered = step["requests"]["answered"]
+    bounds = [bound for bound, _ in counters]
+    if sum(count for _, count in counters) != answered or bounds != sorted(set(bounds)):
+        fail(f"the step of {step['rate']} req/s counts {answered} answers in the latency counters {counters[:3]}...")
+    if any(count <= 0 for _, count in counters):
+        fail(f"the step of {step['rate']} req/s writes a latency counter with no value")
+    for name, parts in PERCENTILE_PARTS.items():
+        rank = (answered * parts + 999_999) // 1_000_000
+        running = 0
+        before = 0.0
+        for bound, count in counters:
+            running += count
+            if running >= rank:
+                break
+            before = bound
+        measured = step["latencyPercentiles"][name]
+        if answered and not before < measured <= bound:
+            fail(f"the step of {step['rate']} req/s has a {name} of {measured} s outside its counter, {before} to {bound} s")
+
+
 def instants(own, steps):
     """Each step starts after the step before it has run its seconds and drained, and soon after,
     after the program started and before now, on the system's clock. `started` is after the
@@ -104,6 +133,8 @@ def reported_figures(data, step):
     for name in OWN_MEMBERS:
         if step[name] != own[name]:
             fail(f"{name} is {own[name]}, and the step reported holds {step[name]}")
+    if step["histograms"]["latency"] != own["histograms"]["latency"]:
+        fail(f"the step reported holds a latency histogram that is not the run's: {step['histograms']['latency'][:3]}...")
 
 
 def reported(data, ladder, ran):
@@ -162,6 +193,7 @@ def laddered(data, rates, expected, connections):
     for step, rate in zip(steps, rates):
         step_holds(step, rate, own["seconds"], ladder["bound"] or {"percentile": "", "seconds": 0})
         own_figures(step, own["workers"])
+        latency_counters(step)
     instants(own, steps)
     reported(data, ladder, ran)
     rows_of_steps(own, steps)

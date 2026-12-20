@@ -411,6 +411,7 @@ fn ladder_step(rate: u64, warmup_seconds: u32, judged: @import("verdict").StepVe
         .send_lateness_not_queued = .{ .p50_ns = 4_000, .p99_ns = 12_000, .p99_9_ns = 31_000, .max_ns = 140_000 },
         .signals = fixed_result().signals,
         .worker_cpu_ns = &.{ 400_000_000, 500_000_000 },
+        .latency = &latency,
     };
 }
 

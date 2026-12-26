@@ -86,9 +86,9 @@ pub fn bar(writer: *Writer, per_mille: u64, limit_per_mille: u64, filled: Color)
     try run(writer, .faint, "░", constants.bar_cells - @max(cells, mark));
 }
 
-/// The text that `write` writes to a room of its own, for a call that pads it.
-pub fn text_of(room: *[constants.number_bytes_max]u8, comptime write: anytype, value: u64) []const u8 {
-    var writer: Writer = .fixed(room);
+/// The text that `write` writes to a buffer of its own, for a call that pads it.
+pub fn text_of(buffer: *[constants.number_bytes_max]u8, comptime write: anytype, value: u64) []const u8 {
+    var writer: Writer = .fixed(buffer);
     write(&writer, value) catch unreachable;
     return writer.buffered();
 }
@@ -108,20 +108,20 @@ test "decision 29: a column is a character, whatever its bytes" {
 }
 
 test "decision 29: a bar fills a cell for each 1%, marks its limit, and stops at 20%" {
-    var room: [512]u8 = undefined;
-    var writer: Writer = .fixed(&room);
+    var buffer: [512]u8 = undefined;
+    var writer: Writer = .fixed(&buffer);
     try bar(&writer, 11, 100, .red);
     const empty = escape ++ "38;5;240m";
     const filled = escape ++ "38;5;203m";
     try testing.expectEqualStrings(filled ++ "█" ++ reset ++ empty ++ "░" ** 9 ++ reset ++ escape ++ "38;5;245m│" ++ reset ++ empty ++ "░" ** 10 ++ reset, writer.buffered());
-    writer = .fixed(&room);
+    writer = .fixed(&buffer);
     try bar(&writer, 1_000, 100, .red);
     try testing.expectEqual(20, std.mem.count(u8, writer.buffered(), "█"));
     // 1.5% rounds to two cells.
-    writer = .fixed(&room);
+    writer = .fixed(&buffer);
     try bar(&writer, 15, 100, .red);
     try testing.expectEqual(2, std.mem.count(u8, writer.buffered(), "█"));
-    writer = .fixed(&room);
+    writer = .fixed(&buffer);
     try bar(&writer, 4, 100, .red);
     try testing.expectEqual(0, std.mem.count(u8, writer.buffered(), "█"));
     try testing.expectEqual(20, std.mem.count(u8, writer.buffered(), "░"));

@@ -30,13 +30,13 @@ pub fn make(io: std.Io, options: *const arguments.Options, err: *Writer) !?Parts
 /// The bytes of `--body`, or of `--body-file`'s file, or none.
 fn body_of(io: std.Io, options: *const arguments.Options, err: *Writer) !?[]const u8 {
     const path = options.body_file orelse return options.body orelse "";
-    // One byte more than a body may hold, so a file that fills the room is too long.
-    const room = try memory.slice(u8, constants.body_bytes_max + 1);
-    const bytes = std.Io.Dir.cwd().readFile(io, path, room) catch |failure| {
+    // One byte more than a body may hold, so a file that fills the buffer is too long.
+    const buffer = try memory.slice(u8, constants.body_bytes_max + 1);
+    const bytes = std.Io.Dir.cwd().readFile(io, path, buffer) catch |failure| {
         try err.print("paila: --body-file {s}: {t}\n", .{ path, failure });
         return null;
     };
-    if (bytes.len == room.len) {
+    if (bytes.len == buffer.len) {
         try err.print("paila: --body-file {s}: the file holds over {d} bytes\n", .{ path, constants.body_bytes_max });
         return null;
     }

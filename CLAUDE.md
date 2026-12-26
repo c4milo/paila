@@ -50,6 +50,10 @@ test-<module>`.
 ## Conventions
 
 - Zig 0.16. One program, `paila`, and a test-only `stall_server`.
+- **Use the standard term.** Before you name a thing, look up its term in the kernel, an RFC,
+  PostgreSQL or nginx: `idle_timeout_ns`, and not `silence_ns`. Make up a word only when no term
+  exists. The lint rule `standard-terms` refuses the words that it knows, and a review asks about
+  each new name.
 - Names spell words out. One-letter names only for loop indices. `_ns` is nanoseconds, `_len`
   and `_bytes` count bytes, `_max` names a limit.
 - Functions stay at cognitive complexity 15 or less, `test` blocks included. Split the function;
@@ -153,9 +157,9 @@ Change this section when a step adds or renames a command.
   `tools`, then runs the rules of `tools/lint.zig`, each one pepegrillo's: heap, determinism,
   unbounded-loop, relative-import, markdown, file-length, magic-numbers, static-alignment,
   global-state, defer-order, unreleased-acquire, undefined-fill, denied-words,
-  kept-options-pointer, type-function-suffix and slow-std. file-length reads the Python, shell
-  and walkthrough page of `tools/` too. A canary tree in `build/lint.zig` proves that each rule
-  runs.
+  kept-options-pointer, type-function-suffix, slow-std and
+  standard-terms. file-length reads the Python, shell and walkthrough page of `tools/` too. A
+  canary tree in `build/lint.zig` proves that each rule runs.
 - Format: `zig build fmt`, or `zig fmt build.zig build src tools` to rewrite.
 - Comparison: `bench/compare/compare.sh <out-dir>` runs each tool it finds in turns against
   `stall_server` over h11, with tcpdump as root, and writes `<out-dir>/report.md`: each tool's
@@ -189,7 +193,8 @@ Change this section when a step adds or renames a command.
   test-report` holds the writers to the same bytes.
 - Commit messages: `zig build hooks` once after cloning points `core.hooksPath` at `.githooks`;
   `zig build lint-commits` checks `origin/main..HEAD`. `.githooks/pre-push` is a copy of
-  pepegrillo's hook, and `zig build test` fails when the two differ.
+  pepegrillo's hook, and `zig build test` fails when the two differ. Before a push, the hook also
+  runs `zig build pre-push`: the format check and the lint.
 - README: `python3 tools/readme_check.py` builds the program as the README's Install does,
   starts the servers that the guide starts, and runs each command of each `sh` block of README.md
   and docs/guide.md, with the test servers' ports and shorter times. Each command must be in its

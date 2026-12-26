@@ -17,7 +17,7 @@ const canary_rules = [_][]const u8{
     "heap",               "determinism",    "unbounded-loop",   "relative-import",      "markdown",
     "file-length",        "magic-numbers",  "static-alignment", "global-state",         "defer-order",
     "unreleased-acquire", "undefined-fill", "denied-words",     "kept-options-pointer", "type-function-suffix",
-    "slow-std",
+    "slow-std",           "standard-terms",
 };
 
 /// The most lines a hand-written file may hold (tools/lint.zig, file-length).
@@ -49,6 +49,7 @@ const canary_source =
     \\pub fn copied(target: []u8, source: []const u8) void {
     \\    std.mem.copyForwards(u8, target, source);
     \\}
+    \\const silence_ns = 1;
     \\pub fn opened() !void {
     \\    const socket = try other.open_socket();
     \\    try other.send(socket);

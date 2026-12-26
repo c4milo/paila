@@ -54,8 +54,8 @@ pub fn address(io: std.Io, origin: *const urls.Origin, seed: u64) Error!worker.A
 
 /// The whole file at `path`, or no bytes when it cannot be read: a system with no hosts file or
 /// no `resolv.conf` has the defaults of an empty one.
-fn whole(io: std.Io, path: []const u8, room: []u8) []const u8 {
-    return std.Io.Dir.cwd().readFile(io, path, room) catch "";
+fn whole(io: std.Io, path: []const u8, buffer: []u8) []const u8 {
+    return std.Io.Dir.cwd().readFile(io, path, buffer) catch "";
 }
 
 /// The first address that the text of a hosts file gives `name`, or null when it names none.

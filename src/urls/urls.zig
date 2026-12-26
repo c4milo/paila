@@ -64,7 +64,7 @@ pub fn message(err: ParseError) []const u8 {
     };
 }
 
-/// Reads `bytes`, the URL file. `paths` is the caller's room for one path a URL, and the result's
+/// Reads `bytes`, the URL file. `paths` is the caller's storage for one path a URL, and the result's
 /// paths are its first entries. An empty line is skipped.
 pub fn parse(bytes: []const u8, paths: [][]const u8, refusal: *Refusal) ParseError!Parsed {
     assert(paths.len > 0 and paths.len <= constants.urls_max);
@@ -201,7 +201,7 @@ fn check_ipv4(host: []const u8) ParseError!void {
 
 const testing = std.testing;
 
-/// The room for paths that `expect_error` gives a parse.
+/// The storage for paths that `expect_error` gives a parse.
 const test_paths_len = 8;
 
 fn expect_error(expected: ParseError, line: u32, bytes: []const u8) !void {

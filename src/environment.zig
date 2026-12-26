@@ -31,8 +31,8 @@ pub fn read(io: std.Io, given: []const []const u8, started_unix_s: u64, worker_c
 /// The kernel's name, its release and the machine, as `uname` gives them: `Linux 6.17.0 x86_64`.
 fn system() ![]const u8 {
     const names = std.posix.uname();
-    const room = try memory.slice(u8, constants.system_name_bytes_max);
-    return std.fmt.bufPrint(room, "{s} {s} {s}", .{
+    const buffer = try memory.slice(u8, constants.system_name_bytes_max);
+    return std.fmt.bufPrint(buffer, "{s} {s} {s}", .{
         std.mem.sliceTo(&names.sysname, 0),
         std.mem.sliceTo(&names.release, 0),
         std.mem.sliceTo(&names.machine, 0),
@@ -42,8 +42,8 @@ fn system() ![]const u8 {
 /// The CPU's model as Linux names it, or "" on another system or when the file names none.
 fn cpu_model(io: std.Io) ![]const u8 {
     if (builtin.os.tag != .linux) return "";
-    const room = try memory.slice(u8, constants.cpu_info_bytes_max);
-    const bytes = std.Io.Dir.cwd().readFile(io, cpu_info_path, room) catch return "";
+    const buffer = try memory.slice(u8, constants.cpu_info_bytes_max);
+    const bytes = std.Io.Dir.cwd().readFile(io, cpu_info_path, buffer) catch return "";
     return model_of(bytes);
 }
 const cpu_info_path = "/proc/cpuinfo";

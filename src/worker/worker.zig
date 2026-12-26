@@ -195,9 +195,9 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
         const Self = @This();
 
         /// The worker's clients speak h3, on UDP sockets.
-        pub const speaks_quic = quic;
+        pub const uses_quic = quic;
 
-        /// One request in flight on a connection, or the room for one.
+        /// One request in flight on a connection, or a free slot.
         pub const Slot = struct {
             pub const State = enum {
                 free,
@@ -244,7 +244,7 @@ pub fn Worker(comptime Client: type, comptime streams_max: u16, comptime quic: b
             held: [Client.sockets_max][constants.socket_operations_max]adapter.Held,
             /// The sends in flight on the UDP socket: a client holds no more than its operations.
             sends: [if (quic) Client.operations_max else 0]datagram.Send,
-            /// The requests in flight, or the room for them: `options.streams` slots of the
+            /// The requests in flight, or the free slots: `options.streams` slots of the
             /// worker's `memory.slots`.
             slots: []Slot,
             client: Client,

@@ -149,8 +149,8 @@ fn row(writer: *Writer, name: []const u8, chosen: Color, values: *const Histogra
     } else {
         const ns = [_]u64{ values.percentile_ns(.p50), values.percentile_ns(.p99), values.percentile_ns(.p99_9), values.max_ns };
         for (ns) |value_ns| {
-            var room: [constants.number_bytes_max]u8 = undefined;
-            try padded(writer, paint.text_of(&room, format.duration, value_ns));
+            var buffer: [constants.number_bytes_max]u8 = undefined;
+            try padded(writer, paint.text_of(&buffer, format.duration, value_ns));
         }
     }
     try paint.painted(writer, .faint, "│\n");

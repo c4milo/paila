@@ -305,8 +305,8 @@ test "decision 33: the help in a terminal paints each section and each word, as 
     _ = painted_lines.next();
     _ = plain_lines.next();
     while (plain_lines.next()) |line| {
-        var room: [constants.help_line_bytes_max]u8 = undefined;
-        const bare = without_escapes(painted_lines.next().?, &room);
+        var line_buffer: [constants.help_line_bytes_max]u8 = undefined;
+        const bare = without_escapes(painted_lines.next().?, &line_buffer);
         try testing.expectEqualStrings(std.mem.trim(u8, line, " "), std.mem.trim(u8, bare, " "));
     }
     try testing.expectEqual(null, painted_lines.next());
@@ -318,7 +318,7 @@ test "decision 33: a word of prose is a flag when it starts with a dash and a le
 }
 
 /// `line` with each escape code taken out.
-fn without_escapes(line: []const u8, room: []u8) []const u8 {
+fn without_escapes(line: []const u8, buffer: []u8) []const u8 {
     var length: usize = 0;
     var index: usize = 0;
     while (index < line.len) {
@@ -326,9 +326,9 @@ fn without_escapes(line: []const u8, room: []u8) []const u8 {
             index = std.mem.indexOfScalarPos(u8, line, index, 'm').? + 1;
             continue;
         }
-        room[length] = line[index];
+        buffer[length] = line[index];
         length += 1;
         index += 1;
     }
-    return room[0..length];
+    return buffer[0..length];
 }

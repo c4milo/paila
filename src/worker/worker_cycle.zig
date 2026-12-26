@@ -29,7 +29,7 @@ fn run_loop(worker: anytype) !void {
     _ = stdx.platform.set_data_independent_timing(worker.options.cpu_features, true);
     const options = Worker.loop_options(@intCast(worker.memory.connections.len));
     try worker.loop.init(worker.memory.loop, &options);
-    if (comptime Worker.speaks_quic) try datagram.start(worker);
+    if (comptime Worker.uses_quic) try datagram.start(worker);
     // The first tick reads the clock, which is 0 until then.
     _ = try worker.loop.tick(worker.memory.events, 0);
     worker.now_ns = worker.loop.now_ns();

@@ -6,7 +6,8 @@
 //!   tools' own tests and the check of each protocol. `zig build test-<module>` runs one module's
 //!   tests alone.
 //! - `zig build lint-commits` checks the commit messages of `origin/main..HEAD`, and
-//!   `zig build hooks` points this clone's core.hooksPath at .githooks.
+//!   `zig build hooks` points this clone's core.hooksPath at .githooks. Before a push,
+//!   the hook also runs `zig build pre-push`: the format check and the lint.
 //!
 //! The tools take pepegrillo, a lazy package in build.zig.zon, which the program never links.
 const std = @import("std");
@@ -54,7 +55,7 @@ pub fn build(b: *std.Build) void {
     var others_count: usize = 0;
 
     const test_step = b.step("test", "Run the lint, the format check and every test");
-    others[others_count] = lint.add(b, .{
+    const lint_step = lint.add(b, .{
         .source_directories = &source_directories,
         .rule_directories = &lint_rule_directories,
         .rule_files = &lint_rule_files,
@@ -67,6 +68,7 @@ pub fn build(b: *std.Build) void {
             .root_module = tool_module(b, pepegrillo, "tools/lint.zig"),
         }),
     });
+    others[others_count] = lint_step;
     others_count += 1;
 
     for (graph.slice()) |entry| {
@@ -100,6 +102,9 @@ pub fn build(b: *std.Build) void {
     fmt_step.dependOn(&b.addFmt(.{ .paths = &(.{"build.zig"} ++ source_directories), .check = true }).step);
     others[others_count] = fmt_step;
     others_count += 1;
+    const pre_push_step = b.step("pre-push", "Run the quick checks that .githooks/pre-push runs");
+    pre_push_step.dependOn(fmt_step);
+    pre_push_step.dependOn(lint_step);
 
     for (others[0..others_count]) |other| test_step.dependOn(other);
     add_check_steps(b, test_step, others[0..others_count], target, optimize, paila);

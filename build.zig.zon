@@ -34,8 +34,8 @@
         // Developer tooling only, which the program never links. Lazy: only the checks ask for
         // it.
         .pepegrillo = .{
-            .url = "git+https://github.com/c4milo/pepegrillo#ab379e73f977c90603e225f2834197c44c9445d2",
-            .hash = "pepegrillo-0.0.0-axiFUFa6DQAg5tPu2XO6If7T261hF6QkpacIirraRFju",
+            .url = "git+https://github.com/c4milo/pepegrillo#beb039a6aab60e0574e3e100c38f202a56b1f70e",
+            .hash = "pepegrillo-0.0.0-axiFUJipDgCyXZhOUveey-X7y0rA05RunnZ0oiNbLoqw",
             .lazy = true,
         },
     },

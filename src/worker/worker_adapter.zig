@@ -73,8 +73,8 @@ pub fn submit(worker: anytype, connection: anytype, operation: *const colibri.Op
         },
         .close => |named| close(worker, connection, id, named.socket),
         .cancel => |named| cancel(worker, connection, named.target),
-        .receive_datagram => |named| if (comptime @TypeOf(worker.*).speaks_quic) datagram.receive(worker, connection, id, named.socket) else unreachable,
-        .send_datagram => |named| if (comptime @TypeOf(worker.*).speaks_quic) datagram.send(worker, connection, id, named) else unreachable,
+        .receive_datagram => |named| if (comptime @TypeOf(worker.*).uses_quic) datagram.receive(worker, connection, id, named.socket) else unreachable,
+        .send_datagram => |named| if (comptime @TypeOf(worker.*).uses_quic) datagram.send(worker, connection, id, named) else unreachable,
         // A worker serves no connection.
         .accept => unreachable,
     }
@@ -145,7 +145,7 @@ pub fn complete(worker: anytype, event: rotor.Event) void {
     const id: colibri.OperationId = @enumFromInt(@as(u32, @truncate(event.user_data)));
     const kind: Kind = @enumFromInt(tag.kind);
     const connection = &worker.memory.connections[tag.connection];
-    if (comptime @TypeOf(worker.*).speaks_quic) {
+    if (comptime @TypeOf(worker.*).uses_quic) {
         if (kind == .receive_datagram) return datagram.received(worker, connection, tag.socket, id, event);
         if (kind == .send_datagram) return datagram.sent(worker, connection, id, event);
     }

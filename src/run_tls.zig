@@ -40,19 +40,19 @@ pub fn make(
         try err.print("paila: {s}: an https URL whose host is an address needs --pin-only --pin: a chain is checked against a name\n", .{origin.host});
         return false;
     }
-    const room = try memory.slice(u8, constants.trust_store_bytes_max);
+    const buffer = try memory.slice(u8, constants.trust_store_bytes_max);
     var refused: []const u8 = "";
     const variable = environment.get(constants.trust_store_variable);
-    const bundle = trust_store.read(io, options.cacert, variable, room, &refused) catch |failure| {
+    const bundle = trust_store.read(io, options.cacert, variable, buffer, &refused) catch |failure| {
         switch (failure) {
-            error.TrustStoreUnreadable => try err.print("paila: {s}: the CA bundle cannot be read, or holds over {d} bytes\n", .{ refused, room.len }),
+            error.TrustStoreUnreadable => try err.print("paila: {s}: the CA bundle cannot be read, or holds over {d} bytes\n", .{ refused, buffer.len }),
             error.TrustStoreNotFound => try err.print("paila: no trust store found: name one with --cacert or SSL_CERT_FILE\n", .{}),
         }
         return false;
     };
     const der = try memory.slice(u8, bundle.bytes.len * der_share_numerator / der_share_denominator + 1);
-    const anchor_room = try memory.slice(trust.Anchor, trust.anchors_max);
-    const anchors = trust.anchors(bundle.bytes, der, anchor_room) catch {
+    const anchor_storage = try memory.slice(trust.Anchor, trust.anchors_max);
+    const anchors = trust.anchors(bundle.bytes, der, anchor_storage) catch {
         try err.print("paila: {s}: no CA bundle in PEM of {d} certificates at most\n", .{ bundle.path, trust.anchors_max });
         return false;
     };

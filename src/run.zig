@@ -159,7 +159,7 @@ fn make_worker(comptime Worker: type, options: *const worker_module.Options, con
         .in_flight = try memory.slice(u16, share),
         .entries = try memory.slice(plan.QueueEntry, plan.constants.queue_requests_max),
         .rows = try memory.slice(worker_module.Row, seconds),
-        .datagrams = if (Worker.speaks_quic) try memory.aligned(.fromByteUnits(worker_module.datagram_group_alignment), worker_module.datagram_group_bytes) else &.{},
+        .datagrams = if (Worker.uses_quic) try memory.aligned(.fromByteUnits(worker_module.datagram_group_alignment), worker_module.datagram_group_bytes) else &.{},
     });
     return made;
 }

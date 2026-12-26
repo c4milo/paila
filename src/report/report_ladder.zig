@@ -132,15 +132,15 @@ pub fn table(result: *const Result, painted: bool, writer: *Writer) Writer.Error
 
 fn step_row(step: *const LadderStep, reported: bool, painted: bool, writer: *Writer) Writer.Error!void {
     try paint.spaces(writer, constants.indent_columns + constants.label_columns);
-    var room: [constants.number_bytes_max]u8 = undefined;
+    var buffer: [constants.number_bytes_max]u8 = undefined;
     // The step that the other numbers describe is bold.
     if (painted and reported) try writer.writeAll(paint.bold_on);
-    try padded(writer, paint.text_of(&room, format.count, step.rate));
+    try padded(writer, paint.text_of(&buffer, format.count, step.rate));
     if (painted and reported) try writer.writeAll(paint.reset);
-    try padded(writer, paint.text_of(&room, format.count, step.reached_milli() / constants.per_mille));
+    try padded(writer, paint.text_of(&buffer, format.count, step.reached_milli() / constants.per_mille));
     const latencies = [_]u64{ step.latency_p50_ns, step.latency_p99_ns, step.latency_p99_9_ns };
     for (latencies, 0..) |value_ns, index| {
-        try cell(writer, paint.text_of(&room, format.duration, value_ns), index + 1 == latencies.len and step.verdict == null);
+        try cell(writer, paint.text_of(&buffer, format.duration, value_ns), index + 1 == latencies.len and step.verdict == null);
     }
     if (step.verdict) |judged| try held_cell(judged, painted, writer);
     try writer.writeAll("\n");

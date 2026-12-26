@@ -67,14 +67,14 @@ pub const StoppedBy = enum {
 
 /// The rate of each step and its requests over all workers: the first step's hold its
 /// warm-up's.
-pub fn steps_of(options: *const arguments.Options, pattern: plan.Pattern, room: []worker_module.Step) []const worker_module.Step {
+pub fn steps_of(options: *const arguments.Options, pattern: plan.Pattern, storage: []worker_module.Step) []const worker_module.Step {
     const rates = options.rates();
-    assert(room.len >= rates.len);
-    for (rates, room[0..rates.len], 0..) |rate, *step, index| {
+    assert(storage.len >= rates.len);
+    for (rates, storage[0..rates.len], 0..) |rate, *step, index| {
         const seconds = if (index == 0) options.warmup_seconds + options.seconds else options.seconds;
         step.* = .{ .rate = rate, .count = pattern.requests(rate, seconds) };
     }
-    return room[0..rates.len];
+    return storage[0..rates.len];
 }
 
 /// The time of a step whose sum is `sum` and whose plan lasts `plan_ns` past its warm-up: from its
@@ -388,14 +388,14 @@ test "decision 34 as amended: a step's instant on the loops' clock reads as seco
 test "decision 34: each step plans its rate over its seconds, the first step's warm-up with it" {
     var refusal: arguments.Refusal = .{};
     const options = try arguments.parse(&.{ "-r", "10,20,40", "-d", "3s", "--warmup", "2s", "-c", "1", "http://h/" }, &refusal);
-    var room: [arguments.constants.ladder_steps_max]worker_module.Step = undefined;
-    const steps = steps_of(&options, .even, &room);
+    var storage: [arguments.constants.ladder_steps_max]worker_module.Step = undefined;
+    const steps = steps_of(&options, .even, &storage);
     try testing.expectEqual(3, steps.len);
     try testing.expectEqual(worker_module.Step{ .rate = 10, .count = 50 }, steps[0]);
     try testing.expectEqual(worker_module.Step{ .rate = 20, .count = 60 }, steps[1]);
     try testing.expectEqual(worker_module.Step{ .rate = 40, .count = 120 }, steps[2]);
     const single = try arguments.parse(&.{ "-r", "10", "-d", "3s", "-c", "1", "http://h/" }, &refusal);
-    try testing.expectEqual(1, steps_of(&single, .even, &room).len);
+    try testing.expectEqual(1, steps_of(&single, .even, &storage).len);
 }
 
 /// A worker as `judge` reads one, outside any stack frame: its tally holds five histograms.
@@ -406,10 +406,10 @@ threadlocal var test_rows: [1]Row align(@alignOf(Row)) = undefined;
 test "decision 34 as amended: the ladder keeps each step's latency histogram past the next steps" {
     var refusal: arguments.Refusal = .{};
     const options = try arguments.parse(&.{ "-r", "2,3,5", "-d", "1s", "-c", "1", "http://h/" }, &refusal);
-    var room: [arguments.constants.ladder_steps_max]worker_module.Step = undefined;
+    var storage: [arguments.constants.ladder_steps_max]worker_module.Step = undefined;
     var start: std.atomic.Value(u64) = .init(1);
     var ladder: Ladder = undefined;
-    try ladder.init(std.testing.io, 1, &options, steps_of(&options, .even, &room), &start);
+    try ladder.init(std.testing.io, 1, &options, steps_of(&options, .even, &storage), &start);
     const workers = [_]*const TestWorker{&test_worker};
     const latencies_ns = [_]u64{ 101_000, 2_104_000, 50_000_000 };
     for (latencies_ns, 0..) |latency_ns, index| {

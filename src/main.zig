@@ -142,15 +142,15 @@ fn run_protocol(tls: ?worker.Tls, context: *const files.run.Context, options: *c
 }
 
 /// The whole URL file at `path`, or null once it has printed why the file cannot serve. A read
-/// that fills the room may have left URLs in the file, and the tool skips no URL silently.
+/// that fills the buffer may have left URLs in the file, and the tool skips no URL silently.
 fn read_urls(io: std.Io, path: []const u8, err: *Writer) !?[]const u8 {
-    const room = try memory.slice(u8, constants.urls_file_bytes_max);
-    const bytes = std.Io.Dir.cwd().readFile(io, path, room) catch |failure| {
+    const buffer = try memory.slice(u8, constants.urls_file_bytes_max);
+    const bytes = std.Io.Dir.cwd().readFile(io, path, buffer) catch |failure| {
         try err.print("paila: {s}: {t}\n", .{ path, failure });
         return null;
     };
-    if (bytes.len == room.len) {
-        try err.print("paila: {s}: the file holds over {d} bytes\n", .{ path, room.len - 1 });
+    if (bytes.len == buffer.len) {
+        try err.print("paila: {s}: the file holds over {d} bytes\n", .{ path, buffer.len - 1 });
         return null;
     }
     return bytes;

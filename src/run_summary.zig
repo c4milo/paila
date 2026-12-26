@@ -182,27 +182,27 @@ fn nonzero(counts: []const u64) usize {
 }
 
 /// Each status that a response carried, in rising order, from the responses of each status.
-pub fn named_statuses(responses_of: *const [worker_module.constants.status_codes]u64, room: []report.StatusCount) []const report.StatusCount {
-    assert(room.len >= nonzero(responses_of));
+pub fn named_statuses(responses_of: *const [worker_module.constants.status_codes]u64, storage: []report.StatusCount) []const report.StatusCount {
+    assert(storage.len >= nonzero(responses_of));
     var count: usize = 0;
     for (responses_of, 0..) |responses, status| {
         if (responses == 0) continue;
-        room[count] = .{ .status = @intCast(status), .count = responses };
+        storage[count] = .{ .status = @intCast(status), .count = responses };
         count += 1;
     }
-    return room[0..count];
+    return storage[0..count];
 }
 
 /// Each cause that ended a request, by the name the output writes, from the requests of each.
-pub fn named_errors(requests_of: *const [ErrorKind.count]u64, room: []report.ErrorCount) []const report.ErrorCount {
-    assert(room.len >= nonzero(requests_of));
+pub fn named_errors(requests_of: *const [ErrorKind.count]u64, storage: []report.ErrorCount) []const report.ErrorCount {
+    assert(storage.len >= nonzero(requests_of));
     var count: usize = 0;
     for (requests_of, 0..) |requests, kind| {
         if (requests == 0) continue;
-        room[count] = .{ .name = ErrorKind.name(@enumFromInt(kind)), .count = requests };
+        storage[count] = .{ .name = ErrorKind.name(@enumFromInt(kind)), .count = requests };
         count += 1;
     }
-    return room[0..count];
+    return storage[0..count];
 }
 
 /// The tally of the test below, outside any stack frame: it holds five histograms.

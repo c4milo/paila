@@ -49,7 +49,7 @@ pub const ladder_waits_max: u64 = (86_400 + 600 + 32 * 5 + 1 + 60) * ms_per_s / 
 pub const ns_per_s: u64 = 1_000_000_000;
 
 /// The system's hosts file and its resolver configuration, and the bytes the program reads of
-/// each. A longer file is read as far as its room.
+/// each. A longer file is read as far as its buffer.
 pub const hosts_path = "/etc/hosts";
 pub const hosts_file_bytes_max: usize = 1 << 20;
 pub const resolv_conf_path = "/etc/resolv.conf";

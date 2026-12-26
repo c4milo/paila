@@ -59,7 +59,7 @@ pub fn duration(writer: *Writer, ns: u64) Writer.Error!void {
 
 const testing = std.testing;
 
-/// The room for one number that the tests below write.
+/// The buffer for one number that the tests below write.
 const test_buffer_len = 64;
 
 fn expect_written(expected: []const u8, comptime call: anytype, arguments: anytype) !void {

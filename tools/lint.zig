@@ -123,8 +123,8 @@ const undefined_fill = rules.undefined_fill.Rule(.{
         .{ .path = "src/main.zig", .variable = "err_buffer" },
         .{ .path = "src/main.zig", .variable = "given" },
         .{ .path = "src/report/report_format.zig", .variable = "digits" },
-        .{ .path = "src/report/report_terminal.zig", .variable = "room" },
-        .{ .path = "src/report/report_ladder.zig", .variable = "room" },
+        .{ .path = "src/report/report_terminal.zig", .variable = "buffer" },
+        .{ .path = "src/report/report_ladder.zig", .variable = "buffer" },
     },
 });
 
@@ -179,6 +179,10 @@ const global_state = rules.global_state.Rule(.{
     .scope = .{ .extensions = zig_files, .include_directories = &.{"src"}, .exclude_stem_segment = "_test" },
 });
 
+/// standard-terms: a name uses the term that programmers already know, such as `idle_timeout_ns`
+/// and not `silence_ns`. The rule holds the list of words.
+const standard_terms = rules.standard_terms.Rule(.{ .scope = .{ .extensions = zig_files } });
+
 const registered = .{
     heap,
     determinism,
@@ -196,6 +200,7 @@ const registered = .{
     kept_options_pointer,
     type_function_suffix,
     slow_std,
+    standard_terms,
 };
 
 const Linter = lint.Linter(registered);
@@ -211,7 +216,7 @@ test "the registered rules are the rules CLAUDE.md names" {
         "heap",               "determinism",    "unbounded-loop",   "relative-import",      "markdown",
         "file-length",        "magic-numbers",  "static-alignment", "global-state",         "defer-order",
         "unreleased-acquire", "undefined-fill", "denied-words",     "kept-options-pointer", "type-function-suffix",
-        "slow-std",
+        "slow-std",           "standard-terms",
     };
     try testing.expectEqual(expected.len, Linter.count);
     inline for (registered, 0..) |rule, index| {

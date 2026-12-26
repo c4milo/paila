@@ -13,7 +13,7 @@ const pages = std.heap.page_allocator;
 
 pub const Error = error{OutOfMemory};
 
-/// Room for `len` values of `T`, which no pass has written.
+/// Memory for `len` values of `T`, which no pass has written.
 pub fn slice(comptime T: type, len: usize) Error![]T {
     if (len == 0) return &.{};
     const len_bytes = std.math.mul(usize, @sizeOf(T), len) catch return error.OutOfMemory;
@@ -22,7 +22,7 @@ pub fn slice(comptime T: type, len: usize) Error![]T {
     return values[0..len];
 }
 
-/// Room for one value of `T`.
+/// Memory for one value of `T`.
 pub fn one(comptime T: type) Error!*T {
     return &(try slice(T, 1))[0];
 }

@@ -17,11 +17,11 @@ pub const anchors_max = tls.constants.limits.anchors_max;
 
 pub const Error = error{BundleInvalid};
 
-/// Reads the CERTIFICATE blocks of a CA bundle in PEM into `der` and `room`, and returns the
-/// anchors. A DER room of three quarters of the bundle's length holds its DER. A bundle with no
-/// certificate, with a block of another label, or with more than `room` holds is refused.
-pub fn anchors(bundle: []const u8, der: []u8, room: []Anchor) Error![]const Anchor {
-    return tls.pem.anchors(bundle, der, room) catch error.BundleInvalid;
+/// Reads the CERTIFICATE blocks of a CA bundle in PEM into `der` and `storage`, and returns the
+/// anchors. A DER buffer of three quarters of the bundle's length holds its DER. A bundle with no
+/// certificate, with a block of another label, or with more than `storage` holds is refused.
+pub fn anchors(bundle: []const u8, der: []u8, storage: []Anchor) Error![]const Anchor {
+    return tls.pem.anchors(bundle, der, storage) catch error.BundleInvalid;
 }
 
 /// The value of a run that judges the server's chain: it must reach one of `trusted`, be valid

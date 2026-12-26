@@ -18,7 +18,7 @@ pub const no_start = std.math.maxInt(u64);
 /// connection, so each is open before the plan runs (decision 8).
 pub fn open(worker: anytype) !void {
     const options = &worker.options;
-    const speaks_quic = comptime @TypeOf(worker.*).speaks_quic;
+    const uses_quic = comptime @TypeOf(worker.*).uses_quic;
     // A client that speaks h3 has a UDP socket of the family of the server's address.
     const ipv4 = options.address.len == @sizeOf(u32);
     for (worker.memory.connections, 0..) |*connection, index| {
@@ -33,7 +33,7 @@ pub fn open(worker: anytype) !void {
         connection.held = @splat(@splat(.{}));
         connection.slots = worker.memory.slots[index * options.streams ..][0..options.streams];
         for (connection.slots) |*slot| slot.state = .free;
-        if (speaks_quic and !datagram.open(worker, connection)) return error.DatagramSocketRefused;
+        if (uses_quic and !datagram.open(worker, connection)) return error.DatagramSocketRefused;
         try connection.client.init(&.{
             .destination = .{ .addresses = &worker.addresses, .port = options.port },
             .pool = .{
@@ -50,7 +50,7 @@ pub fn open(worker: anytype) !void {
                 },
             },
             // The adapter's features (decision 20): segments on Linux, and the ECN codepoint.
-            .datagram = if (!speaks_quic) .{} else if (ipv4) .{ .ipv4 = .{ .segments = datagram.features.segments, .ecn = datagram.features.ecn } } else .{ .ipv6 = .{ .segments = datagram.features.segments, .ecn = datagram.features.ecn } },
+            .datagram = if (!uses_quic) .{} else if (ipv4) .{ .ipv4 = .{ .segments = datagram.features.segments, .ecn = datagram.features.ecn } } else .{ .ipv6 = .{ .segments = datagram.features.segments, .ecn = datagram.features.ecn } },
             .now = .{ .unix_seconds = options.unix_seconds, .monotonic_ns = worker.now_ns },
         }, connection);
     }
@@ -250,7 +250,7 @@ fn stopping(worker: anytype) void {
         }
         connection.client.deinit();
         connection.stopped = true;
-        if (comptime @TypeOf(worker.*).speaks_quic) datagram.close(connection);
+        if (comptime @TypeOf(worker.*).uses_quic) datagram.close(connection);
     }
     if (left == 0 or worker.now_ns >= worker.stop_end_ns) worker.phase = .done;
 }
